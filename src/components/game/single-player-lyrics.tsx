@@ -1,8 +1,10 @@
 'use client';
 
-import { useMemo, useRef, useState, useCallback, useLayoutEffect, memo } from 'react';
+import { useMemo, useRef, useCallback, useLayoutEffect, useEffect, memo } from 'react';
 import { LyricLine, type GameMode } from '@/types/game';
 import { LyricLineDisplay } from './lyric-line-display';
+import { readGameClockTime } from '@/lib/game/game-clock';
+import { findLyricPhase, lyricFillStateChanged, easeInOutQuad } from './lyric-timing';
 
 
 // ===================== TYPES =====================
@@ -34,6 +36,55 @@ export interface SinglePlayerLyricsProps {
   lyricsSize?: string;
 }
 
+// ===================== MEMO COMPARATOR =====================
+
+/**
+ * R117 comparator — SinglePlayerLyrics re-renders ONLY when a visual
+ * boundary is actually crossed (line change, fly-phase flip, or a syllable
+ * flip inside the current line). The currentTime prop changes at the 25 ms
+ * store-tick rate during the whole song, and this component used to
+ * re-render its full subtree (card + flying pointer styles + LyricLineDisplay
+ * span tree + preview text) at that rate — 40×/s for the entire game, with
+ * layout-thrashing pointer styles changing per tick exactly during the fly
+ * window (the reported note-flow stutter right before notes reach the sing
+ * line, all game modes).
+ *
+ * The flying pointer is now animated by a direct-DOM rAF loop at FULL
+ * display refresh rate (see below) — it no longer needs React ticks at all,
+ * so this component renders exactly when the lyric CONTENT changes and
+ * never quantizes or blocks the frame budget.
+ */
+function areSinglePlayerLyricsPropsEqual(
+  prev: SinglePlayerLyricsProps,
+  next: SinglePlayerLyricsProps,
+): boolean {
+  if (
+    prev.sortedLines !== next.sortedLines ||
+    prev.playerColor !== next.playerColor ||
+    prev.noteDisplayStyle !== next.noteDisplayStyle ||
+    prev.notePerformance !== next.notePerformance ||
+    prev.gameMode !== next.gameMode ||
+    prev.missingWordsIndices !== next.missingWordsIndices ||
+    prev.isBlindSection !== next.isBlindSection ||
+    prev.isBlindHardcore !== next.isBlindHardcore ||
+    prev.hardcoreMissingWords !== next.hardcoreMissingWords ||
+    prev.previewTime !== next.previewTime ||
+    prev.lyricsSize !== next.lyricsSize
+  ) {
+    return false;
+  }
+  if (prev.currentTime === next.currentTime) return true;
+  // Time moved — re-render only when the lyric phase (active/fly line, or
+  // none) changed, or a syllable boundary inside the current line flipped.
+  const t1 = prev.currentTime;
+  const t2 = next.currentTime;
+  const p1 = findLyricPhase(next.sortedLines, t1, next.previewTime ?? 2000);
+  const p2 = findLyricPhase(next.sortedLines, t2, next.previewTime ?? 2000);
+  if (p1.line !== p2.line || p1.flying !== p2.flying) return false; // → render
+  if (!p2.line) return true; // both show nothing
+  return !lyricFillStateChanged(p2.line.notes, t1, t2);
+}
+
 // ===================== MAIN COMPONENT =====================
 
 // Shared empty Map to avoid creating a new one on every render (defeats React.memo)
@@ -54,87 +105,127 @@ export const SinglePlayerLyrics = memo(function SinglePlayerLyrics({
   lyricsSize,
 }: SinglePlayerLyricsProps) {
   // ── Find current and next lines ──
-  const { currentLine, nextLine, timeUntilSing, isFlying } = useMemo(() => {
-    // Find current line
-    let currentLine = sortedLines.find(line =>
-      currentTime >= line.startTime && currentTime <= line.endTime
-    );
-
-    // If no current line, find the next upcoming line within preview window
-    if (!currentLine) {
-      for (const line of sortedLines) {
-        if (currentTime >= line.startTime - previewTime && currentTime < line.startTime) {
-          currentLine = line;
-          break;
-        }
-      }
-    }
-
-    if (!currentLine) {
-      return { currentLine: null, nextLine: null, timeUntilSing: 0, isFlying: false };
-    }
-
-    // Calculate timing
-    const timeUntilSing = currentLine.startTime - currentTime;
-    const isFlying = currentTime < currentLine.startTime && timeUntilSing > 0 && timeUntilSing < previewTime;
-
-    // Find next line
-    const currentLineIndex = sortedLines.findIndex(line => line === currentLine);
+  const { currentLine, nextLine } = useMemo(() => {
+    const phase = findLyricPhase(sortedLines, currentTime, previewTime);
+    if (!phase.line) return { currentLine: null, nextLine: null };
+    const currentLineIndex = sortedLines.findIndex(line => line === phase.line);
     const nextLine = currentLineIndex >= 0 ? sortedLines[currentLineIndex + 1] : null;
-
-    return { currentLine, nextLine, timeUntilSing, isFlying };
+    return { currentLine: phase.line, nextLine };
   }, [sortedLines, currentTime, previewTime]);
 
-  // ── Refs for measuring first note position ──
+  // ── Refs for measuring + the direct-DOM flying pointer ──
   const containerRef = useRef<HTMLDivElement>(null);
   const firstNoteNodeRef = useRef<HTMLSpanElement | null>(null);
-  const [firstNoteXPercent, setFirstNoteXPercent] = useState<number | null>(null);
+  // Measured position of the first singable note (percent of container width)
+  const firstNoteXPctRef = useRef<number | null>(null);
+  // Container width in px (re-measured on resize) for px-accurate transforms
+  const containerWidthRef = useRef<number>(0);
+  // Pointer elements (persistent — animated by the rAF loop below, never re-mounted)
+  const pointerRef = useRef<HTMLDivElement | null>(null);
+  const orbRef = useRef<HTMLDivElement | null>(null);
+  const arrowRef = useRef<SVGSVGElement | null>(null);
+
+  // Latest props for the rAF loop (stable loop, fresh values)
+  const lastTimeRef = useRef(currentTime);
+  lastTimeRef.current = currentTime;
+  const sortedLinesRef = useRef(sortedLines);
+  sortedLinesRef.current = sortedLines;
+  const previewTimeRef = useRef(previewTime);
+  previewTimeRef.current = previewTime;
 
   // Callback ref for the first note element in LyricLineDisplay
   const firstNoteRefCallback = useCallback((node: HTMLSpanElement | null) => {
     firstNoteNodeRef.current = node;
   }, []);
 
-  // Measure first note position relative to container when the current line changes.
-  // Uses useLayoutEffect to measure BEFORE the browser paints — this prevents the
-  // pointer from flashing to the center (50% fallback) for even a single frame.
-  useLayoutEffect(() => {
-    const measure = () => {
-      const container = containerRef.current;
-      const noteEl = firstNoteNodeRef.current;
-      if (!container || !noteEl) {
-        setFirstNoteXPercent(null);
-        return;
-      }
+  // ── Measurement (refs only — NO setState, NO extra re-render) ──
+  // The pointer target (first note position) and the container width are
+  // read by the rAF loop directly from refs. Measuring used to live behind
+  // a state update that re-rendered the whole card once per line change.
+  const measure = useCallback(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    containerWidthRef.current = container.getBoundingClientRect().width;
+    const noteEl = firstNoteNodeRef.current;
+    if (!noteEl || containerWidthRef.current === 0) {
+      firstNoteXPctRef.current = null;
+      return;
+    }
+    const containerRect = container.getBoundingClientRect();
+    const noteRect = noteEl.getBoundingClientRect();
+    const relativeX = ((noteRect.left - containerRect.left) / containerRect.width) * 100;
+    firstNoteXPctRef.current = Math.max(0, Math.min(100, relativeX));
+  }, []);
 
-      const containerRect = container.getBoundingClientRect();
-      const noteRect = noteEl.getBoundingClientRect();
-
-      if (containerRect.width === 0) {
-        setFirstNoteXPercent(null);
-        return;
-      }
-
-      // X position of first note's left edge as percentage of container width
-      const relativeX = ((noteRect.left - containerRect.left) / containerRect.width) * 100;
-      setFirstNoteXPercent(Math.max(0, Math.min(100, relativeX)));
-    };
-
-    // Measure immediately (DOM is already committed in useLayoutEffect)
+  // Measure the container + first-note position on mount and on resize.
+  useEffect(() => {
     measure();
-
-    // Also re-measure on resize
     window.addEventListener('resize', measure);
     return () => {
       window.removeEventListener('resize', measure);
+      firstNoteNodeRef.current = null;
+      firstNoteXPctRef.current = null;
     };
-  }, [currentLine]);
+  }, [measure]);
 
-  // ── IMPORTANT: All hooks MUST be called before the early return below. ──
-  // Moving any hook after `if (!currentLine) return null` violates the
-  // Rules of Hooks (React error #310) because the hook count would differ
-  // between renders where currentLine is null vs non-null.
-  // DO NOT move the useMemo calls below after the early return.
+  // Re-measure the first-note position whenever the current line changes
+  // (the new line's spans just committed — measurement happens before the
+  // browser paints, so the pointer retargets without a single stale frame).
+  useLayoutEffect(() => {
+    measure();
+  }, [currentLine, measure]);
+
+  // ── R117: flying pointer — direct-DOM rAF loop at full refresh rate ──
+  // The pointer used to be animated by React: per 25 ms store tick the
+  // component re-rendered and wrote layout-thrashing inline styles (left%,
+  // orb width/height, blur radii) — 40 Hz style-recalc + layout + paint
+  // (through the card's backdrop-blur) exactly during the fly window, which
+  // blocked frames and made the note stream visibly stutter in every mode.
+  //
+  // Now the pointer elements stay persistently mounted with STATIC base
+  // styles; ONE rAF loop drives them via compositor-friendly transforms
+  // (translate/scale/opacity — no layout, no paint) at the display's full
+  // refresh rate, using the shared unthrottled game clock (R116) with the
+  // React currentTime as fallback (pause / non-clock consumers freeze the
+  // pointer exactly like before). Visually identical ramp: position moves
+  // linearly from -5% to the measured first note, size/glow/opacity follow
+  // the original ease-in-out — now at true 60 fps instead of 40 fps steps.
+  useEffect(() => {
+    let rafId = 0;
+    const tick = () => {
+      rafId = requestAnimationFrame(tick);
+      const pointer = pointerRef.current;
+      if (!pointer) return;
+      const t = readGameClockTime(lastTimeRef.current);
+      const phase = findLyricPhase(sortedLinesRef.current, t, previewTimeRef.current);
+      if (!phase.line || !phase.flying) {
+        if (pointer.style.visibility !== 'hidden') pointer.style.visibility = 'hidden';
+        return;
+      }
+      const rawProgress = Math.max(0, Math.min(1, 1 - (phase.line.startTime - t) / previewTimeRef.current));
+      const eased = easeInOutQuad(rawProgress);
+      // Position: linear flight from off-screen left (-5%) to the target
+      const targetPct = firstNoteXPctRef.current ?? 50;
+      const xPct = -5 + rawProgress * (targetPct + 5);
+      const xPx = (xPct / 100) * containerWidthRef.current;
+      pointer.style.visibility = 'visible';
+      pointer.style.opacity = String(0.4 + eased * 0.6);
+      pointer.style.transform = `translate(${xPx.toFixed(2)}px, -50%)`;
+      const orb = orbRef.current;
+      if (orb) orb.style.transform = `scale(${(0.625 + eased * 0.375).toFixed(4)})`;
+      const arrow = arrowRef.current;
+      if (arrow) arrow.style.transform = `scale(${(0.7 + eased * 0.3).toFixed(4)})`;
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, []);
+
+  // ── IMPORTANT: All hooks MUST be called before any early return below. ──
+  // (There is no early return anymore — the card stays permanently mounted,
+  // hidden via `visibility` during instrumental gaps. This avoids the full
+  // card remount (DOM teardown + rebuild + forced reflow) that used to hit
+  // exactly when the fly window opened, i.e. right before notes reached the
+  // sing line.)
 
   // Check if preview should be entirely hidden (blind mode only)
   const shouldHidePreview = useMemo(() => {
@@ -178,83 +269,85 @@ export const SinglePlayerLyrics = memo(function SinglePlayerLyrics({
     return nextLine.notes.map(n => n.lyric).join('');
   }, [nextLine, gameMode, missingWordsIndices]);
 
-  if (!currentLine) return null;
-
-  // Calculate flying animation progress (0 = start, 1 = arrived at first note)
-  const flyProgress = isFlying ? Math.max(0, Math.min(1, 1 - (timeUntilSing / previewTime))) : 0;
-
-  // Determine pointer target X position
-  // If we have a measured position, use it; otherwise fall back to center
-  const pointerTargetX = firstNoteXPercent !== null ? firstNoteXPercent : 50;
-  // Pointer starts off-screen left (-5%) and flies to the target
-  const pointerX = isFlying ? -5 + flyProgress * (pointerTargetX + 5) : 0;
-
-  // Easing function for smooth deceleration (ease-in-out quad)
-  const easedProgress = flyProgress < 0.5
-    ? 2 * flyProgress * flyProgress
-    : 1 - Math.pow(-2 * flyProgress + 2, 2) / 2;
-
   return (
-    <div className="absolute bottom-0 left-0 right-0 z-20 px-4 pb-7">
+    <div
+      className="absolute bottom-0 left-0 right-0 z-20 px-4 pb-7"
+      style={{ visibility: currentLine ? 'visible' : 'hidden' }}
+    >
       {/* B3.6: BR-style lyric background card — rounded, blurred, bordered;
-          lifted above the bottom-corner time displays (pb-7) */}
+          lifted above the bottom-corner time displays (pb-7).
+          R117: permanently mounted (visibility toggle instead of unmount) so
+          line transitions never rebuild the card DOM. */}
       <div className="bg-black/40 backdrop-blur-sm rounded-xl px-4 py-2 border border-white/10">
         <div ref={containerRef} className="font-bold text-center drop-shadow-lg relative w-full">
           {/* Flying Pointer — flies from off-screen left to the first singable note.
-              Disappears immediately when singing starts (no lingering indicator). */}
-          {isFlying && (
+              Disappears immediately when singing starts (no lingering indicator).
+              R117: persistently mounted + animated by the direct-DOM rAF loop
+              above (compositor transforms, full refresh rate, zero React work).
+              Base sizes are the MAX (orb 16px, arrow 20px); the loop scales
+              them down for the start of the flight — same visual ramp as the
+              old per-tick width/height writes, without any layout/paint. */}
+          <div
+            ref={pointerRef}
+            className="absolute top-1/2 left-0 flex items-center pointer-events-none"
+            style={{
+              visibility: 'hidden',
+              opacity: 0,
+              zIndex: 100,
+              willChange: 'transform, opacity',
+            }}
+          >
+            {/* Glowing orb (base 16px, scaled 0.625→1 = 10→16px during flight) */}
             <div
-              className="absolute top-1/2 flex items-center pointer-events-none"
+              ref={orbRef}
+              className="rounded-full flex items-center justify-center flex-shrink-0"
               style={{
-                left: `${pointerX}%`,
-                transform: 'translateY(-50%)',
-                opacity: 0.4 + easedProgress * 0.6,
-                zIndex: 100,
+                width: '16px',
+                height: '16px',
+                background: 'radial-gradient(circle, rgba(34, 211, 238, 1) 0%, rgba(34, 211, 238, 0.7) 50%, transparent 100%)',
+                boxShadow: '0 0 40px rgba(34, 211, 238, 1)',
+                animation: 'pulse 0.4s ease-in-out infinite',
+                willChange: 'transform',
               }}
+            />
+            {/* Arrow pointing right toward the text
+                (base 20px, scaled 0.7→1 = 14→20px during flight) */}
+            <svg
+              ref={arrowRef}
+              className="text-cyan-400 flex-shrink-0"
+              style={{
+                width: '20px',
+                height: '20px',
+                marginLeft: '3px',
+                filter: 'drop-shadow(0 0 20px rgba(34, 211, 238, 0.9))',
+                willChange: 'transform',
+              }}
+              viewBox="0 0 24 24"
+              fill="currentColor"
             >
-              {/* Glowing orb */}
-              <div
-                className="rounded-full flex items-center justify-center flex-shrink-0"
-                style={{
-                  width: `${10 + easedProgress * 6}px`,
-                  height: `${10 + easedProgress * 6}px`,
-                  background: 'radial-gradient(circle, rgba(34, 211, 238, 1) 0%, rgba(34, 211, 238, 0.7) 50%, transparent 100%)',
-                  boxShadow: `0 0 ${15 + easedProgress * 25}px rgba(34, 211, 238, ${0.5 + easedProgress * 0.5})`,
-                  animation: 'pulse 0.4s ease-in-out infinite',
-                }}
-              />
-              {/* Arrow pointing right toward the text */}
-              <svg
-                className="text-cyan-400 flex-shrink-0"
-                style={{
-                  width: `${14 + easedProgress * 6}px`,
-                  height: `${14 + easedProgress * 6}px`,
-                  marginLeft: '3px',
-                  filter: `drop-shadow(0 0 ${8 + easedProgress * 12}px rgba(34, 211, 238, 0.9))`,
-                }}
-                viewBox="0 0 24 24"
-                fill="currentColor"
-              >
-                <path d="M8 5v14l11-7z" />
-              </svg>
-            </div>
-          )}
+              <path d="M8 5v14l11-7z" />
+            </svg>
+          </div>
 
-          {/* Current lyrics — pass firstNoteRef for pointer targeting */}
-          <LyricLineDisplay
-            line={currentLine}
-            currentTime={currentTime}
-            playerColor={playerColor}
-            noteDisplayStyle={noteDisplayStyle}
-            notePerformance={notePerformance}
-            gameMode={gameMode}
-            missingWordsIndices={missingWordsIndices}
-            isBlindSection={isBlindSection}
-            isBlindHardcore={isBlindHardcore}
-            hardcoreMissingWords={hardcoreMissingWords}
-            firstNoteRef={firstNoteRefCallback}
-            lyricsSize={lyricsSize}
-          />
+          {/* Current lyrics — pass firstNoteRef for pointer targeting.
+              R117: only renders when a syllable boundary actually flips
+              (boundary-crossing memo comparator) instead of every tick. */}
+          {currentLine && (
+            <LyricLineDisplay
+              line={currentLine}
+              currentTime={currentTime}
+              playerColor={playerColor}
+              noteDisplayStyle={noteDisplayStyle}
+              notePerformance={notePerformance}
+              gameMode={gameMode}
+              missingWordsIndices={missingWordsIndices}
+              isBlindSection={isBlindSection}
+              isBlindHardcore={isBlindHardcore}
+              hardcoreMissingWords={hardcoreMissingWords}
+              firstNoteRef={firstNoteRefCallback}
+              lyricsSize={lyricsSize}
+            />
+          )}
         </div>
 
         {/* Next Line Preview — hidden in blind mode; in missing-words mode, hidden words shown as underscores */}
@@ -266,6 +359,6 @@ export const SinglePlayerLyrics = memo(function SinglePlayerLyrics({
       </div>
     </div>
   );
-});
+}, areSinglePlayerLyricsPropsEqual);
 
 export default SinglePlayerLyrics;

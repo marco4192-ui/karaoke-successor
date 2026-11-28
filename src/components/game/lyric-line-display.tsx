@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, memo } from 'react';
 import { LyricLine } from '@/types/game';
 import { StorageKeys, getString } from '@/lib/storage';
 import type { GameMode } from '@/types/game';
+import { lyricFillStateChanged } from './lyric-timing';
 
 // Re-export canonical GameMode type so all consumers use the same union.
 export type GameModeType = GameMode;
@@ -43,7 +44,44 @@ interface LyricLineDisplayProps {
 // Shared empty Map to avoid creating a new one on every render (defeats React.memo)
 const EMPTY_NOTE_PERFORMANCE = new Map<string, Array<{ time: number; hit: boolean; accuracy: number }>>();
 
-export function LyricLineDisplay({
+/**
+ * R117 comparator — LyricLineDisplay re-renders ONLY when a visual boundary
+ * is actually crossed. Every parent (SinglePlayerLyrics, DuetNoteHighway,
+ * Battle Royale playing view) re-renders at the 25 ms store-tick rate during
+ * gameplay; this component used to reconcile its FULL per-syllable span tree
+ * (getStyleClasses + regexes + element creation for every note in the line) on
+ * every single tick — a main render-load driver in every game mode, and the
+ * heaviest exactly during the fly window before each line (the reported note
+ * stutter). The rendered output only depends on each note's (isSung, isActive)
+ * pair, so two times producing the same fill-state signature paint the exact
+ * same tree → skip the render entirely. Renders then happen exactly at
+ * syllable flips (a few per second) instead of 40× per second.
+ */
+function areLyricLineDisplayPropsEqual(
+  prev: LyricLineDisplayProps,
+  next: LyricLineDisplayProps,
+): boolean {
+  if (
+    prev.line !== next.line ||
+    prev.playerColor !== next.playerColor ||
+    prev.noteDisplayStyle !== next.noteDisplayStyle ||
+    prev.notePerformance !== next.notePerformance ||
+    prev.gameMode !== next.gameMode ||
+    prev.missingWordsIndices !== next.missingWordsIndices ||
+    prev.isBlindSection !== next.isBlindSection ||
+    prev.isBlindHardcore !== next.isBlindHardcore ||
+    prev.hardcoreMissingWords !== next.hardcoreMissingWords ||
+    prev.firstNoteRef !== next.firstNoteRef ||
+    prev.lyricsSize !== next.lyricsSize
+  ) {
+    return false;
+  }
+  if (prev.currentTime === next.currentTime) return true;
+  // Time moved — only re-render when a syllable boundary was crossed.
+  return !lyricFillStateChanged(next.line.notes, prev.currentTime, next.currentTime);
+}
+
+export const LyricLineDisplay = memo(function LyricLineDisplay({
   line,
   currentTime,
   playerColor,
@@ -290,6 +328,6 @@ export function LyricLineDisplay({
       })}
     </span>
   );
-}
+}, areLyricLineDisplayPropsEqual);
 
 export default LyricLineDisplay;
