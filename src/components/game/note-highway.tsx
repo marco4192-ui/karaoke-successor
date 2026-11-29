@@ -153,6 +153,24 @@ n *    notes — see sampleVisualTicks), no glow, no ghosts → byte-identical
  * So bucket flips now re-render ONLY the 1-3 engaged notes. Backward time
  * jumps (practice-mode seek) always re-render to un-stale past/present
  * state; forward jumps re-render on the next bucket flip they cross.
+ *
+ * R121 (user report: "nicht mehr alle Noten eingeflogen — erschienen erst
+ * mit der Wertung"): the unreached-skip had a fatal interaction with the
+ * right-edge cull in the render body. The note list (visibleNotes) is
+ * admitted with the FRESH game-clock time (written every rAF by the game
+ * loops), but the cull computed its x position from the 25 ms-gated React
+ * `currentTime` prop. Any render that ran after a newer rAF frame had
+ * admitted a note at the 4 s window edge therefore computed x slightly
+ * ABOVE 120 and committed a CULLED (null) tree — and this comparator then
+ * correctly skipped every further render of the "time-static" unreached
+ * note, freezing the null commit until the sing line reached it: the note
+ * popped in "with the rating" instead of flying in. Two fixes:
+ *  (a) the cull now uses the same fresh game clock as the admission
+ *      (see the cull comment in the render body) — an admitted note can
+ *      never be right-culled at mount;
+ *  (b) large forward time jumps (> 500 ms — practice seeks, segment
+ *      switches) always re-render, so no seek can strand a note in a
+ *      stale null commit either.
  */
 function areNoteBlockPropsEqual(
   prev: {
@@ -200,6 +218,13 @@ function areNoteBlockPropsEqual(
   if (Math.floor(t1 / 40) === Math.floor(t2 / 40)) return true;
   // Bucket flipped — render only when the note's visuals actually move:
   if (t2 < t1) return false; // backward jump (practice seek) — always refresh
+  // R121: large FORWARD jumps (practice seek, segment time-base switches)
+  // refresh every note as well — after a seek a note can sit in the list
+  // with a stale culled (null) commit that the unreached-skip below would
+  // otherwise keep frozen until it becomes engaged. Natural renders are
+  // 25-40 ms apart; anything > 500 ms apart is a seek (or a long stall
+  // whose catch-up render is cheap anyway).
+  if (t2 - t1 > 500) return false;
   const start = next.note.startTime;
   if (t2 < start) return true; // still fully unreached → static tree
   const tail = start + next.note.duration + 600; // past-fade + seal tail done
@@ -244,13 +269,26 @@ const NoteBlock = React.memo(function NoteBlock({
   /** Registry for the direct-DOM position loop (stable identity per highway) */
   registerEntry: RegisterNoteEntry;
 }) {
-  const timeUntilNote = note.startTime - currentTime;
   const noteEnd = note.startTime + note.duration;
   const isActive = currentTime >= note.startTime && currentTime <= noteEnd;
   const isPast = currentTime > noteEnd;
 
-  const distanceFromSingLine = (timeUntilNote / noteWindow) * (100 - singLinePosition + noteWidthExtra);
-  const x = Math.round((singLinePosition + distanceFromSingLine) * 100) / 100;
+  // R121: the cull position is computed from the FRESH game clock, not the
+  // 25 ms-gated React `currentTime` prop. The note list is admitted by the
+  // game loops with the fresh clock value every rAF frame; a render that
+  // runs after a newer rAF frame (very common — React renders as a task
+  // between frames, and score/player store writes trigger renders at any
+  // time) saw a just-admitted note at the 4 s window edge compute x > 120
+  // from the older prop time and commit a CULLED (null) tree, which the
+  // R120 comparator then froze until the note became engaged — notes
+  // "appeared with the rating" instead of flying in. The fresh clock is
+  // always ≥ the admission time (never behind the list), so an admitted
+  // note computes x ≤ 120 and mounts. When no live game loop drives the
+  // clock (paused game, preview) it falls back to the prop — the exact
+  // pre-R121 behaviour.
+  const cullTime = readGameClockTime(currentTime);
+  const cullDistance = ((note.startTime - cullTime) / noteWindow) * (100 - singLinePosition + noteWidthExtra);
+  const x = Math.round((singLinePosition + cullDistance) * 100) / 100;
 
   // Stable identity across renders (note object + registerEntry are stable):
   // React would otherwise detach/re-attach the ref on every re-render.
@@ -286,7 +324,14 @@ const NoteBlock = React.memo(function NoteBlock({
     : 24;
 
   // Cull notes whose right edge has exited the left screen boundary.
-  if (x > 120 || x + noteWidthPercent < -30) return null;
+  // R121: the right boundary is widened 120 → 125 — the window edge itself
+  // sits at exactly x = 120 (singLine + span), so the old boundary offered
+  // ZERO tolerance for the clock-fallback path (paused game: prop time can
+  // lag the admission by up to one 25 ms store gate ≈ 0.6 % x). Everything
+  // between 100 % and 125 % is clipped by the container's overflow:hidden
+  // anyway, so the margin is visually free while making a mount-cull
+  // impossible in every path.
+  if (x > 125 || x + noteWidthPercent < -30) return null;
 
   const containerHeight = typeof window !== 'undefined' ? window.innerHeight : 800;
 
@@ -506,11 +551,24 @@ export const NoteHighway = React.memo(function NoteHighway({
 
   // Position one note for song time t (percent math identical to the old
   // `left` computation — just resolved to px and written to `transform`).
+  // R121: before the ResizeObserver effect has cached the container width
+  // (the very first notes of a game mount DURING the commit — the ref
+  // callback runs before NoteHighway's own effects), w is still 0 and the
+  // px math would place every note at x=0 (left edge) for its first paint.
+  // Fall back to a percent `left` + translateY(-50%) for that one paint —
+  // positionally identical, needs no width. The rAF loop switches to the
+  // transform path on its next frame once the width is cached.
   const positionNote = useCallback((el: HTMLDivElement, note: NoteWithLine, t: number) => {
     const span = 100 - singLinePosition + NOTE_WIDTH_EXTRA;
     const xPct = singLinePosition + ((note.startTime - t) / noteWindow) * span;
     const w = containerWidthRef.current;
-    el.style.transform = `translate(${((xPct / 100) * w).toFixed(2)}px, -50%)`;
+    if (w > 0) {
+      if (el.style.left !== '0px') el.style.left = '0px';
+      el.style.transform = `translate(${((xPct / 100) * w).toFixed(2)}px, -50%)`;
+    } else {
+      el.style.left = `${xPct.toFixed(2)}%`;
+      el.style.transform = 'translateY(-50%)';
+    }
   }, [singLinePosition, noteWindow]);
 
   const registerEntry = useCallback<RegisterNoteEntry>((key, el, note) => {

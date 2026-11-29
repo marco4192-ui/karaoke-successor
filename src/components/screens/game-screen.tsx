@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { PLAYER_COLORS } from '@/types/game';
 import { SING_LINE_POSITION, NOTE_WINDOW, VISIBLE_TOP, VISIBLE_RANGE } from '@/lib/game/note-utils';
+import { perfDiag } from '@/lib/game/perf-diagnostics';
 import { useTranslation } from '@/lib/i18n/translations';
 import { WebcamBackground, WebcamQuickControls } from '@/components/game/webcam-background';
 import { FullscreenButton } from '@/components/game/hud/fullscreen-button';
@@ -34,9 +35,27 @@ import { MidiAudioSource } from '@/components/game/midi-audio-source';
 import { useGameScreenLogic } from '@/components/screens/game-screen-hook';
 
 // ===================== GAME SCREEN =====================
+
 function GameScreen(props: Parameters<typeof useGameScreenLogic>[0]) {
+  // R121 (Stocken-Diagnose): render-pass start of the CURRENT GameScreen
+  // render, recorded into a ref at the top of the body on every pass and
+  // read by the useLayoutEffect below (which React calls synchronously
+  // after the DOM mutation, before paint). The span [render start →
+  // layout-effect end] therefore covers React reconciliation + DOM
+  // mutation of the whole game tree — the one hitch source the Shift+F9
+  // report could not attribute yet (React.Profiler is a NO-OP in
+  // production builds, so this measures from the OUTSIDE).
+  const renderStartRef = useRef(0);
+  renderStartRef.current =
+    typeof performance !== 'undefined' ? performance.now() : Date.now();
   const { t } = useTranslation();
   const g = useGameScreenLogic(props);
+
+  // R121: fires after EVERY commit (no dep array) — records the React
+  // render+commit span for the hitch attribution (see renderStartRef).
+  useLayoutEffect(() => {
+    perfDiag.span('screenCommit', performance.now() - renderStartRef.current);
+  });
 
   // ── Companion "Song beenden" (R37) ──
   // Any connected companion phone can end the current song early — same
@@ -353,9 +372,12 @@ function GameScreen(props: Parameters<typeof useGameScreenLogic>[0]) {
           />
         )}
 
-        {/* Mic Indicator — shows assigned mic + player during gameplay */}
+        {/* Mic Indicator — shows assigned mic + player during gameplay.
+            R121: the currentTime prop is GONE — it was never read inside
+            MicIndicator (visibility is timer- and player-change-driven),
+            but it defeated the React.memo on every one of the ~40 store
+            renders/s, re-reconciling a backdrop-blur card for nothing. */}
         <MicIndicator
-          currentTime={g.gameState.currentTime}
           isPlaying={g.isPlaying}
           isDuetMode={g.isDuetMode}
           gameMode={g.gameState.gameMode}
@@ -381,15 +403,21 @@ function GameScreen(props: Parameters<typeof useGameScreenLogic>[0]) {
           voiceFxAvailable={g.voiceFxAvailable}
         />
 
-        {/* Progress Bar — uses actual media duration when available */}
+        {/* Progress Bar — uses actual media duration when available.
+            R121: 250 ms-bucketed time — the bar's output changes by ≤ 0.1 %
+            per bucket, but the memo + bucket takes it fully out of the
+            ~40 store renders/s (no per-render width style mutation). */}
         <GameProgressBar
-          currentTime={g.gameState.currentTime}
+          currentTime={Math.floor(g.gameState.currentTime / 250) * 250}
           duration={g.displayDuration}
         />
 
-        {/* Time Display — uses actual media duration when available */}
+        {/* Time Display — uses actual media duration when available.
+            R121: 1 s-bucketed time — the text renders whole seconds, so
+            the output is byte-identical while the memo skips ~39 of the
+            ~40 store renders/s. */}
         <TimeDisplay
-          currentTime={g.gameState.currentTime}
+          currentTime={Math.floor(g.gameState.currentTime / 1000) * 1000}
           duration={g.displayDuration}
         />
       </div>

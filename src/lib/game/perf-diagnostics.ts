@@ -116,6 +116,19 @@ class PerfDiagnostics {
   private longTaskMaxMs = 0;
   private longTaskObserver: PerformanceObserver | null = null;
 
+  // ── R121: GC hitch detection — the report's top UNATTRIBUTED suspect.
+  // Every instrumented JS span measured ≤ 2 ms while ~2 hitches/s stayed,
+  // i.e. the hitch time lives in work no span can see: React commit bursts,
+  // style/layout/paint … or garbage-collection pauses. Chromium exposes
+  // performance.memory (usedJSHeapSize updates alongside GC runs); a hitch
+  // window across which the used heap DROPPED by ≥ 2 MB therefore had a
+  // major GC sweep inside it. Reported as gcPause suspicion count + Σ ms
+  // so the next Shift+F9 report can confirm or rule GC out. ──
+  private lastHeapBytes = 0;
+  private heapMaxBytes = 0;
+  private gcHitchCount = 0;
+  private gcHitchTotalMs = 0;
+
   /** Whether the rAF sampler is currently collecting (overlay mounted). */
   private sampling = false;
   private sessionStart = 0;
@@ -238,9 +251,40 @@ class PerfDiagnostics {
         else this.framesBad++;
         if (d > this.maxDelta) this.maxDelta = d;
         if (d > ATTRIB_HITCH_MS) this.attributeHitch(this.lastFrameAt, now, d);
+        // R121: GC suspicion — heap sampled once per sampler frame
+        // (Chromium-only performance.memory, fully guarded; ~µs read,
+        // and the sampler only runs while the overlay is open). A hitch
+        // window with a ≥ 2 MB heap DROP had a major GC sweep inside it.
+        const heap = this.readHeap();
+        if (heap > 0) {
+          if (d > ATTRIB_HITCH_MS && this.lastHeapBytes > 0 && this.lastHeapBytes - heap > 2097152) {
+            this.gcHitchCount++;
+            this.gcHitchTotalMs += d;
+            // Synthetic span covering the hitch window exactly — shows up
+            // in the Stocken-Zuordnung as gcPause when GC is the (co-)culprit.
+            this.span('gcPause', d);
+          }
+          this.lastHeapBytes = heap;
+        }
       }
     }
     this.lastFrameAt = now;
+  }
+
+  /** R121 — usedJSHeapSize in bytes, 0 when performance.memory is absent
+   * (Firefox/Safari) or the read throws. */
+  private readHeap(): number {
+    try {
+      const mem = (performance as Performance & { memory?: { usedJSHeapSize?: number } }).memory;
+      const v = mem?.usedJSHeapSize;
+      if (typeof v === 'number' && v > 0) {
+        if (v > this.heapMaxBytes) this.heapMaxBytes = v;
+        return v;
+      }
+    } catch {
+      // performance.memory unavailable — GC detection simply stays off.
+    }
+    return 0;
   }
 
   /** R119 — attribute one hitch window to the events that ran inside it. */
@@ -317,6 +361,10 @@ class PerfDiagnostics {
     this.longTaskCount = 0;
     this.longTaskTotalMs = 0;
     this.longTaskMaxMs = 0;
+    this.lastHeapBytes = 0;
+    this.heapMaxBytes = 0;
+    this.gcHitchCount = 0;
+    this.gcHitchTotalMs = 0;
     this.sessionStart = this.now();
   }
 
@@ -359,6 +407,15 @@ class PerfDiagnostics {
     }
     if (this.longTaskCount > 0) {
       lines.push(`Browser-Longtasks: ${this.longTaskCount}× (Σ ${(this.longTaskTotalMs / 1000).toFixed(1)} s, max ${Math.round(this.longTaskMaxMs)} ms)`);
+    }
+    // R121: GC suspicion + heap context — named separately from the span
+    // attribution because the heap-drop heuristic is a strong hint, not a
+    // measurement of the pause itself.
+    if (this.gcHitchCount > 0) {
+      lines.push(`GC-Verdacht: ${this.gcHitchCount} Stocker mit ≥2 MB Heap-Rückgang (Σ ${(this.gcHitchTotalMs / 1000).toFixed(1)} s)`);
+    }
+    if (this.heapMaxBytes > 0) {
+      lines.push(`Heap: ${Math.round(this.lastHeapBytes / 1048576)} MB genutzt / max ${Math.round(this.heapMaxBytes / 1048576)} MB`);
     }
     return lines;
   }

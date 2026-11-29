@@ -1,5 +1,6 @@
 'use client';
 
+import React from 'react';
 import type { AudioEffectsEngine, AudioEffectPreset, VoiceFxSettings, VoiceFxMode } from '@/lib/audio/audio-effects';
 import { PRESET_LABELS } from '@/lib/audio/audio-effects';
 import type { VocalFilterUnsupportedReason } from '@/lib/audio/vocal-filter';
@@ -381,7 +382,12 @@ interface GameProgressBarProps {
   duration: number;
 }
 
-export function GameProgressBar({ currentTime, duration }: GameProgressBarProps) {
+/** R121: memoized — the standard game screen feeds a 250 ms-bucketed
+ *  currentTime (the bar's width steps by ≤ 0.1 % per bucket on a typical
+ *  song — invisible), so this drops out of the ~40 store renders/s;
+ *  previously the width style mutated on EVERY render, forcing a style
+ *  recalc + paint of the bar 40×/s for a sub-pixel change. */
+export const GameProgressBar = React.memo(function GameProgressBar({ currentTime, duration }: GameProgressBarProps) {
   const safeDuration = duration || 1;
   return (
     <div
@@ -397,7 +403,8 @@ export function GameProgressBar({ currentTime, duration }: GameProgressBarProps)
       />
     </div>
   );
-}
+});
+GameProgressBar.displayName = 'GameProgressBar';
 
 // ===================== TIME DISPLAY =====================
 
@@ -412,7 +419,10 @@ interface TimeDisplayProps {
   inline?: boolean;
 }
 
-export function TimeDisplay({ currentTime, duration, inline }: TimeDisplayProps) {
+/** R121: memoized — the standard game screen feeds a 1 s-bucketed
+ *  currentTime (the text shows whole seconds anyway, so the output is
+ *  byte-identical), dropping this out of the ~40 store renders/s. */
+export const TimeDisplay = React.memo(function TimeDisplay({ currentTime, duration, inline }: TimeDisplayProps) {
   const formatTime = (ms: number) => {
     const totalSeconds = Math.floor(ms / 1000);
     const minutes = Math.floor(totalSeconds / 60);
@@ -433,4 +443,5 @@ export function TimeDisplay({ currentTime, duration, inline }: TimeDisplayProps)
       {formatTime(currentTime)} / {formatTime(duration || 0)}
     </div>
   );
-}
+});
+TimeDisplay.displayName = 'TimeDisplay';

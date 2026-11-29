@@ -10,8 +10,6 @@ import type { SelectedPlayer, InputMode } from './unified-party-setup.types';
 // Auto-fades after 8s but reappears on player changes.
 
 interface MicIndicatorProps {
-  /** Current game time in ms (used for pass-the-mic segment tracking) */
-  currentTime?: number;
   /** Whether the game is currently playing */
   isPlaying?: boolean;
   /** In duet mode, show two indicators side by side */
@@ -34,11 +32,12 @@ const VISIBLE_DURATION = 8000;
 /** Fade-out animation duration (ms) */
 const FADE_DURATION = 1500;
 
-/** R111 (user 8): memoized — PTM passes stable props (no currentTime), so
- *  the indicator drops out of the ~40 fps per-frame render load; the regular
- *  game screen passes currentTime per frame and defeats the memo naturally. */
+/** R111 (user 8): memoized — with stable props (no time input; visibility
+ *  is timer- and player-change-driven) the indicator drops out of the
+ *  ~40 fps per-frame render load entirely. R121: the never-read
+ *  currentTime prop was removed after the standard game screen had been
+ *  passing it per frame, silently defeating this memo. */
 export const MicIndicator = React.memo(function MicIndicator({
-  currentTime: _currentTime = 0,
   isPlaying = false,
   isDuetMode = false,
   gameMode = '',
