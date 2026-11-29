@@ -142,8 +142,10 @@ export function getNoteDisplayStyleClasses(
         backgroundImage: 'linear-gradient(135deg, rgba(255, 255, 255, 0.06) 0%, rgba(120, 160, 200, 0.04) 100%)',
         backgroundColor: 'rgba(100, 130, 160, 0.08)',
         border: `1.5px solid ${isGolden ? 'rgba(250, 204, 21, 0.55)' : isRap ? 'rgba(0, 230, 118, 0.55)' : isBonus ? 'rgba(232, 121, 249, 0.55)' : 'rgba(255, 255, 255, 0.16)'}`,
-        boxShadow: 'inset 0 2px 0 rgba(255,255,255,0.12), inset 0 -2px 0 rgba(0,0,0,0.18), 0 2px 4px rgba(0,0,0,0.2)',
-        filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.25))',
+        // R120: drop-shadow filter replaced by an equivalent static shadow —
+        // a filter turns the whole note into a filtered group that re-renders
+        // (content + shadow) whenever ANY segment inside repaints.
+        boxShadow: 'inset 0 2px 0 rgba(255,255,255,0.12), inset 0 -2px 0 rgba(0,0,0,0.18), 0 2px 4px rgba(0,0,0,0.2), 0 1px 2px rgba(0,0,0,0.22)',
       },
       overlayElement: (
         <>
@@ -474,8 +476,13 @@ export function getNoteDisplayStyleClasses(
         : '1.5px solid rgba(255, 255, 255, 0.16)',
       boxShadow: hasHits
         ? `0 0 ${6 + hitRatio * 14}px ${glowColor}${hitRatio * 0.5}), 0 0 ${2 + hitRatio * 6}px ${glowColor}${hitRatio * 0.3}), inset 0 2px 0 rgba(255,255,255,0.15), inset 0 -2px 0 rgba(0,0,0,0.18)`
-        : 'inset 0 2px 0 rgba(255,255,255,0.12), inset 0 -2px 0 rgba(0,0,0,0.18), 0 2px 4px rgba(0,0,0,0.2)',
-      filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.25))',
+        : 'inset 0 2px 0 rgba(255,255,255,0.12), inset 0 -2px 0 rgba(0,0,0,0.18), 0 2px 4px rgba(0,0,0,0.2), 0 1px 2px rgba(0,0,0,0.22)',
+      // R120: the container-level `filter: drop-shadow(...)` is GONE — a
+      // filter groups the ENTIRE note (segments + laser + ghosts) and
+      // re-renders the full-bar shadow whenever any child repaints (i.e.
+      // on every segment burn while singing). The static 1px depth cue
+      // moved into the box-shadow above — visually equivalent, painted
+      // once per style change instead of per child repaint.
     },
     ...(isSealed ? { pastOpacity: hasHits ? 0.85 : 0.5 } : {}),
     overlayElement: (
@@ -580,7 +587,12 @@ export function getNoteDisplayStyleClasses(
                   border: `1px solid ${borderCol}`,
                   clipPath,
                   boxShadow: segGlow,
-                  transition: 'background-color 60ms linear, box-shadow 60ms linear, background-image 200ms ease-out',
+                  // R120: box-shadow dropped from the transition — shadow
+                  // interpolation re-rasterizes the blur on every frame of
+                  // the 60 ms fade (×dozens of segments while singing).
+                  // The glow now snaps in with the colour; the burn wave
+                  // still reads through the bg-color fade + sheen below.
+                  transition: 'background-color 60ms linear, background-image 200ms ease-out',
                 }}
               />
             );
@@ -926,7 +938,8 @@ export function getMultiPlayerNoteOverlay(
                       border: `1px solid ${borderCol}`,
                       clipPath,
                       boxShadow: segGlow,
-                      transition: 'background-color 60ms linear, box-shadow 60ms linear, background-image 200ms ease-out',
+                      // R120: box-shadow dropped from the transition (see sealed-mode note above).
+                      transition: 'background-color 60ms linear, background-image 200ms ease-out',
                     }}
                   />
                 );

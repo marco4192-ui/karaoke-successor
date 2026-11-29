@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef, useCallback, useLayoutEffect, useEffect, memo } from 'react';
+import { useMemo, useRef, useCallback, useLayoutEffect, useEffect, useDeferredValue, memo } from 'react';
 import { perfDiag } from '@/lib/game/perf-diagnostics';
 import { LyricLine, type GameMode } from '@/types/game';
 import { LyricLineDisplay } from './lyric-line-display';
@@ -281,6 +281,18 @@ export const SinglePlayerLyrics = memo(function SinglePlayerLyrics({
     return nextLine.notes.map(n => n.lyric).join('');
   }, [nextLine, gameMode, missingWordsIndices]);
 
+  // R120 (Stocken im Fly-Fenster): at the moment the fly pointer starts,
+  // findLyricPhase flips and this component swaps TWO text trees in ONE
+  // commit — the current line's full per-syllable span tree (unmount old +
+  // mount new + text raster on the backdrop-blur card) AND the preview
+  // line's new text. Both raster bursts landed in the same frame — the
+  // exact moment the user reports the note flow hitching. useDeferredValue
+  // lets the line swap commit first (time-critical) and renders the dim
+  // preview text a beat later at low priority — imperceptible (~1 frame
+  // on a text-white/40 line), but the two raster jobs land in SEPARATE
+  // frames instead of stacking into one 50-100 ms hitch.
+  const deferredPreviewText = useDeferredValue(previewText);
+
   return (
     <div
       className="absolute bottom-0 left-0 right-0 z-20 px-4 pb-7"
@@ -363,9 +375,9 @@ export const SinglePlayerLyrics = memo(function SinglePlayerLyrics({
         </div>
 
         {/* Next Line Preview — hidden in blind mode; in missing-words mode, hidden words shown as underscores */}
-        {nextLine && !shouldHidePreview && previewText && (
+        {nextLine && !shouldHidePreview && deferredPreviewText && (
           <p className={`${lyricsSize === 'large' ? 'text-xl md:text-2xl' : lyricsSize === 'small' ? 'text-base md:text-lg' : 'text-base md:text-lg'} text-center text-white/40 mt-3`} style={{ whiteSpace: 'pre-wrap' }}>
-            {previewText}
+            {deferredPreviewText}
           </p>
         )}
       </div>

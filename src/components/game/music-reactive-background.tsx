@@ -59,7 +59,12 @@ export function MusicReactiveBackground({
     window.addEventListener('resize', resizeCanvas);
     
     let lastTime = 0;
-    const targetFPS = 60;
+    // R120: throttle to ~30fps — mirrors the AnimatedBackground pattern
+    // (and its DO-NOT-CHANGE rationale): this canvas paints full-screen
+    // fills and is a pure backdrop whose particles are faded/blurred by
+    // design, so 30fps is visually identical there while halving the
+    // per-frame raster work that competed with the note highway.
+    const targetFPS = 30;
     const frameTime = 1000 / targetFPS;
     
     const animate = (currentTime: number) => {
@@ -67,16 +72,22 @@ export function MusicReactiveBackground({
       
       if (deltaTime >= frameTime) {
         lastTime = currentTime - (deltaTime % frameTime);
-        
+        // R120: 30fps steps — motion, life and fade decay are scaled by
+        // STEP (=2) so the on-screen speeds and trail lengths stay EXACTLY
+        // as they were at 60fps (per-second math unchanged).
+        const STEP = 2;
+
         // Clear canvas with fade effect
-        ctx.fillStyle = 'rgba(10, 10, 26, 0.1)';
+        // 0.19 ≈ 1-(1-0.1)^2: the same per-second decay as the old 60fps × 0.1.
+        ctx.fillStyle = 'rgba(10, 10, 26, 0.19)';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         
         // Add new particles based on volume
         if (isPlayingRef.current && volumeRef.current > 0.05) {
           const vol = volumeRef.current;
           const inten = intensityRef.current;
-          const particleCount = Math.floor(vol * 5 * inten);
+          // STEP-compensated: same spawns per SECOND as the old 60fps loop.
+          const particleCount = Math.floor(vol * 5 * inten) * STEP;
 
           for (let i = 0; i < particleCount; i++) {
             const angle = Math.random() * Math.PI * 2;
@@ -97,7 +108,7 @@ export function MusicReactiveBackground({
         }
         
         // Add ambient particles even when not playing
-        if (Math.random() < 0.1) {
+        if (Math.random() < 0.1 * STEP) {
           particlesRef.current.push({
             x: Math.random() * canvas.width,
             y: canvas.height + 10,
@@ -116,9 +127,9 @@ export function MusicReactiveBackground({
         let writeIdx = 0;
         for (let i = 0; i < particles.length; i++) {
           const p = particles[i];
-          p.life++;
-          p.x += p.vx;
-          p.y += p.vy;
+          p.life += STEP;
+          p.x += p.vx * STEP;
+          p.y += p.vy * STEP;
           
           if (p.life >= p.maxLife) continue;
           
@@ -136,15 +147,18 @@ export function MusicReactiveBackground({
         if (isPlayingRef.current && volumeRef.current > 0.1) {
           const vol = volumeRef.current;
           const inten = intensityRef.current;
-          const gradient = ctx.createRadialGradient(
-            canvas.width / 2, canvas.height / 2, 0,
-            canvas.width / 2, canvas.height / 2, 150 + vol * 100
-          );
+          const cx = canvas.width / 2;
+          const cy = canvas.height / 2;
+          const radius = 150 + vol * 100;
+          const gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
           gradient.addColorStop(0, `rgba(34, 211, 238, ${vol * 0.2 * inten})`);
           gradient.addColorStop(0.5, `rgba(139, 92, 246, ${vol * 0.1 * inten})`);
           gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
           ctx.fillStyle = gradient;
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          // R120: fill ONLY the gradient's bounding box — the old full-screen
+          // fillRect painted ~2M pixels of which ~90% were fully transparent
+          // (the gradient is alpha-0 beyond its radius). Identical visual.
+          ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
         }
 
         // Draw beat pulse effect based on BPM

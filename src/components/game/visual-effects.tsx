@@ -52,9 +52,24 @@ export const ParticleSystem = React.memo(function ParticleSystem({ particles }: 
     window.addEventListener('resize', resize);
 
     let animating = true;
+    // R120: skip the full-screen clearRect while no particles exist —
+    // particles only spawn on hit/combo events (~1.3 bursts/s), so the
+    // canvas was clearing ~2M transparent pixels 60×/s for nothing during
+    // the rest of gameplay. `canvasClean` tracks whether one final clear
+    // is still needed after the last particle died.
+    let canvasClean = false;
 
     const draw = () => {
       if (!animating) return;
+      if (particles.length === 0) {
+        if (!canvasClean) {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          canvasClean = true;
+        }
+        frameRef.current = requestAnimationFrame(draw);
+        return;
+      }
+      canvasClean = false;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       for (let i = 0; i < particles.length; i++) {

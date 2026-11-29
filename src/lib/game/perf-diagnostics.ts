@@ -177,14 +177,18 @@ class PerfDiagnostics {
   }
 
   /** R119 — record a MEASURED operation that just finished (duration in ms).
-   *  Attributed to hitch windows by overlap. Cheap: map lookup + ring write. */
+   *  Attributed to hitch windows by overlap. Cheap: map lookup + ring write.
+   *  R120: zero-duration spans are stored as -1 (NOT 0) so they can never be
+   *  mistaken for point events (mark) in the attribution — the previous 0ms
+   *  mikroRahmen/scoring spans flooded the report's point list and buried
+   *  the real marks (zeilenWechsel, notenMount, …). */
   span(label: string, ms: number): void {
     if (!this.sampling) return;
     const t = this.now();
     const id = this.labelId(label);
     this.evT[this.evHead] = t;
     this.evLabel[this.evHead] = id;
-    this.evMs[this.evHead] = ms > 0 ? ms : 0;
+    this.evMs[this.evHead] = ms > 0 ? ms : -1;
     this.evHead = (this.evHead + 1) % RING_SIZE;
     if (this.evCount < RING_SIZE) this.evCount++;
     const agg = this.aggs[id];
@@ -259,7 +263,8 @@ class PerfDiagnostics {
           agg.overlapMs += overlap;
           agg.spanHitches++;
         }
-      } else {
+      } else if (ms === 0) {
+        // Real point event (perfDiag.mark) — R120: -1 spans are skipped.
         agg.points++;
       }
       idx = (idx - 1 + RING_SIZE) % RING_SIZE;
@@ -347,7 +352,7 @@ class PerfDiagnostics {
       for (const s of spanLabels.slice(0, 3)) {
         parts.push(`${s.name} Σ${fmtMs(s.overlapMs)} in ${s.hitches} Stockern (max ${Math.round(s.maxMs)} ms)`);
       }
-      for (const p of pointLabels.slice(0, 2)) {
+      for (const p of pointLabels.slice(0, 4)) {
         parts.push(`${p.name} ${p.points}×`);
       }
       lines.push(parts.length > 0 ? `Stocken-Zuordnung: ${parts.join(' · ')}` : 'Stocken-Zuordnung: keine Treffer (uninstrumentierte Last — vermutlich React/GC)');

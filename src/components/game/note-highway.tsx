@@ -137,6 +137,22 @@ const SingLine = React.memo(function SingLine({
  * time bucket is visually indistinguishable from the old 25 ms gate while
  * cutting NoteBlock reconciliation work by ~40%. The horizontal MOTION is
  * no longer React-driven at all (direct-DOM position loop in NoteHighway).
+ *
+ * R120 (user report: "immer noch viel Stocken", Shift+F9 shows all JS spans
+ * ≤ 2 ms → the hitch time lives in React re-renders + style/layout/paint,
+ * not in the loops): the 40 ms bucket flip used to re-render EVERY visible
+ * note (~20-30 per line), each running the full segment/ghost/laser
+ * pipeline + React diffing ~15 segment divs + allocating dozens of arrays
+ * → hundreds of pipeline runs per second + constant GC pressure. But a
+ * note's rendered tree is TIME-STATIC outside its "engaged" span:
+ *  - before startTime: no fill, no samples (scoring samples only active
+n *    notes — see sampleVisualTicks), no glow, no ghosts → byte-identical
+ *  - after endTime + 600 ms: past-opacity fade (400 ms) and the one-shot
+ *    seal-complete flash (500 ms) are finished; samples stopped growing
+ *    the moment the note ended → byte-identical
+ * So bucket flips now re-render ONLY the 1-3 engaged notes. Backward time
+ * jumps (practice-mode seek) always re-render to un-stale past/present
+ * state; forward jumps re-render on the next bucket flip they cross.
  */
 function areNoteBlockPropsEqual(
   prev: {
@@ -179,7 +195,16 @@ function areNoteBlockPropsEqual(
   // notePerformance/playerStrips are mutated IN PLACE — the time-bucket
   // change is the re-read trigger for fresh samples (the same role the
   // 25 ms gate played before).
-  return Math.floor(prev.currentTime / 40) === Math.floor(next.currentTime / 40);
+  const t1 = prev.currentTime;
+  const t2 = next.currentTime;
+  if (Math.floor(t1 / 40) === Math.floor(t2 / 40)) return true;
+  // Bucket flipped — render only when the note's visuals actually move:
+  if (t2 < t1) return false; // backward jump (practice seek) — always refresh
+  const start = next.note.startTime;
+  if (t2 < start) return true; // still fully unreached → static tree
+  const tail = start + next.note.duration + 600; // past-fade + seal tail done
+  if (t1 >= tail && t2 >= tail) return true; // long past → static tree
+  return false; // engaged (active or recently passed) → render
 }
 
 const NoteBlock = React.memo(function NoteBlock({
@@ -320,10 +345,13 @@ const NoteBlock = React.memo(function NoteBlock({
           backgroundImage: 'linear-gradient(135deg, rgba(255, 255, 255, 0.06) 0%, rgba(120, 160, 200, 0.04) 100%)',
           backgroundColor: 'rgba(100, 130, 160, 0.08)',
           border: '1.5px solid rgba(255, 255, 255, 0.16)',
+          // R120: the drop-shadow filter is replaced by an equivalent extra
+          // box-shadow — a filter forces the WHOLE note (all segments, laser,
+          // ghosts) into a filtered group whose shadow re-renders on every
+          // internal repaint; a static box-shadow paints once per style change.
           boxShadow: isActive && hitGlowShadow
             ? hitGlowShadow
-            : 'inset 0 2px 0 rgba(255,255,255,0.12), inset 0 -2px 0 rgba(0,0,0,0.18), 0 2px 4px rgba(0,0,0,0.2)',
-          filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.25))',
+            : 'inset 0 2px 0 rgba(255,255,255,0.12), inset 0 -2px 0 rgba(0,0,0,0.18), 0 2px 4px rgba(0,0,0,0.2), 0 1px 2px rgba(0,0,0,0.22)',
         } as React.CSSProperties,
         overlayElement: stripsResult.overlayElement,
         pastOpacity: 0.75,
@@ -350,18 +378,31 @@ const NoteBlock = React.memo(function NoteBlock({
 
   return (
     <div
-      // R116: the horizontal position (`left`) is written by NoteHighway's
-      // direct-DOM rAF loop at full display refresh rate — React never
-      // manages `left`, so re-renders can never quantize the note motion.
+      // R116/R120: the horizontal position is written by NoteHighway's
+      // direct-DOM rAF loop at full display refresh rate via `transform`
+      // (translateX — compositor-only, no layout, no paint) — React never
+      // manages `transform`, so re-renders can never quantize or reset the
+      // note motion. `left` stays a constant 0; `top`/`width` are static
+      // per note. will-change is scoped to `transform` ONLY: that is the
+      // one property the rAF loop mutates 60×/s, and the hint guarantees
+      // the note lives on its own compositor layer, so per-frame motion
+      // costs ZERO main-thread style/layout/paint work (the old hint
+      // included 'left/top/width' — layout properties the hint can't help,
+      // while the per-frame `left` writes forced style recalc + layout for
+      // every visible note on every frame).
       ref={registerRef}
       className={`absolute ${displayStyle.additionalClasses}`}
       style={{
+        left: 0,
         top: `${pitchY}%`,
         width: `${noteWidthPercent}%`,
         height: `${noteHeight}px`,
-        transform: 'translateY(-50%) translateZ(0)',
-        willChange: 'left, top, width, opacity',
-        transition: 'opacity 400ms ease-out, box-shadow 200ms ease-out',
+        willChange: 'transform',
+        // R120: opacity fade is compositor-friendly; the old 200 ms
+        // box-shadow transition repainted the full note bar (incl. its
+        // glow blur) on ~12 consecutive frames at every activation —
+        // the glow now switches instantly (single paint).
+        transition: 'opacity 400ms ease-out',
         boxShadow: isActive ? `0 0 15px ${glowColor}` : 'none',
         opacity: isPast ? (displayStyle.pastOpacity ?? (accuracy > 0.3 ? 0.8 : 0.3)) : 1,
         ...displayStyle.inlineStyle,
@@ -418,47 +459,83 @@ export const NoteHighway = React.memo(function NoteHighway({
 }: NoteHighwayProps) {
   const { t } = useTranslation();
 
-  // ── R116: direct-DOM note motion (60 fps glide without React) ──
+  // ── R116/R120: direct-DOM note motion (60 fps glide without React) ──
   // The React currentTime prop updates only at the 25 ms store gate — at
   // 60 Hz refresh that quantizes onto every 2nd rAF frame, so notes visibly
   // stepped in ~33 ms jumps ("Stocken/Stottern der Noten", alle Modi). A
-  // local rAF loop now moves the mounted note elements' `left` at FULL
-  // display refresh rate, completely bypassing React for the horizontal
-  // motion. The clock source is the shared game-clock singleton (written
+  // local rAF loop now moves the mounted note elements at FULL display
+  // refresh rate, completely bypassing React for the horizontal motion.
+  // R120: motion is written as `transform: translate(xPx, -50%)` instead of
+  // `left` — a compositor-only property. The old per-frame `left` writes
+  // invalidated layout for EVERY visible note on EVERY frame (style recalc
+  // + layout + subsequent paint, exactly the unattributed frame time the
+  // Shift+F9 report showed). With transform + will-change:transform each
+  // note is its own compositor layer: per-frame motion costs no main-thread
+  // rendering work at all, and internal repaints (segment burns) stay
+  // contained inside the note's own layer texture.
+  // The clock source is the shared game-clock singleton (written
   // UNTHROTTLED by every game loop: Standard/Duet, PTM, CPTM, Medley,
   // Battle Royale); when no live writer is present (paused game or a
   // consumer without its own loop) it falls back to the latest React
   // currentTime prop — the exact pre-R116 behaviour.
   const noteElsRef = useRef(new Map<string, { el: HTMLDivElement; note: NoteWithLine }>());
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  // Highway width in px — cached (ResizeObserver), read by the transform
+  // math every frame WITHOUT forcing layout.
+  const containerWidthRef = useRef(0);
   const lastTimeRef = useRef(currentTime);
   lastTimeRef.current = currentTime;
+
+  // Keep the cached width in sync with the actual container size.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    if (typeof ResizeObserver === 'undefined') {
+      containerWidthRef.current = el.getBoundingClientRect().width;
+      return;
+    }
+    containerWidthRef.current = el.getBoundingClientRect().width;
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        containerWidthRef.current = entry.contentRect.width;
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Position one note for song time t (percent math identical to the old
+  // `left` computation — just resolved to px and written to `transform`).
+  const positionNote = useCallback((el: HTMLDivElement, note: NoteWithLine, t: number) => {
+    const span = 100 - singLinePosition + NOTE_WIDTH_EXTRA;
+    const xPct = singLinePosition + ((note.startTime - t) / noteWindow) * span;
+    const w = containerWidthRef.current;
+    el.style.transform = `translate(${((xPct / 100) * w).toFixed(2)}px, -50%)`;
+  }, [singLinePosition, noteWindow]);
 
   const registerEntry = useCallback<RegisterNoteEntry>((key, el, note) => {
     if (el) {
       // Position immediately on mount so the very first paint is not at
-      // left:auto (the rAF loop refines it every frame afterwards).
-      const span = 100 - singLinePosition + NOTE_WIDTH_EXTRA;
-      const t = readGameClockTime(lastTimeRef.current);
-      el.style.left = `${singLinePosition + ((note.startTime - t) / noteWindow) * span}%`;
+      // transform:none (the rAF loop refines it every frame afterwards).
+      positionNote(el, note, readGameClockTime(lastTimeRef.current));
       noteElsRef.current.set(key, { el, note });
     } else {
       noteElsRef.current.delete(key);
     }
-  }, [singLinePosition, noteWindow]);
+  }, [positionNote]);
 
   useEffect(() => {
     let rafId = 0;
-    const span = 100 - singLinePosition + NOTE_WIDTH_EXTRA;
     const moveNotes = () => {
       rafId = requestAnimationFrame(moveNotes);
       const t = readGameClockTime(lastTimeRef.current);
       for (const entry of noteElsRef.current.values()) {
-        entry.el.style.left = `${singLinePosition + ((entry.note.startTime - t) / noteWindow) * span}%`;
+        positionNote(entry.el, entry.note, t);
       }
     };
     rafId = requestAnimationFrame(moveNotes);
     return () => cancelAnimationFrame(rafId);
-  }, [singLinePosition, noteWindow]);
+  }, [positionNote]);
 
   const effectiveColor = playerColor ?? (playerNumber === 2 ? '#ec4899' : '#22d3ee');
   const resolvedPlayerName = playerName || t('prominentScore.player1');
@@ -468,7 +545,7 @@ export const NoteHighway = React.memo(function NoteHighway({
   const stripsActive = !!playerStrips && playerStrips.length >= 2;
 
   return (
-    <div className={`relative w-full h-full overflow-hidden ${className}`} style={{ contain: 'content' }}>
+    <div ref={containerRef} className={`relative w-full h-full overflow-hidden ${className}`} style={{ contain: 'content' }}>
       <div className="absolute inset-0 pointer-events-none" style={{ background: `linear-gradient(${playerNumber === 1 ? 'to bottom' : 'to top'}, ${withAlpha(effectiveColor, 0.2)}, transparent)` }} />
 
       <PitchGrid count={7} playerColor={effectiveColor} />
