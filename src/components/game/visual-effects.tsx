@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { getSharedMediaSource } from '@/lib/audio/shared-media-source';
+import { perfDiag } from '@/lib/game/perf-diagnostics';
 
 // ===================== PARTICLE SYSTEM (Canvas-based) =====================
 
@@ -188,6 +189,7 @@ export function useParticleEmitter() {
   ) => {
     // Guard: if component unmounted, skip emission (pending timers may still fire)
     if (!activeRef.current) return;
+    perfDiag.bump('partikel');
     const spread = options?.spread ?? 1;
     const speed = options?.speed ?? 1;
     const size = options?.size ?? 8;

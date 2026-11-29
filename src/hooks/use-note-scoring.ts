@@ -9,6 +9,7 @@ import { runScoringPass, BlindScoringState } from '@/lib/game/run-scoring-pass';
 // (no crypto/network) — static import is deliberate; a dynamic import per
 // completed note is not viable.
 import { beginNoteProofCollection, collectNoteProof } from '@/lib/leaderboard/note-proof-collector';
+import { perfDiag } from '@/lib/game/perf-diagnostics';
 import {
   MAX_SAMPLES_PER_NOTE,
   DEFAULT_PLAYER_SCORING_STATE,
@@ -458,6 +459,7 @@ export function useNoteScoring(options: UseNoteScoringOptions): UseNoteScoringRe
       // Use playersRef to avoid stale closure — always get the latest player state
       const activePlayer = playersRef.current[0];
       if (!activePlayer) return;
+      const scoringT0 = performance.now();
 
       // In duet/party mode, only check P1 notes
       const notesToCheck = isDuetMode && timingData?.p1Notes ? timingData.p1Notes : timingData?.allNotes;
@@ -485,6 +487,7 @@ export function useNoteScoring(options: UseNoteScoringOptions): UseNoteScoringRe
         // uploaded to the online leaderboard (results.players[0]).
         collectNoteProof,
       );
+      perfDiag.span('scoring', performance.now() - scoringT0);
 
       // P1-specific: record note performance samples for visual display modes
       // (heat-map, accuracy graph). Uses active note info from the scoring pass.
@@ -501,14 +504,22 @@ export function useNoteScoring(options: UseNoteScoringOptions): UseNoteScoringRe
           perfRef.set(result.activeNoteId, samples);
         }
 
-        // Throttled state sync: flush to React state at ~60Hz (16ms) for smooth
-        // note coloring. DO-NOT-CHANGE: Lower values (e.g., 33ms/30Hz) cause visible
-        // stuttering of note highlight feedback even when the game loop runs at 60fps.
+        // Throttled state sync: flush to React state at ~40Hz (25ms) for
+        // smooth note coloring. DO-NOT-CHANGE: Lower values (e.g., 33ms/30Hz)
+        // caused visible stuttering of note highlight feedback even when the
+        // game loop runs at 60fps (measured pre-R116, when NoteBlock still
+        // re-rendered per sync).
+        // R119 (user, Stocken beim Gesang): 16 ms → 25 ms. NoteBlock's
+        // boundary comparator (R116) re-renders on 40 ms time-bucket flips
+        // driven by the 25 ms store cadence — the 60 Hz sync added ZERO
+        // visual change (buckets are 40 ms) but re-rendered the whole
+        // GameScreen at display rate while singing.
         // CRITICAL: Reuse the SAME Map reference and increment a version counter.
         // This prevents React.memo on NoteBlock from detecting a new prop reference.
         const now = performance.now();
-        if (now - lastNotePerfSyncRef.current >= 16) {
+        if (now - lastNotePerfSyncRef.current >= 25) {
           lastNotePerfSyncRef.current = now;
+          perfDiag.bump('notenPerfSync');
           // Set the same ref object — shallow equality passes
           setNotePerformance(notePerformanceRef.current);
         }
@@ -552,6 +563,7 @@ export function useNoteScoring(options: UseNoteScoringOptions): UseNoteScoringRe
             : 0;
         }
         updatePlayer(activePlayer.id, updates);
+        perfDiag.bump('spielerUpdate');
 
         // Sync perfectNotesCount to state so useGameLoop's ref picks it up at next render.
         if (result.perfectNotesDelta > 0) {
@@ -561,6 +573,7 @@ export function useNoteScoring(options: UseNoteScoringOptions): UseNoteScoringRe
 
         // P1 score events (tag with P1)
         if (result.pendingEvents.length > 0) {
+          perfDiag.bump('scoreEvent');
           setScoreEvents(prev => [
             ...prev.slice(-10),
             ...result.pendingEvents.slice(-10).map(e => ({ ...e, player: 'P1' as const })),

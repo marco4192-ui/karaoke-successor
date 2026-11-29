@@ -1,5 +1,10 @@
 /**
  * R118 — lightweight in-game performance diagnostics.
+ * R119 — hitch ATTRIBUTION (Stocken-Zuordnung): every rAF hitch >34 ms is
+ * attributed to the instrumented operations that ran inside its time window
+ * (perfDiag.span/mark calls across the game loops), plus a browser-side
+ * long-task PerformanceObserver as an independent cross-check. The Shift+F9
+ * report then names the top suspects instead of only counting hitches.
  *
  * Answers the recurring question "Kann ich dir mit irgendwelchen Daten
  * helfen?" with built-in tooling: while a game runs, this module samples the
@@ -16,6 +21,17 @@
  * Cost model: ZERO when hidden except one timestamp read + ring-buffer write
  * per rAF frame (no allocation, no render). The overlay itself renders once
  * per React mount and then updates its text via direct DOM writes at 4 Hz.
+ *
+ * R119 attribution API (all no-ops before the overlay ever ran — the ring is
+ * only written while sampling, and span/mark guard on sampling internally):
+ *   perfDiag.span('spielLoop', 2.1)  — measured operation: END time = now,
+ *                                      duration ms (recorded as one ring event)
+ *   perfDiag.mark('zeilenWechsel')    — point-in-time event (counted in the
+ *                                      window of any hitch it falls into)
+ *   perfDiag.bump('socketPitch')     — pure frequency counter (no window
+ *                                      correlation; for the report counters)
+ *   perfDiag.setContext('Modus', v)  — context line in the report (mode,
+ *                                      mic source, …)
  */
 
 export interface PerfDiagDetectorSample {
@@ -39,6 +55,24 @@ export interface PerfDiagDetectorSample {
   stride: number;
 }
 
+/** One attribution label's aggregate over the sampling session. */
+interface LabelAgg {
+  /** Σ overlap ms of this label's spans inside hitch windows. */
+  overlapMs: number;
+  /** Hitch windows this label's spans overlapped. */
+  spanHitches: number;
+  /** Longest single span ms recorded for this label (session-wide). */
+  maxSpanMs: number;
+  /** Point events of this label inside hitch windows. */
+  points: number;
+  /** Total point events (session-wide). */
+  pointTotal: number;
+}
+
+const RING_SIZE = 4096;
+/** Hitch threshold for attribution — same as the report's ">34 ms" bucket. */
+const ATTRIB_HITCH_MS = 34;
+
 class PerfDiagnostics {
   // ── rAF cadence ring buffer ──
   private readonly deltas = new Float32Array(600);
@@ -61,6 +95,27 @@ class PerfDiagnostics {
   private analysisCount = 0;
   private gateOpenCount = 0;
 
+  // ── R119: attribution event ring ──
+  // Each event: { t (end time), labelId, ms (0 = point event) }
+  private readonly evT = new Float64Array(RING_SIZE);
+  private readonly evLabel = new Int32Array(RING_SIZE);
+  private readonly evMs = new Float32Array(RING_SIZE);
+  private evHead = 0;      // next write position
+  private evCount = 0;    // valid entries (≤ RING_SIZE)
+  private readonly labelIds = new Map<string, number>();
+  private readonly labelNames: string[] = [];
+  private readonly aggs: LabelAgg[] = [];
+
+  // ── R119: pure counters (frequencies) + context ──
+  private readonly counters = new Map<string, number>();
+  private readonly context = new Map<string, string>();
+
+  // ── R119: browser long-task observer (independent cross-check) ──
+  private longTaskCount = 0;
+  private longTaskTotalMs = 0;
+  private longTaskMaxMs = 0;
+  private longTaskObserver: PerformanceObserver | null = null;
+
   /** Whether the rAF sampler is currently collecting (overlay mounted). */
   private sampling = false;
   private sessionStart = 0;
@@ -70,15 +125,93 @@ class PerfDiagnostics {
     if (this.sampling) return;
     this.sampling = true;
     this.lastFrameAt = 0;
-    this.sessionStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this.sessionStart = this.now();
+    // R119: long-task observer — independent of our own rAF sampling, it
+    // catches main-thread tasks ≥50 ms from ANY source (React commits, GC
+    // attribution is limited, but the count/total/max cross-checks the rAF
+    // hitch numbers).
+    try {
+      if (typeof PerformanceObserver !== 'undefined' &&
+          typeof PerformanceObserver.supportedEntryTypes !== 'undefined' &&
+          PerformanceObserver.supportedEntryTypes.includes('longtask')) {
+        const obs = new PerformanceObserver((list) => {
+          for (const entry of list.getEntries()) {
+            this.longTaskCount++;
+            this.longTaskTotalMs += entry.duration;
+            if (entry.duration > this.longTaskMaxMs) this.longTaskMaxMs = entry.duration;
+          }
+        });
+        obs.observe({ type: 'longtask', buffered: true } as PerformanceObserverInit);
+        this.longTaskObserver = obs;
+      }
+    } catch {
+      // Long-task observation unsupported — the rAF sampler still works.
+    }
   }
 
   stopSampling(): void {
     this.sampling = false;
+    if (this.longTaskObserver) {
+      try { this.longTaskObserver.disconnect(); } catch { /* already gone */ }
+      this.longTaskObserver = null;
+    }
   }
 
   isSampling(): boolean {
     return this.sampling;
+  }
+
+  private now(): number {
+    return typeof performance !== 'undefined' ? performance.now() : Date.now();
+  }
+
+  private labelId(label: string): number {
+    let id = this.labelIds.get(label);
+    if (id === undefined) {
+      id = this.labelNames.length;
+      this.labelNames.push(label);
+      this.labelIds.set(label, id);
+      this.aggs.push({ overlapMs: 0, spanHitches: 0, maxSpanMs: 0, points: 0, pointTotal: 0 });
+    }
+    return id;
+  }
+
+  /** R119 — record a MEASURED operation that just finished (duration in ms).
+   *  Attributed to hitch windows by overlap. Cheap: map lookup + ring write. */
+  span(label: string, ms: number): void {
+    if (!this.sampling) return;
+    const t = this.now();
+    const id = this.labelId(label);
+    this.evT[this.evHead] = t;
+    this.evLabel[this.evHead] = id;
+    this.evMs[this.evHead] = ms > 0 ? ms : 0;
+    this.evHead = (this.evHead + 1) % RING_SIZE;
+    if (this.evCount < RING_SIZE) this.evCount++;
+    const agg = this.aggs[id];
+    if (ms > agg.maxSpanMs) agg.maxSpanMs = ms;
+  }
+
+  /** R119 — record a point-in-time event (counted inside hitch windows). */
+  mark(label: string): void {
+    if (!this.sampling) return;
+    const t = this.now();
+    const id = this.labelId(label);
+    this.evT[this.evHead] = t;
+    this.evLabel[this.evHead] = id;
+    this.evMs[this.evHead] = 0;
+    this.evHead = (this.evHead + 1) % RING_SIZE;
+    if (this.evCount < RING_SIZE) this.evCount++;
+    this.aggs[id].pointTotal++;
+  }
+
+  /** R119 — pure frequency counter (no window correlation). */
+  bump(label: string): void {
+    this.counters.set(label, (this.counters.get(label) ?? 0) + 1);
+  }
+
+  /** R119 — context key/value shown in the report (mode, mic source, …). */
+  setContext(key: string, value: string): void {
+    this.context.set(key, value);
   }
 
   /**
@@ -100,9 +233,37 @@ class PerfDiagnostics {
         else if (d < 50) this.frames50++;
         else this.framesBad++;
         if (d > this.maxDelta) this.maxDelta = d;
+        if (d > ATTRIB_HITCH_MS) this.attributeHitch(this.lastFrameAt, now, d);
       }
     }
     this.lastFrameAt = now;
+  }
+
+  /** R119 — attribute one hitch window to the events that ran inside it. */
+  private attributeHitch(winStart: number, winEnd: number, _delta: number): void {
+    if (this.evCount === 0) return;
+    // Walk the ring backwards from the newest entry while t >= winStart.
+    let idx = (this.evHead - 1 + RING_SIZE) % RING_SIZE;
+    let remaining = this.evCount;
+    while (remaining-- > 0) {
+      const t = this.evT[idx];
+      if (t < winStart) break;
+      const id = this.evLabel[idx];
+      const ms = this.evMs[idx];
+      const agg = this.aggs[id];
+      if (ms > 0) {
+        // Span: overlap of [t-ms, t] with [winStart, winEnd].
+        const start = t - ms;
+        const overlap = Math.min(t, winEnd) - Math.max(start, winStart);
+        if (overlap > 0) {
+          agg.overlapMs += overlap;
+          agg.spanHitches++;
+        }
+      } else {
+        agg.points++;
+      }
+      idx = (idx - 1 + RING_SIZE) % RING_SIZE;
+    }
   }
 
   /** Record one analyzed detector frame. */
@@ -137,7 +298,21 @@ class PerfDiagnostics {
     this.analysisCount = 0;
     this.gateOpenCount = 0;
     this.lastErrorText = '';
-    this.sessionStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this.evHead = 0;
+    this.evCount = 0;
+    for (const agg of this.aggs) {
+      agg.overlapMs = 0;
+      agg.spanHitches = 0;
+      agg.maxSpanMs = 0;
+      agg.points = 0;
+      agg.pointTotal = 0;
+    }
+    this.counters.clear();
+    this.context.clear();
+    this.longTaskCount = 0;
+    this.longTaskTotalMs = 0;
+    this.longTaskMaxMs = 0;
+    this.sessionStart = this.now();
   }
 
   /** p-quantile of the recorded frame deltas (ms). */
@@ -149,6 +324,58 @@ class PerfDiagnostics {
     return arr[pos];
   }
 
+  /** R119 — top attribution line for hitches: spans by Σ overlap, points by
+   *  count. Empty when no hitch occurred or nothing was instrumented. */
+  private getAttributionLines(): string[] {
+    const lines: string[] = [];
+    if (this.frames50 + this.framesBad > 0) {
+      const spanLabels: Array<{ name: string; overlapMs: number; hitches: number; maxMs: number }> = [];
+      const pointLabels: Array<{ name: string; points: number }> = [];
+      for (let i = 0; i < this.labelNames.length; i++) {
+        const agg = this.aggs[i];
+        if (agg.spanHitches > 0) {
+          spanLabels.push({ name: this.labelNames[i], overlapMs: agg.overlapMs, hitches: agg.spanHitches, maxMs: agg.maxSpanMs });
+        }
+        if (agg.points > 0) {
+          pointLabels.push({ name: this.labelNames[i], points: agg.points });
+        }
+      }
+      spanLabels.sort((a, b) => b.overlapMs - a.overlapMs);
+      pointLabels.sort((a, b) => b.points - a.points);
+      const fmtMs = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
+      const parts: string[] = [];
+      for (const s of spanLabels.slice(0, 3)) {
+        parts.push(`${s.name} Σ${fmtMs(s.overlapMs)} in ${s.hitches} Stockern (max ${Math.round(s.maxMs)} ms)`);
+      }
+      for (const p of pointLabels.slice(0, 2)) {
+        parts.push(`${p.name} ${p.points}×`);
+      }
+      lines.push(parts.length > 0 ? `Stocken-Zuordnung: ${parts.join(' · ')}` : 'Stocken-Zuordnung: keine Treffer (uninstrumentierte Last — vermutlich React/GC)');
+    }
+    if (this.longTaskCount > 0) {
+      lines.push(`Browser-Longtasks: ${this.longTaskCount}× (Σ ${(this.longTaskTotalMs / 1000).toFixed(1)} s, max ${Math.round(this.longTaskMaxMs)} ms)`);
+    }
+    return lines;
+  }
+
+  /** R119 — counters + context line (push/pull frequencies, mode, mic). */
+  private getCounterLines(): string[] {
+    const lines: string[] = [];
+    if (this.counters.size > 0) {
+      const parts: string[] = [];
+      for (const [k, v] of this.counters) {
+        if (v > 0) parts.push(`${k} ${v}×`);
+      }
+      if (parts.length > 0) lines.push(`Zähler: ${parts.join(' · ')}`);
+    }
+    if (this.context.size > 0) {
+      const parts: string[] = [];
+      for (const [k, v] of this.context) parts.push(`${k}: ${v}`);
+      lines.push(`Kontext: ${parts.join(' · ')}`);
+    }
+    return lines;
+  }
+
   /** Compact live snapshot for the overlay (single HTML-string update). */
   getLiveLines(): string[] {
     const secs = this.framesTotal > 0 ? this.framesTotal / 60 : 0;
@@ -157,6 +384,7 @@ class PerfDiagnostics {
     lines.push(`Frames: ${this.framesTotal} (~${secs.toFixed(1)} s) | Ø ${(1000 / Math.max(16.7, this.quantile(0.5))).toFixed(0)} FPS`);
     lines.push(`Frame-Zeit: p50 ${this.quantile(0.5).toFixed(1)} ms | p95 ${this.quantile(0.95).toFixed(1)} ms | max ${this.maxDelta.toFixed(0)} ms`);
     lines.push(`Stocken: >34 ms ${pct(this.frames50 + this.framesBad)} % | >50 ms ${pct(this.framesBad)} % (${this.framesBad} Frames)`);
+    lines.push(...this.getAttributionLines());
     const det = this.detector;
     if (det && this.analysisCount > 0) {
       lines.push(
@@ -172,6 +400,7 @@ class PerfDiagnostics {
     } else {
       lines.push('Pitch: kein Detektor aktiv (kein Mikro offen)');
     }
+    lines.push(...this.getCounterLines());
     if (this.lastErrorText) lines.push(`Fehler: ${this.lastErrorText}`);
     return lines;
   }

@@ -3,6 +3,7 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { usePitchDetector } from '@/hooks/use-pitch-detector';
 import { useNoteScoring } from '@/hooks/use-note-scoring';
+import { perfDiag } from '@/lib/game/perf-diagnostics';
 import { useGameSettings } from '@/hooks/use-game-settings';
 import { useModeWarningCues } from '@/hooks/use-mode-warning-cues';
 import { useGameAudioEffects } from '@/hooks/use-game-audio-effects';
@@ -457,6 +458,10 @@ export function useGameScreenLogic({ onEnd, onBack }: GameScreenProps): GameScre
   // Socket-Feed-Singleton (unabhängige Listener); der HTTP-Watchdog läuft
   // nur, solange P2 nicht selbst streamt.
   const p2CompanionActive = isDuetMode && gameState.deviceAssignment?.p2Companion !== false;
+  // R119 — diagnostics context: P2 mic source in the Shift+F9 report.
+  useEffect(() => {
+    perfDiag.setContext('Mikro P2', isDuetMode ? (p2CompanionActive ? 'Handy (Companion)' : 'Desktop') : '—');
+  }, [isDuetMode, p2CompanionActive]);
   // R60 — PERF-FIX: Auch P2s Stream im Ref-Modus (siehe P1 oben).
   // R114 (user): PITCH = PUSH — P2-Poll ebenso nur mit echtem Companion-
   // Spieler (siehe P1-Kommentar): reine Desktop-Mic-Duette ziehen keinen

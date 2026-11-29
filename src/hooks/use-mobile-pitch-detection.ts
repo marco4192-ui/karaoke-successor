@@ -164,6 +164,14 @@ export function useMobilePitchDetection({
   const watchdogTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // === Batch pitch upload (5 requests/sec instead of 20) ===
+  // R119: the single-POST fallback (sendSinglePitch at 20 req/s after ONE
+  // failed batch flush) was REMOVED — `useFallbackRef` never reset, so a
+  // single network hiccup switched the phone into permanent per-frame POST
+  // hammering for the REST of the song (the "dauerhaft gefeuert" load the
+  // user suspected). A failed batch flush now simply drops that 200 ms
+  // window of frames; the next flush retries 200 ms later and the desktop's
+  // 350 ms scoring hold bridges the gap. Push (socket, ~30 Hz) stays the
+  // only preferred path; HTTP batching is strictly the offline fallback.
   const pitchBatchRef = useRef<Array<{
     frequency: number | null;
     note: number | null;
@@ -174,9 +182,6 @@ export function useMobilePitchDetection({
   const MAX_BATCH_SIZE = 10;
   const BATCH_FLUSH_INTERVAL = 200; // ms — 5 flushes/sec
   const batchTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const useFallbackRef = useRef(false); // fall back to single pitch if batch fails
-  const lastPitchSendRef = useRef<number>(0); // used only in fallback mode
-  const PITCH_SEND_INTERVAL = 50;
 
   // === Socket.IO push path (preferred) ===
   // Throttled to ~30 Hz — the YIN analysis window is ~93 ms, so higher rates
@@ -201,7 +206,10 @@ export function useMobilePitchDetection({
     clientIdRef.current = clientId;
   }, [isPlaying, songEnded, clientId]);
 
-  // Flush the accumulated pitch batch to the server
+  // Flush the accumulated pitch batch to the server.
+  // R119: no permanent fallback mode anymore — a failed flush drops the
+  // batch (the next flush retries 200 ms later). See the block comment at
+  // pitchBatchRef above.
   const flushPitchBatch = useCallback(async (activeClientId: string) => {
     const batch = pitchBatchRef.current;
     if (batch.length === 0) return;
@@ -221,32 +229,12 @@ export function useMobilePitchDetection({
         }),
       });
       if (!res.ok) {
-        useFallbackRef.current = true;
+        // Non-OK response: drop this batch — the 200 ms interval retries
+        // with the NEXT batch (no sticky fallback mode, no POST storm).
       }
     } catch {
-      // Network error or abort — switch to fallback
-      useFallbackRef.current = true;
+      // Network error or abort — drop this batch, next flush retries.
     }
-  }, []);
-
-  // Send a single pitch frame (fallback when batch approach fails)
-  const sendSinglePitch = useCallback((
-    activeClientId: string,
-    frame: { frequency: number | null; note: number | null; clarity: number; volume: number; timestamp: number },
-  ) => {
-    if (abortControllerRef.current) abortControllerRef.current.abort();
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-    fetch('/api/mobile', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: controller.signal,
-      body: JSON.stringify({
-        type: 'pitch',
-        clientId: activeClientId,
-        payload: frame,
-      }),
-    }).catch(() => {});
   }, []);
 
   const stopMicrophone = useCallback(() => {
@@ -275,7 +263,6 @@ export function useMobilePitchDetection({
     setIsListening(false);
     setCurrentPitch({ frequency: null, note: null, volume: 0 });
     pitchBatchRef.current = [];
-    useFallbackRef.current = false;
     setAudioSuspended(false);
     setHasSignal(false);
   }, [flushPitchBatch]);
@@ -378,22 +365,20 @@ export function useMobilePitchDetection({
 
       // Reset batch state for this session
       pitchBatchRef.current = [];
-      useFallbackRef.current = false;
       // R52 — Signal-Lebenszeichen für die neue Session zurücksetzen
       hasSignalRef.current = false;
       setHasSignal(false);
 
-      // Start batch flush timer: every 200ms, send accumulated pitch frames
+      // Start batch flush timer: every 200ms, send accumulated pitch frames.
+      // R119: unconditional — no sticky single-POST fallback mode anymore
+      // (see pitchBatchRef block comment above).
       if (batchTimerRef.current) clearInterval(batchTimerRef.current);
-      const startBatchTimer = () => {
-        batchTimerRef.current = setInterval(() => {
-          const cid = clientIdRef.current;
-          if (cid && !useFallbackRef.current) {
-            flushPitchBatch(cid);
-          }
-        }, BATCH_FLUSH_INTERVAL);
-      };
-      startBatchTimer();
+      batchTimerRef.current = setInterval(() => {
+        const cid = clientIdRef.current;
+        if (cid) {
+          flushPitchBatch(cid);
+        }
+      }, BATCH_FLUSH_INTERVAL);
 
       const buffer = new Float32Array(analyserRef.current.fftSize);
       // Pre-allocate YIN scratch buffer outside the RAF loop to avoid GC pressure
@@ -561,18 +546,13 @@ export function useMobilePitchDetection({
             }
           }
 
-          if (useFallbackRef.current) {
-            // Fallback: individual POST per frame (throttled to ~20 req/sec)
-            if (now - lastPitchSendRef.current >= PITCH_SEND_INTERVAL) {
-              lastPitchSendRef.current = now;
-              sendSinglePitch(activeClientId, frame);
-            }
-          } else {
-            // Batch mode: accumulate frames, flush every 200ms or when batch is full
-            pitchBatchRef.current.push(frame);
-            if (pitchBatchRef.current.length >= MAX_BATCH_SIZE) {
-              flushPitchBatch(activeClientId);
-            }
+          // R119: HTTP batch — the ONLY fallback transport (the per-frame
+          // single-POST mode was removed; see pitchBatchRef block comment).
+          // Frames accumulate and flush every 200 ms (or when the batch is
+          // full at 10 frames).
+          pitchBatchRef.current.push(frame);
+          if (pitchBatchRef.current.length >= MAX_BATCH_SIZE) {
+            flushPitchBatch(activeClientId);
           }
         }
         

@@ -9,6 +9,7 @@ import { useGameSettings } from '@/hooks/use-game-settings';
 import { useMobileGameSync } from '@/hooks/use-mobile-game-sync';
 import { getVisibleNotes, NOTE_WINDOW, calculatePitchStats } from '@/lib/game/note-utils';
 import { writeGameClock } from '@/lib/game/game-clock';
+import { perfDiag } from '@/lib/game/perf-diagnostics';
 import type { CptmPlayer, CptmSegment, CptmSettings, CptmRoundResult, GamePhase } from './cptm-types';
 import { DEFAULT_CPTM_SETTINGS } from './cptm-types';
 
@@ -438,6 +439,8 @@ export function useCptmGameLogic({
       return;
     }
     let rafId: number;
+    // R119 — diagnostics context (Shift+F9 report).
+    perfDiag.setContext('Modus', 'cptm-party');
 
     const timeLoop = () => {
       let elapsedMs: number;

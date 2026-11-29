@@ -18,6 +18,7 @@ import {
 import { Song, Note, LyricLine, PitchDetectionResult } from '@/types/game';
 import { calculatePitchStats, getVisibleNotes, PitchStats, NOTE_WINDOW } from '@/lib/game/note-utils';
 import { writeGameClock } from '@/lib/game/game-clock';
+import { perfDiag } from '@/lib/game/perf-diagnostics';
 import { useMultiPitchDetector, type PlayerPitchConfig } from '@/hooks/use-multi-pitch-detector';
 import { shuffleArray } from '@/lib/utils';
 import { calculateScoringMetadata } from '@/lib/game/scoring';
@@ -1093,6 +1094,8 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
   const STORE_WRITE_INTERVAL_MS = 400;
 
   const startGameLoop = useCallback(() => {
+    // R119 — diagnostics context (Shift+F9 report).
+    perfDiag.setContext('Modus', 'battle-royale');
     // R9 (user request 2.3 — latency): 100 → 60 ms scoring cadence. The tick
     // only does light math per player (evaluate + score update), so the extra
     // 6-7 ticks/s cost nothing measurable while cutting the average

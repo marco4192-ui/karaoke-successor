@@ -6,6 +6,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { writeGameClock } from '@/lib/game/game-clock';
+import { perfDiag } from '@/lib/game/perf-diagnostics';
 
 interface UsePtmTimeTrackingOptions {
   phase: string;
@@ -61,6 +62,8 @@ export function usePtmTimeTracking({
     let rafId: number;
     // Fresh loop start — re-arm the monotonic guard for the new song/resume.
     lastElapsedMsRef.current = 0;
+    // R119 — diagnostics context (Shift+F9 report).
+    perfDiag.setContext('Modus', 'party (PTM)');
 
     const timeLoop = () => {
       let elapsedMs: number;

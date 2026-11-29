@@ -10,6 +10,7 @@ import { playSongMedia, scheduleMediaWatchdog } from '@/hooks/use-media-playback
 import { computeGameElapsedMs, buildP2PitchResult, getEffectiveSongEnd } from '@/hooks/game-loop-utils';
 import { getVisibleNotes, NOTE_WINDOW } from '@/lib/game/note-utils';
 import { writeGameClock } from '@/lib/game/game-clock';
+import { perfDiag } from '@/lib/game/perf-diagnostics';
 import { DIFFICULTY_PITCH_CONFIGS, KARAOKE_DEFAULT_CONFIG } from '@/lib/audio/pitch-config';
 import type { TimingData } from '@/components/screens/game-screen-types';
 import type { Note, LyricLine } from '@/types/game';
@@ -710,7 +711,13 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopResult {
     // so the first frame cannot clamp against the PREVIOUS song's position.
     lastElapsedMsRef.current = 0;
 
+    // R119 — diagnostics context: mode + P1 mic source appear in the
+    // Shift+F9 report (answers "war Pull überhaupt aktiv?" with data).
+    perfDiag.setContext('Modus', String(gameMode || 'standard'));
+    perfDiag.setContext('Mikro P1', p1CompanionRef?.current ? 'Handy (Companion)' : 'Desktop');
+
     const gameLoop = () => {
+      const loopT0 = performance.now();
       // Compute elapsed time using extracted utility
       const rawElapsed = computeGameElapsedMs({
         audioRef,
@@ -821,6 +828,7 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopResult {
 
       if (now - lastCurrentTimeUpdateRef.current >= 25) {
         setCurrentTime(adjustedTime);
+        perfDiag.bump('storeSchrieb');
         lastCurrentTimeUpdateRef.current = now;
         // DO-NOT-CHANGE: setDetectedPitch MUST stay inside this if-block so
         // React 18 batches it with setCurrentTime in the same rAF callback.
@@ -830,11 +838,17 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopResult {
       }
 
       if (currentPitch) {
+        // R119 (user, Stocken beim Gesang): volume sync 16 ms → 100 ms.
+        // setVolume is a useState INSIDE this hook — every call re-renders
+        // the whole GameScreen tree. At the old ~60–75 Hz gate that made the
+        // GameScreen reconcile at DISPLAY rate while singing (on top of the
+        // 25 ms store writes), exactly when notes mount + the fly pointer
+        // run ("kurz bevor die Noten die Gesangslinie treffen"). The only
+        // consumer is GameBackground → MusicReactiveBackground (a canvas
+        // that fades over its own frames and already receives songEnergy at
+        // 100 ms cadence) — 10 Hz is visually identical there.
         const pitchNow = performance.now();
-        // Throttle volume update to ~60fps (16ms) for responsive volume meter.
-        // Volume is a local useState (not Zustand), so this doesn't cause
-        // extra re-renders of other components.
-        if (pitchNow - lastVolumeUpdateRef.current >= 16) {
+        if (pitchNow - lastVolumeUpdateRef.current >= 100) {
           setVolume(currentPitch.volume);
           lastVolumeUpdateRef.current = pitchNow;
         }
@@ -887,10 +901,14 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopResult {
       // End song by time ONLY when #END: tag is explicitly defined.
       const effectiveEnd = getEffectiveSongEnd(effectiveSong, gameMode);
       if (effectiveEnd && adjustedTime >= effectiveEnd) {
+        perfDiag.span('spielLoop', performance.now() - loopT0);
         endGameAndCleanupRef.current();
         return;
       }
 
+      // R119 — attribute this loop callback's cost to hitch windows
+      // (Stocken-Zuordnung in the Shift+F9 report).
+      perfDiag.span('spielLoop', performance.now() - loopT0);
       gameLoopRef.current = requestAnimationFrame(gameLoop);
     };
 

@@ -34,6 +34,7 @@ import type {
 import { getDynamicDifficulty } from './medley-scoring';
 import { setMedleySyncSnapshot, clearMedleySyncSnapshot, type MedleySyncMatchup } from '@/lib/game/medley-sync';
 import { writeGameClock } from '@/lib/game/game-clock';
+import { perfDiag } from '@/lib/game/perf-diagnostics';
 
 // ── Sub-hook imports ──
 import { useMedleyAudio } from './hooks/use-medley-audio';
@@ -820,6 +821,9 @@ export function useMedleyGame({
   // work identical to the previous setInterval implementation.
   useEffect(() => {
     if (phase !== 'playing' || !isPlaying || !currentSnippet) return;
+
+    // R119 — diagnostics context (Shift+F9 report).
+    perfDiag.setContext('Modus', 'medley');
 
     let rafId = 0;
     let lastTimeSync = 0; // 25 ms cadence — smooth currentTimeMs for the highway

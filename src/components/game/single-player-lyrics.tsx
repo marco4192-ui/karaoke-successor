@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useRef, useCallback, useLayoutEffect, useEffect, memo } from 'react';
+import { perfDiag } from '@/lib/game/perf-diagnostics';
 import { LyricLine, type GameMode } from '@/types/game';
 import { LyricLineDisplay } from './lyric-line-display';
 import { readGameClockTime } from '@/lib/game/game-clock';
@@ -112,6 +113,17 @@ export const SinglePlayerLyrics = memo(function SinglePlayerLyrics({
     const nextLine = currentLineIndex >= 0 ? sortedLines[currentLineIndex + 1] : null;
     return { currentLine: phase.line, nextLine };
   }, [sortedLines, currentTime, previewTime]);
+
+  // R119 — diagnostics: mark every lyric phase flip (fly start + sing start
+  // per line). These coincide with the user-reported stutter phase — the
+  // Shift+F9 report correlates hitches with these flips.
+  const lastPhaseLineRef = useRef(currentLine);
+  useEffect(() => {
+    if (lastPhaseLineRef.current !== currentLine) {
+      lastPhaseLineRef.current = currentLine;
+      perfDiag.mark('zeilenWechsel');
+    }
+  }, [currentLine]);
 
   // ── Refs for measuring + the direct-DOM flying pointer ──
   const containerRef = useRef<HTMLDivElement>(null);

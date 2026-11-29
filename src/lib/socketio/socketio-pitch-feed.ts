@@ -20,6 +20,7 @@
  */
 
 import { io, Socket } from 'socket.io-client';
+import { perfDiag } from '@/lib/game/perf-diagnostics';
 
 // ─── Types ───
 
@@ -90,6 +91,9 @@ function getPitchFeed(): PitchFeedState {
 
   socket.on('pitch', (event: SocketPitchEvent) => {
     if (!event || typeof event.clientId !== 'string' || !event.data) return;
+    // R119 — diagnostics: incoming push frames (counted in the Shift+F9
+    // report — separates real push activity from any pull fallback).
+    perfDiag.bump('socketPitch');
     feed.latest.set(event.clientId, event);
     for (const listener of feed.listeners) {
       try {

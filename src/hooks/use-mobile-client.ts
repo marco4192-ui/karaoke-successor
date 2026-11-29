@@ -9,6 +9,7 @@ import { useMobilePitchPolling } from '@/hooks/use-mobile-pitch-polling';
 import { useCompanionSync } from '@/hooks/use-companion-sync';
 import { useSongLibrarySync } from '@/hooks/use-song-library-sync';
 import { postGameState } from '@/lib/desktop-instance';
+import { perfDiag } from '@/lib/game/perf-diagnostics';
 
 interface UseMobileClientOptions {
   song: Song | null;
@@ -166,6 +167,9 @@ export function useMobileClient({
     abortControllerRef.current = controller;
 
     const sendViaHttp = async () => {
+      // R119 — diagnostics: the 2 s gamestate HTTP POST (fallback keep-alive
+      // for companions without socket) shows up in the Shift+F9 counters.
+      perfDiag.mark('gamestateHttp');
       const payload = {
         currentSong: { id: song.id, title: song.title, artist: song.artist },
         isPlaying: isPlayingRef.current,

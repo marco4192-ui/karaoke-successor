@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef } from 'react';
+import { perfDiag } from '@/lib/game/perf-diagnostics';
 import { Note, LyricLine } from '@/types/game';
 import { getNoteDisplayStyleClasses, getMultiPlayerNoteOverlay, PitchStats, NoteRenderMode } from '@/lib/game/note-utils';
 import { useTranslation } from '@/lib/i18n/translations';
@@ -230,7 +231,13 @@ const NoteBlock = React.memo(function NoteBlock({
   // React would otherwise detach/re-attach the ref on every re-render.
   const noteKey = note.id || `note-${note.startTime}`;
   const registerRef = useCallback(
-    (el: HTMLDivElement | null) => registerEntry(noteKey, el, note),
+    (el: HTMLDivElement | null) => {
+      // R119 — diagnostics: note DOM mounts/unmounts (bursts land exactly
+      // when the next line's notes enter the 4 s window — the fly-pointer
+      // phase — and are prime hitch suspects in the Shift+F9 report).
+      perfDiag.mark(el !== null ? 'notenMount' : 'notenAbbau');
+      registerEntry(noteKey, el, note);
+    },
     [registerEntry, noteKey, note],
   );
 

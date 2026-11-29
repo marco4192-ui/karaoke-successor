@@ -21,6 +21,7 @@ import { useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 import { useGameStore } from '@/lib/game/store';
 import { usePartyStore } from '@/lib/game/party-store';
+import { perfDiag } from '@/lib/game/perf-diagnostics';
 import { buildSettingsSnapshot } from '@/lib/companion/settings-snapshot';
 import { buildDailySnapshots } from '@/lib/companion/daily-snapshot';
 import { getJukeboxMirrorSnapshot } from '@/components/screens/jukebox/use-jukebox';
@@ -56,6 +57,7 @@ export function useCompanionStatePush(
   useEffect(() => {
     const pushSnapshot = (force = false) => {
       try {
+        perfDiag.mark('settingsSync');
         const snapshot = buildSettingsSnapshot();
         const serialized = JSON.stringify(snapshot);
         const ref = settingsPushRef.current;
@@ -101,6 +103,7 @@ export function useCompanionStatePush(
   useEffect(() => {
     const pushJukeboxState = (force = false) => {
       try {
+        perfDiag.mark('jukeboxSync');
         const snap = getJukeboxMirrorSnapshot();
         // Compare WITHOUT updatedAt (a fresh timestamp would defeat the JSON
         // compare) — the timestamp is only attached to the POSTed payload.
@@ -161,6 +164,7 @@ export function useCompanionStatePush(
   useEffect(() => {
     const pushHighscores = () => {
       try {
+        perfDiag.mark('highscoreSync');
         const entries = (useGameStore.getState().highscores ?? []).slice(0, 100).map(h => ({
           playerId: h.playerId,
           playerName: h.playerName,
@@ -195,6 +199,7 @@ export function useCompanionStatePush(
   useEffect(() => {
     const pushDaily = () => {
       try {
+        perfDiag.mark('dailySync');
         const allProfiles = useGameStore.getState().profiles ?? [];
         if (allProfiles.length === 0) return;
         const daily = buildDailySnapshots(allProfiles);

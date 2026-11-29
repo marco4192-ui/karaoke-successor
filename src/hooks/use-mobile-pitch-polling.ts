@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { subscribePitchFeed, isPitchFeedConnected } from '@/lib/socketio/socketio-pitch-feed';
 import { PitchStabilizer } from '@/lib/audio/pitch-smoothing';
+import { perfDiag } from '@/lib/game/perf-diagnostics';
 
 export interface MobilePitchData {
   frequency: number | null;
@@ -177,6 +178,21 @@ export function useMobilePitchPolling(
       }
     }, 250);
 
+    const startPolling = () => {
+      if (pollInterval) clearInterval(pollInterval);
+      pollInterval = setInterval(pollMobilePitch, pollDelay);
+    };
+
+    // R111 (user 5) + R114: cadence switch — see the constants above the
+    // pollDelay declaration. setPollDelay restarts the interval only when the
+    // cadence actually changes.
+    const setPollDelay = (ms: number) => {
+      if (pollDelay !== ms) {
+        pollDelay = ms;
+        startPolling();
+      }
+    };
+
     // ── Socket.IO pitch feed (PREFERRED — R111/user 5: pure PUSH) ──
     // The companion phone pushes every frame the moment it occurs
     // ('companion:pitch', ~30 Hz while singing); matching semantics as below.
@@ -200,7 +216,17 @@ export function useMobilePitchPolling(
         if (event.clientId !== firstSocketClientId) return;
       }
       lastSocketPitchAt = Date.now();
-      httpFallbackActive = false;
+      // (socketPitch frames are counted once at the feed level — see
+      // socketio-pitch-feed.ts — not per consumer.)
+      // R119 (user push-first): when PUSH resumes after an HTTP-fallback
+      // episode, PULL yields immediately — revert the poll interval to the
+      // 2 s probe instead of leaving the 100 ms fallback timer armed for the
+      // rest of the song (previously the fast interval kept firing forever,
+      // only early-returning — "Push und Pull gleichzeitig").
+      if (httpFallbackActive) {
+        httpFallbackActive = false;
+        setPollDelay(POLL_PROBE_MS);
+      }
       // R94-5: stabilize + TTL-check BEFORE dedup (identical raw frames must
       // still advance the stabilizer's window).
       const raw = event.data as MobilePitchData;
@@ -225,21 +251,6 @@ export function useMobilePitchPolling(
       setHasMobileClient(true);
     });
 
-    const startPolling = () => {
-      if (pollInterval) clearInterval(pollInterval);
-      pollInterval = setInterval(pollMobilePitch, pollDelay);
-    };
-
-    // R111 (user 5) + R114: cadence switch — see the constants above the
-    // pollDelay declaration. setPollDelay restarts the interval only when the
-    // cadence actually changes.
-    const setPollDelay = (ms: number) => {
-      if (pollDelay !== ms) {
-        pollDelay = ms;
-        startPolling();
-      }
-    };
-
     const pollMobilePitch = async () => {
       // While socket frames arrive fresh the poll NEVER fires (pure push).
       if (Date.now() - lastSocketPitchAt < 400) return;
@@ -262,6 +273,7 @@ export function useMobilePitchPolling(
 
         const data = await response.json();
         if (aborted) return;
+        perfDiag.mark('getpitchFetch');
 
         if (data.success && Array.isArray(data.pitches) && data.pitches.length > 0) {
           // R52 — Profil-Matching auch im HTTP-Watchdog: bevorzugt der Eintrag
@@ -306,6 +318,7 @@ export function useMobilePitchPolling(
             const frameTs = typeof pitchData.timestamp === 'number' ? pitchData.timestamp : 0;
             if (frameTs > lastSocketPitchAt + 200) {
               httpFallbackActive = true;
+              perfDiag.bump('getpitchVollmodus');
               setPollDelay(POLL_FULL_MS);
             }
           }

@@ -6,6 +6,7 @@ import { getMedia } from '@/lib/db/media-db';
 import type { PlayerProfile, Song } from '@/types/game';
 import { StorageKeys, setJson } from '@/lib/storage';
 import { getPlaylists } from '@/lib/playlist-manager';
+import { perfDiag } from '@/lib/game/perf-diagnostics';
 import { isDuetSong } from '@/components/screens/library/utils';
 
 /**
@@ -111,6 +112,7 @@ export function useSongLibrarySync(profiles: PlayerProfile[]): {
   // Sync song library to server for companion clients
   const syncSongLibrary = useCallback(async () => {
     try {
+      perfDiag.mark('liederSync');
       const allSongs = getAllSongs();
 
       // Skip sync if song count hasn't changed since last sync.
@@ -184,6 +186,7 @@ export function useSongLibrarySync(profiles: PlayerProfile[]): {
       if (uploadRunning) return;
       uploadRunning = true;
       try {
+        perfDiag.mark('coverTick');
         const allSongs = getAllSongs() as Song[];
         // R34: resolve cover srcs — inline covers (data:/http:/blob:) directly,
         // storedMedia songs load their cover blob ONCE from the media DB
@@ -484,6 +487,7 @@ export function useSongLibrarySync(profiles: PlayerProfile[]): {
   useEffect(() => {
     const syncPlaylists = () => {
       try {
+        perfDiag.mark('playlistSync');
         const playlists = getPlaylists();
         // Song lookup map (id → title/artist) — one pass, no per-song scans
         const songMap = new Map<string, { title: string; artist: string }>();

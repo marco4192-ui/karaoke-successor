@@ -511,6 +511,10 @@ export class PitchDetector {
       return;
     }
 
+    // R119 — diagnostics: total cost of this detector callback (buffer read +
+    // RMS + YIN pipeline) — attributed to hitch windows in the Shift+F9 report.
+    const detectT0 = performance.now();
+
     // Guard against destroyed AudioContext — destroy() may set audioContext
     // to null while a currently executing rAF callback is still running detect().
     // Just return without scheduling — stop() has already set isListening=false.
@@ -622,6 +626,7 @@ export class PitchDetector {
         dsRate: this.dsSampleRate,
         stride: this.frameStride,
       });
+      perfDiag.span('mikroRahmen', performance.now() - detectT0);
       this.animationFrame = requestAnimationFrame(() => this.detect());
       return;
     }
@@ -747,6 +752,7 @@ export class PitchDetector {
 
     // Only schedule next frame if still listening — prevents infinite rAF chains
     // after stop()/destroy() is called during an active detect() cycle.
+    perfDiag.span('mikroRahmen', performance.now() - detectT0);
     if (this.isListening) {
       this.animationFrame = requestAnimationFrame(() => this.detect());
     }
