@@ -15,6 +15,15 @@ interface UseMobileClientOptions {
   isPlaying: boolean;
   currentTime: number;
   gameMode?: GameMode;
+  /** R118: enable the internal pitch polling (default FALSE). The only
+   * consumer (karaoke-app root) uses this hook for library/profile sync and
+   * the game-state push — it never reads mobilePitch/hasMobileClient. With
+   * polling on, every song played ANYWHERE fired getpitch liveness probes
+   * + a pitch socket subscription even with NO companion singing — exactly
+   * what R114 ("Pitch = Push, kein Pull ohne Companion") intended to stop.
+   * The game screens run their own GATED useMobilePitchPolling instance
+   * (game-screen-hook: p1Companion ? song : null). */
+  pitchPolling?: boolean;
 }
 
 /**
@@ -33,6 +42,7 @@ export function useMobileClient({
   isPlaying,
   currentTime,
   gameMode,
+  pitchPolling = false,
 }: UseMobileClientOptions): {
   mobilePitch: import('@/hooks/use-mobile-pitch-polling').MobilePitchData | null;
   hasMobileClient: boolean;
@@ -49,7 +59,9 @@ export function useMobileClient({
   pushPtmPhase: (_phase: string, _introData?: Record<string, unknown>) => void;
 } {
   // ── Sub-hooks ──
-  const { mobilePitch, hasMobileClient } = useMobilePitchPolling(song);
+  // R118: pitch polling stays OFF here (see pitchPolling option) — push-first
+  // per R114; only a game screen with an actually-singing companion polls.
+  const { mobilePitch, hasMobileClient } = useMobilePitchPolling(pitchPolling ? song : null);
   const {
     companionProfiles,
     syncCompanionProfiles,

@@ -1,0 +1,194 @@
+/**
+ * R118 — lightweight in-game performance diagnostics.
+ *
+ * Answers the recurring question "Kann ich dir mit irgendwelchen Daten
+ * helfen?" with built-in tooling: while a game runs, this module samples the
+ * real rAF frame cadence (any long main-thread task — React render, YIN
+ * analysis, layout — delays EVERY rAF callback, so one sampler sees all
+ * stutter) and the pitch detector's per-frame analysis metrics.
+ *
+ * UI: press Shift+F9 (or Ctrl+Shift+P) during ANY screen to toggle the
+ * overlay (perf-diagnostics-overlay.tsx) with live counters and a
+ * "Bericht kopieren" button that copies a compact text report to the
+ * clipboard — paste it into the chat to give real-hardware measurements
+ * instead of sandbox estimates.
+ *
+ * Cost model: ZERO when hidden except one timestamp read + ring-buffer write
+ * per rAF frame (no allocation, no render). The overlay itself renders once
+ * per React mount and then updates its text via direct DOM writes at 4 Hz.
+ */
+
+export interface PerfDiagDetectorSample {
+  /** Wall-clock ms of the complete analysis block (RMS + decimate + YIN ×2). */
+  analysisMs: number;
+  /** Gate state after this frame's decision. */
+  gateOpen: boolean;
+  /** Full-window RMS × 5 (0–1, same scale as the volume meter). */
+  volume: number;
+  /** Recent sub-window RMS × 5 (fast-attack gate view). */
+  fastVolume: number;
+  /** Detected note (MIDI, float) or null. */
+  note: number | null;
+  /** Detected frequency in Hz or null. */
+  frequency: number | null;
+  /** AudioContext sample rate. */
+  sampleRate: number;
+  /** Decimated analysis rate (null when decimation is off / D=1). */
+  dsRate: number | null;
+  /** Frame stride (1 = every rAF frame). */
+  stride: number;
+}
+
+class PerfDiagnostics {
+  // ── rAF cadence ring buffer ──
+  private readonly deltas = new Float32Array(600);
+  private deltaIdx = 0;
+  private deltaCount = 0;
+  private lastFrameAt = 0;
+
+  // ── aggregate counters ──
+  private framesTotal = 0;
+  private frames20 = 0;   // < 20 ms  (clean on 60 Hz)
+  private frames34 = 0;   // 20–34 ms (heavy but within 2× budget)
+  private frames50 = 0;   // 34–50 ms (visible stutter)
+  private framesBad = 0;  // ≥ 50 ms  (hard hitch)
+  private maxDelta = 0;
+
+  // ── detector metrics (latest + EMA) ──
+  private detector: PerfDiagDetectorSample | null = null;
+  private analysisEma = 0;
+  private analysisMax = 0;
+  private analysisCount = 0;
+  private gateOpenCount = 0;
+
+  /** Whether the rAF sampler is currently collecting (overlay mounted). */
+  private sampling = false;
+  private sessionStart = 0;
+  private lastErrorText = '';
+
+  startSampling(): void {
+    if (this.sampling) return;
+    this.sampling = true;
+    this.lastFrameAt = 0;
+    this.sessionStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  }
+
+  stopSampling(): void {
+    this.sampling = false;
+  }
+
+  isSampling(): boolean {
+    return this.sampling;
+  }
+
+  /**
+   * Record one rAF tick. Called by the overlay's own rAF loop — measures the
+   * true page-wide frame cadence (game loop, detector loop, React renders
+   * all share the same main thread).
+   */
+  pushFrame(now: number): void {
+    if (!this.sampling) return;
+    if (this.lastFrameAt > 0) {
+      const d = now - this.lastFrameAt;
+      if (d > 0 && d < 10000) {
+        this.deltas[this.deltaIdx] = d;
+        this.deltaIdx = (this.deltaIdx + 1) % this.deltas.length;
+        this.deltaCount = Math.min(this.deltaCount + 1, this.deltas.length);
+        this.framesTotal++;
+        if (d < 20) this.frames20++;
+        else if (d < 34) this.frames34++;
+        else if (d < 50) this.frames50++;
+        else this.framesBad++;
+        if (d > this.maxDelta) this.maxDelta = d;
+      }
+    }
+    this.lastFrameAt = now;
+  }
+
+  /** Record one analyzed detector frame. */
+  pushDetector(sample: PerfDiagDetectorSample): void {
+    this.detector = sample;
+    this.analysisEma = this.analysisEma === 0
+      ? sample.analysisMs
+      : this.analysisEma * 0.95 + sample.analysisMs * 0.05;
+    if (sample.analysisMs > this.analysisMax) this.analysisMax = sample.analysisMs;
+    this.analysisCount++;
+    if (sample.gateOpen) this.gateOpenCount++;
+  }
+
+  /** Non-fatal error text (e.g. a caught exception) — appears in the report. */
+  setError(text: string): void {
+    this.lastErrorText = text.slice(0, 300);
+  }
+
+  reset(): void {
+    this.deltaIdx = 0;
+    this.deltaCount = 0;
+    this.lastFrameAt = 0;
+    this.framesTotal = 0;
+    this.frames20 = 0;
+    this.frames34 = 0;
+    this.frames50 = 0;
+    this.framesBad = 0;
+    this.maxDelta = 0;
+    this.detector = null;
+    this.analysisEma = 0;
+    this.analysisMax = 0;
+    this.analysisCount = 0;
+    this.gateOpenCount = 0;
+    this.lastErrorText = '';
+    this.sessionStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  }
+
+  /** p-quantile of the recorded frame deltas (ms). */
+  private quantile(q: number): number {
+    if (this.deltaCount === 0) return 0;
+    const arr = Array.prototype.slice.call(this.deltas, 0, this.deltaCount) as number[];
+    arr.sort((a, b) => a - b);
+    const pos = Math.min(arr.length - 1, Math.max(0, Math.round((arr.length - 1) * q)));
+    return arr[pos];
+  }
+
+  /** Compact live snapshot for the overlay (single HTML-string update). */
+  getLiveLines(): string[] {
+    const secs = this.framesTotal > 0 ? this.framesTotal / 60 : 0;
+    const pct = (n: number) => (this.framesTotal > 0 ? ((n / this.framesTotal) * 100).toFixed(1) : '0.0');
+    const lines: string[] = [];
+    lines.push(`Frames: ${this.framesTotal} (~${secs.toFixed(1)} s) | Ø ${(1000 / Math.max(16.7, this.quantile(0.5))).toFixed(0)} FPS`);
+    lines.push(`Frame-Zeit: p50 ${this.quantile(0.5).toFixed(1)} ms | p95 ${this.quantile(0.95).toFixed(1)} ms | max ${this.maxDelta.toFixed(0)} ms`);
+    lines.push(`Stocken: >34 ms ${pct(this.frames50 + this.framesBad)} % | >50 ms ${pct(this.framesBad)} % (${this.framesBad} Frames)`);
+    const det = this.detector;
+    if (det && this.analysisCount > 0) {
+      lines.push(
+        `Pitch: Analyse Ø ${this.analysisEma.toFixed(2)} ms / max ${this.analysisMax.toFixed(2)} ms` +
+        ` | ${(det.sampleRate / 1000).toFixed(1)} kHz${det.dsRate ? ` → ${(det.dsRate / 1000).toFixed(1)} kHz` : ''}` +
+        ` | Stride ${det.stride}`
+      );
+      lines.push(
+        `Gate: ${this.analysisCount > 0 ? ((this.gateOpenCount / this.analysisCount) * 100).toFixed(0) : 0} % offen` +
+        ` | Vol ${det.volume.toFixed(2)} (schnell ${det.fastVolume.toFixed(2)})` +
+        ` | Ton ${det.note !== null ? `${det.frequency !== null ? det.frequency.toFixed(1) + ' Hz / ' : ''}MIDI ${det.note.toFixed(1)}` : '—'}`
+      );
+    } else {
+      lines.push('Pitch: kein Detektor aktiv (kein Mikro offen)');
+    }
+    if (this.lastErrorText) lines.push(`Fehler: ${this.lastErrorText}`);
+    return lines;
+  }
+
+  /** Full report for the clipboard / chat. */
+  getReport(): string {
+    const lines = this.getLiveLines();
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown';
+    const dpr = typeof window !== 'undefined' ? `${window.devicePixelRatio} @ ${window.screen.width}×${window.screen.height}` : 'unknown';
+    return [
+      '=== AfterTen Performance-Bericht (Shift+F9) ===',
+      ...lines,
+      `Analyse-Frames: ${this.analysisCount}${this.analysisCount > 0 ? ` | Gate offen: ${this.gateOpenCount}` : ''}`,
+      `Screen: ${dpr}`,
+      `UA: ${ua}`,
+    ].join('\n');
+  }
+}
+
+export const perfDiag = new PerfDiagnostics();

@@ -19,6 +19,7 @@ import { useCompanionRemoteEvents } from '@/hooks/use-companion-remote-events';
 import { HomeHotkeysCard } from '@/components/home/home-hotkeys-card';
 import { TourController } from '@/components/tutorial/tour-manager';
 import { HelpMenu } from '@/components/tutorial/help-menu';
+import { PerfDiagnosticsOverlay } from '@/components/game/perf-diagnostics-overlay';
 import { useGlobalRemoteControl } from '@/hooks/use-global-remote-control';
 import { useMobileClient } from '@/hooks/use-mobile-client';
 import { getAllSongs } from '@/lib/game/song-library';
@@ -1618,6 +1619,9 @@ export default function AfterTenKaraoke() {
         (NavBar); das Dialog-Modul lauscht permanent auf das karaoke-open-help-Event
         und rendert null, wenn geschlossen. */}
     <HelpMenu />
+    {/* R118: Performance-Diagnose (F9) — rAF-Rahmenzeiten + Pitch-Detektor-Metriken
+        live + Bericht-Kopierbutton; sampler läuft permanent (kein Render pro Frame). */}
+    <PerfDiagnosticsOverlay />
     </TourController>
   );
 }

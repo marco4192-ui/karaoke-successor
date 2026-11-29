@@ -74,23 +74,21 @@ export class PitchDetectorManager {
   }
 
   /**
-   * R111 (user 9) + R114: stagger LOCAL detectors across rAF frames — YIN
-   * at 30 Hz for EVERY detector (previously only multi-mic setups).
-   * R114 root cause: R110's noiseSuppression=OFF keeps the mic gate open
-   * for the entire sustained note, so 60 Hz YIN ran on the main thread for
-   * the whole singing time ("Spiel stockt beim Gesang" — the NS bug used
-   * to close the gate after ~1.5 s and accidentally freed the main thread).
-   * Stride 2 = 30 Hz = companion-phone parity (phones push ~30 Hz); the
-   * 350 ms pitch-hold in scoring bridges the 33 ms gap. Phases spread
-   * several detectors across frames so their YIN work does not pile up
-   * in one frame.
+   * R111 (user 9) + R114 → R118: detector stride management.
+   * R114 set stride 2 (30 Hz YIN) for every local detector because the
+   * full-rate 4096-sample YIN was too heavy for the main thread while
+   * singing. R118 replaces the expensive YIN with the two-stage decimated
+   * pipeline (see pitch-detector.ts) — each detector now costs well under
+   * 1 ms per frame, so stride is back to 1 = 60 Hz analysis on every
+   * detector, multi-mic included. setFrameStride stays available (keeps
+   * the API contract for diagnostics / experiments).
    * Re-run after every add/remove of a local player.
    */
   private updateDetectorStrides(): void {
     const localPlayers = Array.from(this.players.values()).filter(p => p.type === 'local' && p.detector);
-    const stride = 2;
-    localPlayers.forEach((p, idx) => {
-      p.detector!.setFrameStride(stride, stride > 1 ? idx % stride : 0);
+    const stride = 1;
+    localPlayers.forEach((p) => {
+      p.detector!.setFrameStride(stride, 0);
     });
   }
 

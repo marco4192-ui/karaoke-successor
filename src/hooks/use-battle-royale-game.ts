@@ -321,7 +321,11 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
   // microphone is still audible (volume above silence level) the last valid
   // pitch keeps scoring for up to PITCH_HOLD_MS. Real pauses (volume → 0)
   // are NOT bridged, and neither are long dropouts.
-  const PITCH_HOLD_MS = 200;
+  // R118: 200 → 350 ms — parity with use-game-loop/use-ptm-scoring (R110).
+  // The user reports rating cutoffs on clearly sustained tones in ALL game
+  // modes ("es kommt zu Abbrüche, obwohl der Ton klar durchgesungen wurde");
+  // Battle Royale was still on the old 200 ms window.
+  const PITCH_HOLD_MS = 350;
   /** volume (0–1, amplified) above which a null-pitch frame counts as "still singing, detector just missed". */
   const PITCH_HOLD_MIN_VOLUME = 0.04;
   const lastValidPitchRef = useRef<Map<string, { note: number; at: number }>>(new Map());

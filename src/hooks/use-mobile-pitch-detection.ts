@@ -133,8 +133,13 @@ export function useMobilePitchDetection({
   const CV_WINDOW_MS = 4000;                // Beobachtungsfenster für CV
   const CV_WINDOW_MIN_SAMPLES = 30;         // ~1 s Daten, bevor CV aussagekräftig
   const CV_THRESHOLD = 0.22;                // Musik ≈ CV<0.22; Gesang deutlich darüber
-  const CONSTANCY_MIN_MS = 2000;            // R110: 3 s → 2 s — konstante Musik
-                                            // lernt den Boden schneller hoch
+  const CONSTANCY_MIN_MS = 3000;            // R110: 3 s → 2 s; R118: back to 3 s —
+                                            // a long HELD ballad note is also
+                                            // "constant" for 2+ s and got its own
+                                            // gate raised mid-note ("Abbrüche,
+                                            // obwohl der Ton klar durchgesungen
+                                            // wurde"). Music stays constant for
+                                            // minutes — 3 s still separates both.
   const FLOOR_RISE_INTERVAL_MS = 400;       // R110: 500 → 400 ms — zügigerer Anstieg
   const FLOOR_RISE_RATE = 0.08;             // R110: 0.05 → 0.08 (~5 s statt ~10 s
                                             // bis zur Annäherung an Musikpegel)
