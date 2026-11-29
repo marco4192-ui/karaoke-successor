@@ -42,7 +42,19 @@ export class PitchDetectorManager {
    *  which blew the shared rate bucket and 429-flooded the scoring pipeline
    *  whenever companions ran HTTP-only (Socket.IO down, e.g. after standby).
    *  One fetch per tick now serves every stale player; the tick is skipped
-   *  entirely while ALL feeds are socket-fresh. */
+   *  entirely while ALL feeds are socket-fresh.
+   *
+   *  R120 — PULL ZURÜCKGEBAUT ("Pull-Logik entfernen", user report):
+   *  The server now RELAYS HTTP-batched phone frames into the desktop's
+   *  pitch-feed sockets (see post-handlers.ts batch_pitch), so frames arrive
+   *  as PUSH events no matter which transport the phone uses. Consequently
+   *  this watchdog is now a pure LIVENESS PROBE while the desktop's pitch
+   *  socket is connected: one fetch per 2 s at most, skipped entirely while
+   *  any player's feed is fresh. The full pull cadence (250 ms — the phone
+   *  batches HTTP frames every 200 ms, so polling faster cannot produce
+   *  fresher data) only runs while the DESKTOP's own socket is down or a
+   *  relay failure is detected. Push and pull can no longer overlap: with
+   *  the socket up there IS no pull data path. */
   private mobileWatchdogInterval: ReturnType<typeof setInterval> | null = null;
   private mobileWatchdogInFlight = false;
   /** R111 (user 5): true while at least one phone demonstrably streams over
@@ -51,6 +63,11 @@ export class PitchDetectorManager {
   /** R111 (user 5): last liveness-probe fetch (push mode is authoritative —
    *  probes run at most every 2 s while the pitch-feed socket is connected). */
   private mobileLastProbeAt = 0;
+  /** R120: last FULL pull fetch (fallback cadence — at most every 250 ms). */
+  private mobileLastPullAt = 0;
+  /** R120: full pull cadence — the phone's HTTP batch flushes every 200 ms;
+   *  polling faster than its data source is pure waste. */
+  private static readonly MOBILE_PULL_INTERVAL_MS = 250;
 
   /** Tracks which device streams are already open. Key is the deviceId (or '__default__' for undefined). */
   private deviceStreamMap: Map<string, MediaStream> = new Map();
@@ -351,13 +368,14 @@ export class PitchDetectorManager {
     // Socket.IO pitch feed: instant per-frame pushes for this player's phone
     // (no 100 ms polling delay, no 200 ms phone-side batch flush). The shared
     // HTTP watchdog below stays as a fallback — it is skipped while fresh
-    // socket frames arrive.
+    // socket frames arrive. R120: HTTP-batched frames are RELAYED into this
+    // feed by the server, so even a phone with a dead socket pushes here.
     player.pitchFeedUnsubscribe?.();
     player.lastSocketPitchAt = 0;
     player.pitchFeedUnsubscribe = subscribePitchFeed((event) => {
       if (event.clientId !== mobileClientId) return;
       player.lastSocketPitchAt = Date.now();
-      // R111: a live socket frame proves push mode for this phone — leave
+      // R111 + R120: a live feed frame proves push mode for this phone — leave
       // the HTTP fallback cadence (the next silent probe re-evaluates).
       this.mobileHttpFallbackActive = false;
       this.callbacks?.onPitchDetected(playerId, {
@@ -409,16 +427,22 @@ export class PitchDetectorManager {
     );
     if (stalePlayers.length === 0) return;
 
-    // R111 (user 5): push-first — while the pitch-feed socket is connected and
-    // no phone demonstrably streams over HTTP, the watchdog degrades to a 2 s
-    // liveness PROBE (phones push their frames the moment they occur; silence
-    // must not produce a 10 Hz fetch stream). A probe that finds frames NEWER
-    // than the last socket frame (phone socket down) flips into full fallback
-    // cadence; a socket frame flips back.
+    // R111 (user 5) + R120: push-first. While the desktop's pitch-feed socket
+    // is connected and no relay failure was detected, the watchdog degrades
+    // to a 2 s liveness PROBE — with the R120 relay even HTTP-batched phone
+    // frames arrive as push events, so the probe is a pure safety net. The
+    // full pull cadence (250 ms, matching the phone's HTTP batch rate) only
+    // runs when the DESKTOP's own socket is down or a probe proves that a
+    // phone's frames did NOT arrive via the feed.
     if (isPitchFeedConnected() && !this.mobileHttpFallbackActive) {
       if (now - this.mobileLastProbeAt < 2000) return;
       this.mobileLastProbeAt = now;
+    } else if (
+      now - this.mobileLastPullAt < PitchDetectorManager.MOBILE_PULL_INTERVAL_MS
+    ) {
+      return;
     }
+    this.mobileLastPullAt = now;
 
     this.mobileWatchdogInFlight = true;
     try {

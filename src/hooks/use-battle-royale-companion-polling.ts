@@ -2,7 +2,7 @@
 
 import { useRef, useEffect, useMemo } from 'react';
 import { BattleRoyaleGame, BattleRoyalePlayer } from '@/lib/game/battle-royale';
-import { subscribePitchFeed } from '@/lib/socketio/socketio-pitch-feed';
+import { subscribePitchFeed, isPitchFeedConnected } from '@/lib/socketio/socketio-pitch-feed';
 
 interface CompanionPitchEntry {
   note: number | null;
@@ -23,6 +23,14 @@ interface UseBattleRoyaleCompanionPollingReturn {
 
 /** Maximum age (ms) before a cached pitch is considered stale and evicted. */
 const STALE_PITCH_MS = 1000; // 5 poll cycles at 200ms interval
+
+/** R120: liveness probe cadence while the desktop's pitch-feed socket is
+ *  connected. With the server-side relay (batch_pitch frames are pushed
+ *  into the pitch feed too), a connected socket means every phone frame —
+ *  regardless of the phone's own transport — arrives as a push event. The
+ *  HTTP poll is then just a safety-net probe: one fetch per 2 s instead of
+ *  the old fixed 5 Hz pull ("Pull-Logik entfernen", user report). */
+const BR_PROBE_MS = 2000;
 
 /**
  * Polls companion app pitch data during gameplay.
@@ -85,6 +93,7 @@ export function useBattleRoyaleCompanionPolling({
     // fallback watchdog + stale eviction — fetching is skipped while socket
     // frames arrive fresh (< 400 ms).
     let lastSocketPitchAt = 0;
+    let lastProbeAt = 0;
     const unsubPitchFeed = subscribePitchFeed((event) => {
       const profileId = event.profile?.id;
       const d = event.data;
@@ -107,9 +116,43 @@ export function useBattleRoyaleCompanionPolling({
       });
     });
 
+    // R120: stale eviction must run on EVERY tick (200 ms) independent of
+    // whether this tick fetches — a probe-paced tick still has to evict
+    // entries that went silent as fast as the old fixed poll did.
+    const evictStale = () => {
+      const now = Date.now();
+      const activeCompanionIds = new Set(
+        playersRef.current
+          .filter(p => p.playerType === 'companion' && !p.eliminated)
+          .map(p => p.id),
+      );
+      for (const [cachedId, cachedEntry] of companionPitchCacheRef.current.entries()) {
+        if (
+          !activeCompanionIds.has(cachedId) ||
+          (now - cachedEntry.lastUpdated) > STALE_PITCH_MS
+        ) {
+          companionPitchCacheRef.current.delete(cachedId);
+        }
+      }
+    };
+
     const pollCompanionPitch = async () => {
       // Watchdog: skip the HTTP fetch while the socket feed is fresh
-      if (Date.now() - lastSocketPitchAt < 400) return;
+      if (Date.now() - lastSocketPitchAt < 400) {
+        evictStale();
+        return;
+      }
+      // R120: socket connected → liveness PROBE cadence (relay delivers the
+      // data as pushes; the fetch only proves the feed still works). Socket
+      // down → the 200 ms fallback pull is the only data path.
+      if (isPitchFeedConnected()) {
+        const now = Date.now();
+        if (now - lastProbeAt < BR_PROBE_MS) {
+          evictStale();
+          return;
+        }
+        lastProbeAt = now;
+      }
       // Cancel any in-flight request
       if (abortController) abortController.abort();
       abortController = new AbortController();
@@ -158,25 +201,19 @@ export function useBattleRoyaleCompanionPolling({
           });
         }
 
-        // Evict cached pitches that are stale (not updated within the grace
-        // period) OR that belong to players no longer active (Fix 18 — an
-        // eliminated player's still-streaming phone would otherwise keep its
-        // entry alive forever via activeProfileIds).
-        for (const [cachedId, cachedEntry] of companionPitchCacheRef.current.entries()) {
-          if (
-            !activeCompanionIds.has(cachedId) ||
-            (!activeProfileIds.has(cachedId) && (now - cachedEntry.lastUpdated) > STALE_PITCH_MS)
-          ) {
-            companionPitchCacheRef.current.delete(cachedId);
-          }
-        }
+        // R120: stale eviction (every tick — see evictStale). Entries that
+        // were just refreshed by this response carry lastUpdated = now and
+        // survive; everything else older than the grace period is evicted.
+        evictStale();
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
         // Silently ignore polling errors (companion API may not be available)
       }
     };
 
-    // Poll every 200ms
+    // Poll every 200ms (fetches are probe-gated while the socket is up —
+    // see pollCompanionPitch — and run at full 200 ms only when the desktop
+    // socket is down, where the pull is the only data path)
     pollCompanionPitch();
     companionPollRef.current = setInterval(pollCompanionPitch, 200);
 

@@ -271,11 +271,14 @@ export async function handleGetRequest(request: NextRequest): Promise<Response> 
     case 'getpitch': {
       // PC polls this to get the latest pitch from all mobile devices
       // R60 — PERF-FIX: pitches[].profile ist SLIM ({id, name, color}) — die
-      // 5-10-Hz-Watchdogs (game-screen/CPTM/BR/medley-Manager) matchen
-      // ausschließlich über profile.id/clientId; das volle Profil inkl.
-      // Avatar-Data-URL blähte jede Antwort um ein Vielfaches auf (2-4
-      // Handys = ~100 KB+ pro Poll). Die clients[]-Liste unten behält volle
-      // Profile (BR-Setup-Screen zeigt Avatare, pollt aber nur alle 10 s).
+      // Watchdogs matchen ausschließlich über profile.id/clientId.
+      // R120 — PERF-FIX: die clients[]-Liste ist ENTFERNT. Sie trug die
+      // VOLLLEN Profile inkl. Avatar-Data-URLs (bis zu ~100 KB pro Handy)
+      // in JEDER Watchdog-Antwort — im HTTP-Fallback (5-10 Hz) parsing-
+      // te das Megabytes pro Sekunde durch den Main-Thread (Stocken in
+      // allen Companion-Modes). Kein einziger Pitch-Konsument liest das
+      // Feld (alle lesen nur data.pitches); Screens, die Avatare zeigen,
+      // nutzen action=clients mit ihrem eigenen 10-s-Takt.
       const pitches: Array<{ clientId: string; code: string; data: PitchData; profile: Pick<MobileProfile, 'id' | 'name' | 'color'> | null }> = [];
       latestPitchData.forEach((data, cId) => {
         const client = mobileClients.get(cId);
@@ -290,17 +293,10 @@ export async function handleGetRequest(request: NextRequest): Promise<Response> 
           });
         }
       });
-      
+
       return Response.json({
         success: true,
         pitches,
-        clients: Array.from(mobileClients.values()).map(c => ({
-          id: c.id,
-          code: c.connectionCode,
-          name: c.name,
-          profile: c.profile,
-          hasPitch: c.pitchData !== null,
-        })),
       });
     }
 

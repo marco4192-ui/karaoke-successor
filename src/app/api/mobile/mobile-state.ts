@@ -311,6 +311,16 @@ export const GAMESTATE_WRITER_TTL = 5000;
 
 type MutableState = ReturnType<typeof createMutableState>;
 
+/** R120: push shape relayed into the desktop's pitch-feed sockets.
+ *  Identical to the Socket.IO 'pitch' event the phone's direct pushes
+ *  produce — consumers cannot tell the transports apart (by design). */
+export interface PitchFeedPush {
+  clientId: string;
+  code: string;
+  data: PitchData;
+  profile: Pick<MobileProfile, 'id' | 'name' | 'color'> | null;
+}
+
 interface MobileSharedState {
   mobileClients: Map<string, MobileClient>;
   connectionCodes: Map<string, string>;
@@ -318,6 +328,14 @@ interface MobileSharedState {
   persistentProfileByIp: Map<string, { profile: MobileProfile; storedAt: number }>;
   latestPitchData: Map<string, PitchData>;
   mutableState: MutableState;
+  /** R120: relay hook — registered by the Socket.IO server at boot. The HTTP
+   *  pitch handlers (batch_pitch / pitch) push phone frames through it into
+   *  the desktop's pitch-feed sockets, so frames that arrive over HTTP
+   *  transport STILL reach the host as PUSH events. Result: the desktop's
+   *  pull watchdogs become pure liveness probes — while the desktop's pitch
+   *  socket is connected there is no periodic HTTP pull at all, no matter
+   *  which transport the phone itself uses. */
+  pitchFeedRelay: ((push: PitchFeedPush) => void) | null;
 }
 
 const globalWithShared = globalThis as typeof globalThis & {
@@ -347,8 +365,26 @@ const shared: MobileSharedState = globalWithShared.__karaokeMobileShared ?? {
   persistentProfileByIp: new Map<string, { profile: MobileProfile; storedAt: number }>(),
   latestPitchData: new Map<string, PitchData>(),
   mutableState: createMutableState(),
+  pitchFeedRelay: null,
 };
 globalWithShared.__karaokeMobileShared = shared;
+
+/** R120: register the pitch-feed relay (called once by initSocketIO — the
+ *  Socket.IO server owns the pitch-feed sockets and knows how to emit). */
+export function setPitchFeedRelay(relay: ((push: PitchFeedPush) => void) | null): void {
+  shared.pitchFeedRelay = relay;
+}
+
+/** R120: push one phone frame into the desktop's pitch-feed sockets. No-op
+ *  until the Socket.IO server registered its relay (e.g. during the very
+ *  first boot ticks) — the HTTP store keeps the frame as before. */
+export function relayPitchToFeedSockets(push: PitchFeedPush): void {
+  try {
+    shared.pitchFeedRelay?.(push);
+  } catch {
+    // A broken pitch-feed socket must never break the HTTP handler.
+  }
+}
 
 /**
  * R52: HTTPS-Port für die Companion-Verbindung (Produktions-Build mit

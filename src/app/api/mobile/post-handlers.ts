@@ -17,6 +17,7 @@ import {
   MAX_TOURNAMENT_VOTES,
   tournamentVoteRegistry,
   GAMESTATE_WRITER_TTL,
+  relayPitchToFeedSockets,
 } from './mobile-state';
 
 // ===================== R33 COMMAND CLASSIFICATION =====================
@@ -135,9 +136,23 @@ export async function handlePostRequest(request: NextRequest): Promise<Response>
           const client = mobileClients.get(clientId);
           if (!client) return Response.json({ success: true, received: true });
           client.lastActivity = Date.now();
-          client.pitchData = pitchPayload;
+          // R94-5 parity with batch_pitch: stamp the SERVER receive time
+          // (phone clocks can skew) so desktop TTL checks stay reliable.
+          const stamped = { ...pitchPayload, timestamp: Date.now() };
+          client.pitchData = stamped;
           mobileClients.set(clientId, client);
-          latestPitchData.set(clientId, pitchPayload);
+          latestPitchData.set(clientId, stamped);
+          // R120: relay into the desktop's pitch-feed sockets — a phone that
+          // sends via HTTP (single-frame legacy path) still reaches the host
+          // as a PUSH event; no desktop watchdog needs to poll for it.
+          relayPitchToFeedSockets({
+            clientId,
+            code: client.connectionCode,
+            data: stamped,
+            profile: client.profile
+              ? { id: client.profile.id, name: client.profile.name, color: client.profile.color }
+              : null,
+          });
         }
         return Response.json({ success: true, received: true });
       }
@@ -182,6 +197,23 @@ export async function handlePostRequest(request: NextRequest): Promise<Response>
           client.pitchData = lastFrame;
           mobileClients.set(clientId, client);
           latestPitchData.set(clientId, lastFrame);
+
+          // R120 — PULL → PUSH: the phone only batches over HTTP because its
+          // OWN socket is down (standby / network flap). Relay the frame into
+          // the desktop's pitch-feed sockets so it arrives as a PUSH event:
+          // while the desktop's pitch socket is connected, NO watchdog needs
+          // to HTTP-poll at all — push and pull can never run in parallel
+          // again, and a fallback phone no longer produces a 5-10 Hz pull
+          // stream for the rest of the song. (The store write above stays —
+          // it is the catch-up snapshot for consumers whose socket is down.)
+          relayPitchToFeedSockets({
+            clientId,
+            code: client.connectionCode,
+            data: lastFrame,
+            profile: client.profile
+              ? { id: client.profile.id, name: client.profile.name, color: client.profile.color }
+              : null,
+          });
         }
         return Response.json({ success: true, received: true, frameCount: batchPayload.frames.length });
       }

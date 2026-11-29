@@ -92,11 +92,13 @@ export function useMobilePitchPolling(
     let aborted = false;
     let abortController: AbortController | null = null;
     let pollInterval: ReturnType<typeof setInterval> | null = null;
-    // R111 (user 5): cadence targets. FULL = HTTP fallback data path (phone
-    // socket down, fresh HTTP frames newer than the socket feed). PROBE =
-    // socket-connected liveness check — push mode is authoritative, the probe
-    // only exists to detect a phone that silently fell back to HTTP batching.
-    const POLL_FULL_MS = 100;
+    // R111 (user 5): cadence targets. FULL = HTTP fallback data path. R120:
+    // capped at 250 ms — the phone flushes its HTTP batch every 200 ms, so a
+    // 100 ms poll cannot produce fresher data, it only doubles the request
+    // load. PROBE = socket-connected liveness check — push mode is
+    // authoritative; with the R120 server relay even HTTP-batched frames
+    // arrive as socket pushes, so the probe is a pure safety net.
+    const POLL_FULL_MS = 250;
     const POLL_PROBE_MS = 2000;
     // R114 (user): NO immediate first fetch and NO 100 ms opening cadence.
     // The old start (instant pollMobilePitch + 100 ms interval) fired a

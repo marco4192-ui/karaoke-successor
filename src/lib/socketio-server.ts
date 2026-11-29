@@ -16,7 +16,7 @@
 import { Server as SocketIOServer, Socket } from 'socket.io';
 import { Server as HTTPServer } from 'http';
 import { mobileEvents, EVENTS, type CompanionCommandEvent } from './socketio-events';
-import { mutableState, mobileClients, connectionCodes, latestPitchData, registerClient, getUniqueConnectionCode } from '@/app/api/mobile/mobile-state';
+import { mutableState, mobileClients, connectionCodes, latestPitchData, registerClient, getUniqueConnectionCode, setPitchFeedRelay, type PitchFeedPush } from '@/app/api/mobile/mobile-state';
 
 // ─── Types ───
 interface HostSocket extends Socket {
@@ -60,6 +60,18 @@ const pitchFeedSockets = new Set<Socket>();
 
 /** Map of companion clientId → socket for direct messaging */
 const companionSockets = new Map<string, CompanionSocket>();
+
+/** R120: broadcast one pitch push to every subscribed pitch-feed socket.
+ *  Registered (via setPitchFeedRelay) as the process-wide relay so the HTTP
+ *  pitch handlers (batch_pitch / pitch) can push phone frames into the
+ *  desktop's pitch feed too — a phone whose OWN socket is down and therefore
+ *  streams over the HTTP batch fallback still reaches the host as PUSH
+ *  events, and the desktop's pull watchdogs stay pure liveness probes. */
+function broadcastPitchPush(push: PitchFeedPush): void {
+  for (const feedSocket of pitchFeedSockets) {
+    feedSocket.emit('pitch', push);
+  }
+}
 
 /**
  * R35: Ensure the HTTP client record exists for a socket-registered companion.
@@ -125,6 +137,10 @@ export function initSocketIO(httpServer: HTTPServer): SocketIOServer {
     // Use WebSocket only (no HTTP long-polling fallback — we have the REST API for that)
     transports: ['websocket', 'polling'],
   });
+
+  // R120: register the pitch-feed relay — the HTTP pitch handlers route their
+  // phone frames through this broadcast so every transport arrives as push.
+  setPitchFeedRelay(broadcastPitchPush);
 
   // ─── Connection Handler ───
   io.on('connection', (socket: Socket) => {
@@ -373,29 +389,25 @@ export function initSocketIO(httpServer: HTTPServer): SocketIOServer {
       }
 
       // Push to every subscribed desktop socket instantly (no polling!)
+      // R60 — PERF-FIX: NUR noch ein SLIM-Profil ({id, name, color}) pro
+      // Frame. Zuvor wurde das VOLLE client.profile inkl. Avatar-Data-URL
+      // (bis zu ~100 KB) mitgeschickt — bei 30 Hz × N Handys serialisierte
+      // der Server Megabytes pro Sekunde (Duell mit 2 Companions stockte
+      // hörbar, bis zu 4 Handys wären ~12 MB/s). Consumer matchen ausschließlich
+      // über profile.id / clientId — Name/Farbe nur für Anzeigen.
       if (pitchFeedSockets.size > 0) {
-        // R60 — PERF-FIX: NUR noch ein SLIM-Profil ({id, name, color}) pro
-        // Frame. Zuvor wurde das VOLLE client.profile inkl. Avatar-Data-URL
-        // (bis zu ~100 KB) mitgeschickt — bei 30 Hz × N Handys serialisierte
-        // der Server Megabytes pro Sekunde (Duell mit 2 Companions stockte
-        // hörbar, bis zu 4 Handys wären ~12 MB/s). Consumer matchen ausschließlich
-        // über profile.id / clientId — Name/Farbe nur für Anzeigen.
-        const slimProfile = client?.profile
-          ? {
-              id: client.profile.id,
-              name: client.profile.name,
-              color: client.profile.color,
-            }
-          : null;
-        const push = {
+        broadcastPitchPush({
           clientId,
           code: client?.connectionCode || '',
           data: frame,
-          profile: slimProfile,
-        };
-        for (const feedSocket of pitchFeedSockets) {
-          feedSocket.emit('pitch', push);
-        }
+          profile: client?.profile
+            ? {
+                id: client.profile.id,
+                name: client.profile.name,
+                color: client.profile.color,
+              }
+            : null,
+        });
       }
     });
 
