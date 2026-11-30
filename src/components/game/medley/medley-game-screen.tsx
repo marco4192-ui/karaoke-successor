@@ -18,6 +18,7 @@ import { GameBackground } from '@/components/game/game-background';
 import { GameHudChrome } from '@/components/game/hud/game-hud-chrome';
 import { usePartyStore } from '@/lib/game/party-store';
 import { useTranslation } from '@/lib/i18n/translations';
+import { useNormalizedMediaVolume } from '@/hooks/use-normalized-media-volume';
 import type { MedleySong } from './medley-types';
 
 // ===================== COMPONENT =====================
@@ -95,6 +96,13 @@ export function MedleyGameScreen(props: MedleyGameScreenProps) {
       setPauseDialogAction(null);
     }
   };
+
+  // 89-dB-Normalisierung + Master-Volume (User-Punkt 4): Medley Contest lief
+  // vorher VÖLLIG roh. Pro Snippet-Song auf Audio- UND Fallback-Video-Element
+  // (je nachdem, wo der Ton tatsächlich liegt — Analyse wird dedupliziert).
+  const effectiveMedleySong = restoredSong ?? currentSnippet?.song ?? null;
+  useNormalizedMediaVolume(audioRef, effectiveMedleySong);
+  useNormalizedMediaVolume(fallbackVideoRef, effectiveMedleySong);
 
   // ── Companion "Song beenden" (R37) ──
   // Any connected companion phone can end the current snippet early (same

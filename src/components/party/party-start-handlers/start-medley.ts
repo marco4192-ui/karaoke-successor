@@ -1,8 +1,8 @@
 import type { StartHandlerContext } from './types';
 import type { MedleySettings as MedleySettingsType, MedleyPlayer as MedleyPlayerType, SnippetMatchup } from '@/components/game/medley/medley-types';
 import { generateTeamMatchups, getMedleyPlayerColor } from '@/components/game/medley/medley-types';
-import { generateMedleySnippets } from '@/components/game/medley/medley-snippet-generator';
-import { ensureSongUrls } from '@/lib/game/song-url-restore';
+import { generateMedleySnippets, prepareMedleySnippet } from '@/components/game/medley/medley-snippet-generator';
+import { prewarmSongLoudness } from '@/lib/audio/loudness';
 import { EMPTY_PLAYER_SCORE } from '@/types/game';
 
 export async function startMedley(ctx: StartHandlerContext): Promise<void> {
@@ -12,61 +12,15 @@ export async function startMedley(ctx: StartHandlerContext): Promise<void> {
   const snippetDuration = s.snippetDuration || 30;
   const medleySongList = generateMedleySnippets(filteredSongs, snippetCount, snippetDuration);
 
-  // Pre-restore URLs AND lyrics for all snippet songs (needed for
-  // Tauri file:// paths and IndexedDB-stored lyrics) — same as PTM medley.
+  // Vorbereitung über den gemeinsamen Helper (User-Spec Punkt 3): Songs
+  // starten bei #MEDLEYSTARTBEAT — ist der nicht definiert, 3 s vor der
+  // ersten Note. Die alte Dichte-Scan-Repositionierung (Start ≥ 10 s in den
+  // Song hinein, ignorierte sogar den Medley-Tag) ist entfernt.
   const preparedSnippets = await Promise.all(
-    medleySongList.map(async snippet => {
-      try {
-        let prepared = await ensureSongUrls(snippet.song);
-
-        // Also load lyrics if not present (storedTxt / relativeTxtPath)
-        if (!prepared.lyrics || prepared.lyrics.length === 0) {
-          try {
-            const { loadSongLyrics } = await import('@/lib/game/song-lyrics-loader');
-            const lyrics = await loadSongLyrics(prepared);
-            if (lyrics.length > 0) {
-              prepared = { ...prepared, lyrics };
-            }
-          } catch { /* non-critical */ }
-        }
-
-        // Re-position snippet if no notes overlap with the snippet range.
-        // generateMedleySnippets may have positioned the snippet at a fallback
-        // (e.g. 10s) because lyrics were empty during generation, but the
-        // now-loaded lyrics have notes at completely different times.
-        let adjustedSnippet = snippet;
-        if (prepared.lyrics && prepared.lyrics.length > 0) {
-          const hasOverlap = prepared.lyrics.some(line =>
-            line.notes.some(n =>
-              n.startTime < snippet.endTime && (n.startTime + n.duration) > snippet.startTime,
-            ),
-          );
-          if (!hasOverlap) {
-            const allNotes = prepared.lyrics.flatMap(l => l.notes);
-            if (allNotes.length > 0) {
-              const snippetMs = snippet.duration;
-              const firstNote = allNotes[0].startTime;
-              const lastNote = allNotes[allNotes.length - 1].startTime;
-              const noteRangeEnd = lastNote + 5000;
-              const maxStart = Math.max(firstNote, noteRangeEnd - snippetMs);
-              let bestStart = firstNote;
-              let bestCount = 0;
-              for (let t = Math.max(firstNote, 10000); t <= maxStart; t += 2000) {
-                const count = allNotes.filter(n => n.startTime >= t && n.startTime <= t + snippetMs).length;
-                if (count > bestCount) { bestCount = count; bestStart = t; }
-              }
-              const newEnd = Math.min(bestStart + snippetMs, prepared.duration);
-              adjustedSnippet = { ...snippet, startTime: bestStart, endTime: newEnd, duration: newEnd - bestStart };
-            }
-          }
-        }
-
-        return { ...adjustedSnippet, song: prepared };
-      } catch {
-        return snippet;
-      }
-    })
+    medleySongList.map(snippet => prepareMedleySnippet(snippet, snippetDuration)),
   );
+  // 89 dB-Prewarm: Analysen sofort anstossen (siehe start-pass-the-mic).
+  prewarmSongLoudness(preparedSnippets.map(s => s.song));
 
   // Spieler konvertieren und in Team-Modus Teams zuweisen
   const medleyPlayers = toMedleyPlayers(result.players);

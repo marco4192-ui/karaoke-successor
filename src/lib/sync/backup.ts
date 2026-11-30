@@ -86,6 +86,7 @@ const DATA_KEYS = new Set<string>([
   StorageKeys.RATE_MY_SONG_DAILY,
   StorageKeys.RATE_MY_SONG_PLAYER_STATS,
   StorageKeys.HARMONIZE_CACHE,
+  StorageKeys.LOUDNESS_GAINS,
   StorageKeys.MEDLEY_HISTORY,
   StorageKeys.MEDLEY_DAILY,
   StorageKeys.JUKEBOX_PLAYLIST,

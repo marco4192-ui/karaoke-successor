@@ -43,6 +43,13 @@ const GET_RATE_LIMITS: Record<string, number> = {
   // R55: DuckDNS-Status für die Settings-UI (Polling alle paar Sekunden
   // während der Einrichtung) — 60/min reichen.
   'https-domain': 60,
+  // 6.2 (BR phone-side scoring): phones pull the round notes once per
+  // roundKey change (plus retries) — 300/min is generous; the desktop polls
+  // brscores at ~2 Hz ONLY while its br-score socket feed is down (600/min
+  // like getpitch); servertime is recalibrated every ~10 s per active phone.
+  brnotes: 300,
+  brscores: 600,
+  servertime: 300,
 };
 const DEFAULT_GET_LIMIT = 60; // catch-all for unlisted GET actions
 
@@ -99,7 +106,10 @@ export async function POST(request: NextRequest) {
   } catch {
     // Malformed body — der Handler meldet den Fehler ordentlich zurück.
   }
-  const isPitchFamily = postType === 'pitch' || postType === 'batch_pitch';
+  // 6.2: br_score (phone-side BR scoring) fires every ~200 ms per active
+  // companion while the socket is down — it joins the pitch-family bucket
+  // (1800/min = 30/s), same rationale as batch_pitch.
+  const isPitchFamily = postType === 'pitch' || postType === 'batch_pitch' || postType === 'br_score';
   const bucket = isPitchFamily ? `${ip}:post:pitch` : `${ip}:post`;
   const limit = isPitchFamily ? 1800 : 300;
 

@@ -426,6 +426,21 @@ export function useMobileConnection(callbacks: UseMobileConnectionCallbacks) {
     return false;
   }, []);
 
+  // ─── 6.2: send the local BR score via Socket.IO ───
+  // Absolute round score (idempotent — the desktop SETS it). Same contract
+  // as sendPitch: true when emitted, false → HTTP fallback (POST br_score).
+  const sendBrScore = useCallback((payload: {
+    roundKey: string;
+    score: number;
+    hitRate: number;
+  }): boolean => {
+    if (socketRef.current?.connected) {
+      socketRef.current.emit('br_score', payload);
+      return true;
+    }
+    return false;
+  }, []);
+
   // Internal reconnect function — bypasses the isConnecting guard.
   const reconnectInternal = useCallback(async (_isWakeUp = false) => {
     if (isConnectingRef.current) return;
@@ -706,6 +721,7 @@ export function useMobileConnection(callbacks: UseMobileConnectionCallbacks) {
     cleanup,
     sendCommand,
     sendPitch,
+    sendBrScore,
     socketConnected: socketConnectedRef.current,
   };
 }

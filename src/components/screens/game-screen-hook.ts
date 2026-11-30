@@ -716,7 +716,13 @@ export function useGameScreenLogic({ onEnd, onBack }: GameScreenProps): GameScre
   // tagged with the analyzed songId so a stale (previous song's) gain is
   // ignored while the new song's analysis is still running.
   const [loudnessGain, setLoudnessGain] = useState<{ songId: string | null; gainDb: number }>({ songId: null, gainDb: 0 });
-  const songLoudnessUrl = effectiveSong?.audioUrl;
+  // Embedded-Audio-Songs (kein separates audioUrl) werden über die VIDEO-
+  // Datei analysiert — decodeAudioData extrahiert die Tonspur aus mp4/webm.
+  // Vorher wurden diese Songs komplett übersprungen und liefen unnormalisiert.
+  const songLoudnessUrl = effectiveSong?.audioUrl
+    ?? effectiveSong?.videoBackground
+    ?? effectiveSong?.videoUrl;
+  const songLoudnessKind: 'audio' | 'video' = effectiveSong?.audioUrl ? 'audio' : 'video';
   const songLoudnessId = effectiveSong?.id;
   // R58 ("keine Ausnahmen"): normalization is unconditional — no toggle gate.
   const loudnessGainDb = loudnessGain.songId === songLoudnessId
@@ -737,7 +743,7 @@ export function useGameScreenLogic({ onEnd, onBack }: GameScreenProps): GameScre
     getSongLoudnessGainDb(
       songLoudnessId,
       songLoudnessUrl,
-      createSongMediaFallback(effectiveSong, 'audio'),
+      createSongMediaFallback(effectiveSong, songLoudnessKind),
     )
       .then((gainDb) => {
         if (cancelled) return;

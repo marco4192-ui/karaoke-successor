@@ -27,6 +27,17 @@ interface UseMobilePitchDetectionOptions {
     volume: number;
     timestamp?: number;
   }) => boolean;
+  /** 6.2 (BR phone-side scoring): tap for EVERY detection loop iteration —
+   *  the POST-GATE frame (gated frames carry note/frequency/clarity null/0,
+   *  honest volume) at full rAF cadence, regardless of the send conditions
+   *  below. The BR scoring hook consumes this without running a second
+   *  AudioContext. Optional — other modes simply don't pass it. */
+  onPitchFrame?: (_frame: {
+    frequency: number | null;
+    note: number | null;
+    clarity: number;
+    volume: number;
+  }) => void;
 }
 
 export function useMobilePitchDetection({
@@ -36,6 +47,7 @@ export function useMobilePitchDetection({
   onError,
   difficulty,
   sendSocketPitch,
+  onPitchFrame,
 }: UseMobilePitchDetectionOptions) {
   const [isListening, setIsListening] = useState(false);
   const [currentPitch, setCurrentPitch] = useState<PitchData>({ frequency: null, note: null, volume: 0 });
@@ -193,6 +205,13 @@ export function useMobilePitchDetection({
   }, [sendSocketPitch]);
   const lastSocketPitchSendRef = useRef<number>(0);
   const SOCKET_PITCH_SEND_INTERVAL = 33; // ~30 Hz
+
+  // 6.2: same ref-mirror pattern for the per-frame tap (the rAF loop always
+  // uses the latest callback without re-starting the microphone).
+  const onPitchFrameRef = useRef(onPitchFrame);
+  useEffect(() => {
+    onPitchFrameRef.current = onPitchFrame;
+  }, [onPitchFrame]);
 
   // Refs for values consumed inside the requestAnimationFrame loop.
   // Without these, detectPitch would capture stale snapshots of
@@ -502,6 +521,17 @@ export function useMobilePitchDetection({
         const outFrequency = isLocal ? frequency : null;
         const outNote = isLocal ? note : null;
         const outClarity = isLocal ? yinConfidenceRef.current.value : 0;
+
+        // 6.2 (BR phone-side scoring): tap every POST-GATE frame at full rAF
+        // cadence — gated frames arrive as note=null so the scoring hook can
+        // distinguish "not singing" from "singing off-pitch".
+        if (onPitchFrameRef.current) {
+          try {
+            onPitchFrameRef.current({ frequency: outFrequency, note: outNote, clarity: outClarity, volume });
+          } catch {
+            // A broken consumer must never kill the detection loop.
+          }
+        }
 
         // Throttle setCurrentPitch to ~20fps to avoid excessive re-renders from 60fps RAF loop
         // R65: gegatete Frames zeigen KEINEN Ton (note null) — die Pitch-Linie

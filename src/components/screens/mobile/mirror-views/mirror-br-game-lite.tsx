@@ -2,7 +2,6 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { GameState, MobileView, PitchData } from '../mobile-types';
-import type { BrSingingEvent } from '@/lib/socketio-events';
 import { useTranslation } from '@/lib/i18n/translations';
 
 // ===================== Props =====================
@@ -17,9 +16,10 @@ interface MirrorBrGameLiteProps {
   currentPitch?: PitchData | null;
   /** Whether this phone's microphone is currently capturing. */
   isMicListening?: boolean;
-  /** Live BR singing feedback pushed by the desktop (~2 Hz): per-player
-   *  pitch/hit/ghost monitor (own phone included). */
-  brSinging?: BrSingingEvent | null;
+  /** 6.2: local BR scoring state computed ON THIS PHONE by
+   *  use-mobile-br-scoring (own points + hit indicator — the all-players
+   *  "Live singing" desktop monitor is gone). */
+  brScoring?: { score: number; hitRate: number; onPitch: boolean; active: boolean } | null;
   onNavigate: (v: MobileView) => void;
   onSendDesktopCommand: (screen: string) => void;
   // Remote control takeover
@@ -52,12 +52,13 @@ function midiToNoteLabel(note: number | null | undefined): string {
  *
  * The core BR companion experience: unlike CPTM there are no turns — ALL
  * players sing at the same time. Participating companion players get a live
- * "sing along" screen with their own pitch visualization (mic capture runs in
- * mobile-client-view via useMobilePitchDetection and streams pitch to the
- * desktop, where it feeds BR scoring), plus the live roster with scores.
+ * "sing along" screen with their own pitch visualization and LOCAL scoring
+ * feedback (6.2: the phone evaluates its own singing via use-mobile-br-scoring
+ * and pushes the absolute score to the desktop), plus the live roster with
+ * scores.
  */
 export function MirrorBrGameLite({
-  gameState, profileId, profileName, currentPitch, isMicListening, brSinging,
+  gameState, profileId, profileName, currentPitch, isMicListening, brScoring,
   onSendDesktopCommand, isRemoteLocked, remoteLockedBy, onAcquireRemote,
 }: MirrorBrGameLiteProps) {
   const { t } = useTranslation();
@@ -139,6 +140,11 @@ export function MirrorBrGameLite({
 
   const isSingingNow = !!currentPitch && currentPitch.note != null;
   const volume = currentPitch?.volume ?? 0;
+  // 6.2: own local scoring feedback (computed on THIS phone).
+  const scoringActive = !!brScoring?.active;
+  const onPitch = !!brScoring?.onPitch;
+  const ownScore = Math.round(brScoring?.score ?? 0);
+  const ownHitPct = Math.round((brScoring?.hitRate ?? 0) * 100);
 
   // ── Results phase: BR game over — winner + final standings ──
   if (isResultsPhase) {
@@ -271,8 +277,18 @@ export function MirrorBrGameLite({
             {t('mobile.brGameSingNow') || 'SING ALONG!'}
           </p>
 
-          {/* Own live pitch visualization (mic capture runs in mobile-client-view) */}
-          <div className="mt-3 rounded-xl bg-black/25 border border-white/10 px-4 py-3" data-testid="br-mirror-pitch">
+          {/* Own live pitch visualization + LOCAL scoring feedback (6.2:
+              points and hit indicator come from use-mobile-br-scoring on this
+              phone — no desktop round-trip). */}
+          <div
+            className={`mt-3 rounded-xl border px-4 py-3 transition-colors ${
+              onPitch
+                ? 'border-emerald-400/70 bg-emerald-500/10'
+                : 'border-white/10 bg-black/25'
+            }`}
+            style={onPitch ? { boxShadow: '0 0 14px rgba(52,211,153,0.35)' } : undefined}
+            data-testid="br-mirror-pitch"
+          >
             <div className="flex items-center justify-between">
               <span className="text-[10px] uppercase tracking-widest text-white/40">
                 {t('mobile.brGameYourVoice') || 'Your voice'}
@@ -288,13 +304,22 @@ export function MirrorBrGameLite({
                 )}
               </span>
             </div>
-            <div className="flex items-baseline justify-center gap-3 mt-1">
-              <span className={`text-3xl font-black tabular-nums ${isSingingNow ? 'text-emerald-300' : 'text-white/25'}`}>
+            <div className="flex items-center justify-center gap-3 mt-1">
+              <span className={`text-3xl font-black tabular-nums ${onPitch ? 'text-emerald-300' : isSingingNow ? 'text-emerald-200/80' : 'text-white/25'}`}>
                 {midiToNoteLabel(currentPitch?.note)}
               </span>
               {currentPitch?.frequency != null && (
                 <span className="text-xs text-white/40 tabular-nums">
                   {Math.round(currentPitch.frequency)} Hz
+                </span>
+              )}
+              {/* Hit indicator: on-pitch = highlighted chip */}
+              {onPitch && (
+                <span
+                  className="self-center text-[10px] font-bold text-emerald-300 bg-emerald-400/15 border border-emerald-400/40 rounded-full px-2 py-0.5"
+                  data-testid="br-mirror-onpitch"
+                >
+                  {t('mobile.brSingingOnPitch') || 'on pitch'}
                 </span>
               )}
             </div>
@@ -307,6 +332,28 @@ export function MirrorBrGameLite({
                 style={{ width: `${Math.min(100, Math.max(2, volume * 100))}%` }}
               />
             </div>
+            {/* Own round points + hit rate (local scoring) */}
+            {scoringActive && (
+              <div className="mt-2 flex items-center justify-between gap-2" data-testid="br-mirror-points">
+                <div className="flex items-baseline gap-1.5 min-w-0">
+                  <span className="text-[10px] uppercase tracking-widest text-white/40 shrink-0">
+                    {t('mobile.mirrorPoints') || 'Points'}
+                  </span>
+                  <span className={`text-lg font-black tabular-nums truncate ${onPitch ? 'text-emerald-300' : 'text-white/85'}`}>
+                    {ownScore.toLocaleString()}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="w-16 h-1.5 rounded-full bg-red-400/25 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-emerald-400/80 transition-all duration-300"
+                      style={{ width: `${ownHitPct}%` }}
+                    />
+                  </div>
+                  <span className="text-[10px] tabular-nums text-white/50">{ownHitPct}% {t('mobile.brSingingHits') || 'Hits'}</span>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       ) : isCountdown ? (
@@ -326,101 +373,11 @@ export function MirrorBrGameLite({
         </div>
       )}
 
-      {/* ── Live singing monitor: per-player pitch/hit/ghost feedback ──
-          Pushed by the desktop at ~2 Hz while the round plays. The pitch lane
-          shows the target note (centre tick) and where the player actually
-          sings (dot) — off-pitch = ghost-style red dot; the bar below fills
-          green for hits / red for misses of the current note. */}
-      {isPlaying && brSinging && brSinging.players.length > 0 && (
-        <div
-          className="flex flex-col gap-2 rounded-xl bg-white/5 border border-white/10 p-4"
-          data-testid="br-mirror-singing"
-          aria-live="off"
-        >
-          <p className="text-xs font-semibold uppercase tracking-wider text-white/40">
-            {'\u{1F3B5}'} {t('mobile.brSingingMonitor') || 'Live singing'}
-          </p>
-          {brSinging.players.map(pl => {
-            // Ghost-note essence on a phone: sung pitch vs target pitch.
-            const diff = pl.sungNote != null && pl.targetNote != null
-              ? pl.sungNote - pl.targetNote
-              : null;
-            const onPitch = diff != null && Math.abs(diff) <= 1;
-            // Map ±10 semitones to ±45 % of the lane width.
-            const dotLeft = diff != null
-              ? 50 + Math.max(-45, Math.min(45, (diff / 10) * 45))
-              : null;
-            const hitPct = Math.round(pl.hitRate * 100);
-            const isFresh = Date.now() - brSinging.serverTime < 2000;
-            const isMe = pl.id === profileId;
-            return (
-              <div
-                key={pl.id}
-                className={`rounded-lg px-2.5 py-2 border ${isMe ? 'border-emerald-400/40 bg-emerald-500/5' : 'border-white/10 bg-black/20'} ${isFresh ? '' : 'opacity-40'}`}
-                data-testid="br-mirror-singing-player"
-              >
-                {/* Row 1: colour dot + name + note + streak */}
-                <div className="flex items-center gap-2">
-                  <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                    style={{ backgroundColor: pl.color, boxShadow: `0 0 5px ${pl.color}` }}
-                  />
-                  <span className={`text-xs font-medium truncate flex-1 ${isMe ? 'text-emerald-200' : 'text-white/80'}`}>
-                    {pl.name}{isMe ? ` (${t('mobile.cptmYou') || 'you'})` : ''}
-                  </span>
-                  {pl.streak > 2 && (
-                    <span className="text-[10px] text-amber-400 shrink-0">{'\u{1F525}'}{pl.streak}</span>
-                  )}
-                  <span
-                    className={`text-xs font-bold tabular-nums shrink-0 ${pl.singing ? '' : 'text-white/25'}`}
-                    style={pl.singing ? { color: onPitch ? '#34d399' : '#f87171' } : undefined}
-                  >
-                    {midiToNoteLabel(pl.sungNote)}
-                  </span>
-                </div>
-                {/* Row 2: pitch lane — centre tick = target, dot = sung pitch */}
-                <div className="relative h-3.5 mt-1.5 rounded bg-white/5" aria-label={t('mobile.brSingingPitch')}>
-                  {/* target tick */}
-                  <span className="absolute left-1/2 top-0 bottom-0 w-0.5 -translate-x-1/2 bg-white/25 rounded" />
-                  {/* sung dot */}
-                  {dotLeft != null && pl.singing && (
-                    <span
-                      className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full border border-black/40 transition-all duration-300"
-                      style={{
-                        left: `${dotLeft}%`,
-                        backgroundColor: onPitch ? '#34d399' : '#f87171',
-                        boxShadow: onPitch ? '0 0 6px rgba(52,211,153,0.8)' : '0 0 6px rgba(248,113,113,0.8)',
-                      }}
-                    />
-                  )}
-                  {/* off-pitch direction hint (ghost drift) */}
-                  {pl.singing && diff != null && !onPitch && (
-                    <span
-                      className="absolute top-0.5 text-[8px] font-bold"
-                      style={{
-                        left: dotLeft != null && dotLeft > 50 ? 'calc(50% - 52px)' : 'calc(50% + 26px)',
-                        color: '#f87171',
-                      }}
-                    >
-                      {diff < 0 ? '\u2193' + t('mobile.brSingingTooLow') : '\u2191' + t('mobile.brSingingTooHigh')}
-                    </span>
-                  )}
-                </div>
-                {/* Row 3: hit rate of the current note (green) vs misses (red) */}
-                <div className="flex items-center gap-1.5 mt-1.5">
-                  <div className="flex-1 h-1.5 rounded-full bg-red-400/25 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-emerald-400/80 transition-all duration-300"
-                      style={{ width: `${hitPct}%` }}
-                    />
-                  </div>
-                  <span className="text-[10px] tabular-nums text-white/50 shrink-0 w-11 text-right">{hitPct}% {t('mobile.brSingingHits')}</span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      {/* ── 6.2 (removed): the all-players "Live singing" monitor ──
+          The desktop-pushed per-player monitor is gone — each companion now
+          sees ONLY its own singing feedback (points + hit indicator) in the
+          SING ALONG card above, computed locally with zero round-trip
+          latency. The roster below keeps everyone's live scores. */}
 
       {/* ── Live roster with scores ── */}
       {ranked.length > 0 ? (

@@ -5,6 +5,7 @@ import { ensureSongUrls } from '@/lib/game/song-url-restore';
 import type { Note, LyricLine, Song } from '@/types/game';
 import type { MedleySong, MedleyGamePhase, VoiceModifier } from '../medley-types';
 import { VOICE_MODIFIERS } from '../medley-types';
+import { snapSnippetEndToPhrase, vocalAnchoredStart } from '../medley-snippet-generator';
 
 // ===================== PARAMS =====================
 
@@ -273,37 +274,37 @@ export function useMedleyAudio({
         // Background video gap (sync target: videoPos = songPos - videoGap)
         bgVideoGapMsRef.current = preparedWithLyrics.videoGap || 0;
 
-        // Determine effective snippet range — may need repositioning if lyrics
-        // were empty when generateMedleySnippets ran (it fell back to 10s).
-        // Now that lyrics are loaded, check overlap and reposition if needed.
+        // Determine effective snippet range. Repositioning is now the LAST
+        // safety net (generation + prepareMedleySnippet normally anchor the
+        // range correctly): when the now-loaded lyrics have NO notes in the
+        // generated range, the snippet re-anchors to the vocal start
+        // (3 s before the first note) and snaps its end to a phrase
+        // boundary — the old density scan started ≥ 10 s into the song and
+        // overrode even #MEDLEYSTARTBEAT-derived positions. Tag-anchored
+        // snippets keep their position (the user rule treats the tag as
+        // authoritative).
         let snippetStart = currentSnippet.startTime;
         let snippetEnd = currentSnippet.endTime;
-        if (preparedWithLyrics.lyrics && preparedWithLyrics.lyrics.length > 0) {
+        if (
+          preparedWithLyrics.lyrics && preparedWithLyrics.lyrics.length > 0 &&
+          currentSnippet.song.medleyStartBeat === undefined
+        ) {
           const hasOverlap = preparedWithLyrics.lyrics.some(line =>
             line.notes.some(n =>
               n.startTime < snippetEnd && (n.startTime + n.duration) > snippetStart,
             ),
           );
           if (!hasOverlap) {
-            // Reposition snippet to where the lyrics actually are
-            const allNotes = preparedWithLyrics.lyrics.flatMap(l => l.notes);
-            if (allNotes.length > 0) {
-              const snippetMs = currentSnippet.duration;
-              const firstNote = allNotes[0].startTime;
-              const lastNote = allNotes[allNotes.length - 1].startTime;
-              const noteRangeEnd = lastNote + 5000;
-              const maxStart = Math.max(firstNote, noteRangeEnd - snippetMs);
-              let bestStart = firstNote;
-              let bestCount = 0;
-              for (let t = Math.max(firstNote, 10000); t <= maxStart; t += 2000) {
-                const count = allNotes.filter(n => n.startTime >= t && n.startTime <= t + snippetMs).length;
-                if (count > bestCount) { bestCount = count; bestStart = t; }
-              }
-              snippetStart = bestStart;
-              snippetEnd = Math.min(bestStart + snippetMs, preparedWithLyrics.duration);
-              // eslint-disable-next-line no-console
-              console.log(`[Medley] Repositioned snippet from ${currentSnippet.startTime}-${currentSnippet.endTime} to ${snippetStart}-${snippetEnd}ms (lyrics had no overlap)`);
-            }
+            snippetStart = vocalAnchoredStart(preparedWithLyrics);
+            const rawEnd = Math.min(
+              snippetStart + Math.max(currentSnippet.duration, 10_000),
+              preparedWithLyrics.duration,
+            );
+            snippetEnd = snapSnippetEndToPhrase(
+              preparedWithLyrics.lyrics, snippetStart, rawEnd, rawEnd,
+            );
+            // eslint-disable-next-line no-console
+            console.log(`[Medley] Re-anchored snippet to vocal start ${snippetStart}-${snippetEnd}ms (lyrics had no overlap)`);
           }
         }
         effectiveSnippetRef.current = { startTime: snippetStart, endTime: snippetEnd };

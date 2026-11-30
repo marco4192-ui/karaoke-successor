@@ -26,6 +26,7 @@
  */
 
 import type { Song } from '@/types/game';
+import { derivePartySegmentCount } from '@/lib/game/ptm-segments';
 
 /** Segment shape shared by PtmSegment and CptmSegment (identical). */
 export interface PartySegmentSlice {
@@ -36,16 +37,14 @@ export interface PartySegmentSlice {
 
 /** Songs shorter than this are rejected (same rule as the old generator). */
 const MIN_SONG_MS = 60_000;
-/** Segment length tuning — identical to the previous auto-duration logic. */
-const MIN_SEG_S = 20;
-const MAX_SEG_S = 60;
-const MIN_SEGS_PER_PLAYER = 2;
 /** Minimum wall-clock distance between two boundaries (avoids switch spam). */
 const MIN_BOUNDARY_GAP_MS = 12_000;
 /** A boundary closer than this to the song end is dropped (protects the tail). */
 const MIN_TAIL_MS = 8_000;
 /** Snap a boundary to the note end when the ideal split is this close to it. */
 const NOTE_END_SNAP_MS = 3_000;
+/** Max distance from the ideal split for snapping to a phrase (line end). */
+const PHRASE_WINDOW_MS = 3_000;
 
 /** Classic equal-time fallback (previous behaviour). */
 function equalTimeSlices(durationMs: number, segCount: number): PartySegmentSlice[] {
@@ -64,28 +63,27 @@ function equalTimeSlices(durationMs: number, segCount: number): PartySegmentSlic
 /**
  * Generate segments with an equal SHARE OF VOCAL TIME each.
  *
+ * Segment count follows the user rule: ≤ 4 players → TWO snippets each,
+ * > 4 players → ONE each (guarded so no segment falls below ~10 s).
+ * Boundaries snap to PHRASE boundaries (lyric-line ends, strophe gaps
+ * preferred) — the handoff never cuts a word („der perfekte Übergang ist
+ * wichtiger" als die exakt gleiche Tick-Menge).
+ *
  * @param song            song (lyrics carry the notes)
- * @param playerCount     number of players (each gets ≥ MIN_SEGS_PER_PLAYER
- *                        segments when the song is long enough)
- * @param explicitDurationSec  user-chosen target segment length in seconds
- *                        (clamped to 20–60); auto-computed when omitted
+ * @param playerCount     number of players
+ * @param _explicitDurationSec  kept for API compatibility — no longer drives
+ *                        the segment count (the player rule does)
  */
 export function generateBalancedPartySegments(
   song: Song,
   playerCount: number,
-  explicitDurationSec?: number,
+  _explicitDurationSec?: number,
 ): PartySegmentSlice[] {
   if (song.duration < MIN_SONG_MS) return [];
   const durationMs = song.duration;
 
-  // ── Determine the segment count (same tuning as the old generator) ──
-  const rawAuto = Math.ceil(durationMs / (playerCount * MIN_SEGS_PER_PLAYER * 1000));
-  const clampedAuto = Math.max(MIN_SEG_S, Math.min(MAX_SEG_S, rawAuto));
-  const segDur = explicitDurationSec
-    ? Math.max(MIN_SEG_S, Math.min(MAX_SEG_S, explicitDurationSec))
-    : clampedAuto;
-  const rawCount = Math.ceil(durationMs / (segDur * 1000));
-  const segCount = Math.max(1, Math.max(playerCount, rawCount));
+  // ── Segment count per player rule (≤ 4 → 2 each, > 4 → 1 each) ──
+  const segCount = derivePartySegmentCount(durationMs, playerCount);
 
   // ── Collect + clip notes ──
   const notes: Array<{ start: number; end: number }> = [];
@@ -101,6 +99,39 @@ export function generateBalancedPartySegments(
 
   const totalVocal = notes.reduce((acc, n) => acc + (n.end - n.start), 0);
   if (totalVocal <= 0) return equalTimeSlices(durationMs, segCount);
+
+  // ── Phrase-boundary candidates (lyric-line ends with the pause after) ──
+  const lineEnds: Array<{ time: number; gapAfter: number }> = [];
+  for (let i = 0; i < (song.lyrics ?? []).length; i++) {
+    const line = song.lyrics![i];
+    if (line.endTime <= 0) continue;
+    const gapAfter = i < song.lyrics!.length - 1
+      ? Math.max(0, song.lyrics![i + 1].startTime - line.endTime)
+      : 0;
+    lineEnds.push({ time: line.endTime, gapAfter });
+  }
+  const lineGaps = lineEnds.slice(0, -1).map(e => e.gapAfter).sort((a, b) => a - b);
+  const medianLineGap = lineGaps.length > 0 ? lineGaps[Math.floor(lineGaps.length / 2)] : 0;
+  const stropheThreshold = Math.max(1200, medianLineGap * 2);
+
+  /** Snap a boundary to the nearest lyric-line end within ±PHRASE_WINDOW —
+   *  strophe gaps get their distance discounted so they win over marginally
+   *  closer plain line ends. Returns the original time when nothing is near. */
+  const snapToPhrase = (time: number): number => {
+    let bestTime: number | null = null;
+    let bestScore = Infinity;
+    for (const end of lineEnds) {
+      const dist = Math.abs(end.time - time);
+      if (dist > PHRASE_WINDOW_MS) continue;
+      const isStrophe = end.gapAfter >= stropheThreshold;
+      const score = isStrophe ? dist * 0.4 : dist;
+      if (score < bestScore) {
+        bestScore = score;
+        bestTime = end.time;
+      }
+    }
+    return Math.round(bestTime ?? time);
+  };
 
   // ── Vocal-share boundaries ──
   const targetPer = totalVocal / segCount;
@@ -123,6 +154,10 @@ export function generateBalancedPartySegments(
       // Prefer the note END when the ideal split is very close to it —
       // the next segment then starts cleanly at a fresh note.
       let candidate = (note.end - ideal <= NOTE_END_SNAP_MS) ? note.end : ideal;
+
+      // PERFECT TRANSITION (user rule): snap the boundary to a lyric-line
+      // end (phrase boundary) — the handoff must never cut a word.
+      candidate = snapToPhrase(candidate);
 
       // Enforce min wall distance from the previous boundary.
       candidate = Math.max(candidate, lastBoundary + MIN_BOUNDARY_GAP_MS);

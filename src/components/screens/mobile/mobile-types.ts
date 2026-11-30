@@ -258,6 +258,20 @@ export interface BrGameData {
     votes: number;
     votedPlayerIds: string[];
   }>;
+  // ── 6.2: phone-side local scoring (round-timing anchor) ──
+  /** Unique per round AND per medley snippet — the phone resets its local
+   *  score accumulator when it changes (same roundNumber ⇒ medley snippet
+   *  change ⇒ scores KEEP accumulating within the round). */
+  roundKey?: string;
+  /** Audio position (ms) when the round's playback started. */
+  startAudioMs?: number;
+  /** Desktop Date.now() when the round's playback started. */
+  roundStartClock?: number;
+  /** Latest audio position (ms) — refreshed ~1×/s by the desktop. */
+  currentAudioMs?: number;
+  /** Desktop Date.now() at the moment currentAudioMs was read. Phones
+   *  re-anchor: songPos = currentAudioMs + (desktopNow − currentClock). */
+  currentClock?: number;
 }
 
 /**

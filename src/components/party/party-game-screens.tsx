@@ -13,8 +13,7 @@ import { PtmGameScreen } from '@/components/game/ptm-game-screen';
 import { CptmGameScreen } from '@/components/game/cptm-singalong-screen';
 import { MedleyGameScreen } from '@/components/game/medley/medley-game-screen';
 import type { MedleySong } from '@/components/game/medley/medley-types';
-import { generateMedleySnippets } from '@/components/game/medley/medley-snippet-generator';
-import { ensureSongUrls } from '@/lib/game/song-url-restore';
+import { generateMedleySnippets, prepareMedleySnippet } from '@/components/game/medley/medley-snippet-generator';
 import { addMedleyEntry, addDailyMedleyEntry } from '@/lib/game/medley-ranking';
 import { CompetitiveGameView } from '@/components/game/competitive-words-blind-screen';
 import { PartyStartingScreen } from '@/components/game/party-starting-screen';
@@ -77,58 +76,13 @@ async function prepareNextMedleyRound(party: import('@/lib/game/party-store').Pa
 
     const medleySongList = generateMedleySnippets(pool, snippetCount, snippetDuration);
 
-    // Pre-restore URLs AND lyrics for all snippet songs (same as the initial
-    // start — needed for Tauri file:// paths and IndexedDB-stored lyrics).
+    // Gemeinsamer Vorbereitungs-Helper (gleiche Regeln wie der erste Start):
+    // URLs + Lyrics laden, Vocal-Anker schärfen, Ende an die Phrasengrenze
+    // schnappen. Die alte Dichte-Scan-Repositionierung ist entfernt — sie
+    // ignorierte #MEDLEYSTARTBEAT und schob Starts willkürlich ≥ 10 s in den
+    // Song.
     const preparedSnippets = await Promise.all(
-      medleySongList.map(async snippet => {
-        try {
-          let prepared = await ensureSongUrls(snippet.song);
-
-          // Also load lyrics if not present (storedTxt / relativeTxtPath)
-          if (!prepared.lyrics || prepared.lyrics.length === 0) {
-            try {
-              const { loadSongLyrics } = await import('@/lib/game/song-lyrics-loader');
-              const lyrics = await loadSongLyrics(prepared);
-              if (lyrics.length > 0) {
-                prepared = { ...prepared, lyrics };
-              }
-            } catch { /* non-critical */ }
-          }
-
-          // Re-position the snippet if the now-loaded lyrics have no notes
-          // overlapping the generated range (same as start-medley.ts).
-          let adjustedSnippet = snippet;
-          if (prepared.lyrics && prepared.lyrics.length > 0) {
-            const hasOverlap = prepared.lyrics.some(line =>
-              line.notes.some(n =>
-                n.startTime < snippet.endTime && (n.startTime + n.duration) > snippet.startTime,
-              ),
-            );
-            if (!hasOverlap) {
-              const allNotes = prepared.lyrics.flatMap(l => l.notes);
-              if (allNotes.length > 0) {
-                const snippetMs = snippet.duration;
-                const firstNote = allNotes[0].startTime;
-                const lastNote = allNotes[allNotes.length - 1].startTime;
-                const noteRangeEnd = lastNote + 5000;
-                const maxStart = Math.max(firstNote, noteRangeEnd - snippetMs);
-                let bestStart = firstNote;
-                let bestCount = 0;
-                for (let pos = Math.max(firstNote, 10000); pos <= maxStart; pos += 2000) {
-                  const count = allNotes.filter(n => n.startTime >= pos && n.startTime <= pos + snippetMs).length;
-                  if (count > bestCount) { bestCount = count; bestStart = pos; }
-                }
-                const newEnd = Math.min(bestStart + snippetMs, prepared.duration);
-                adjustedSnippet = { ...snippet, startTime: bestStart, endTime: newEnd, duration: newEnd - bestStart };
-              }
-            }
-          }
-
-          return { ...adjustedSnippet, song: prepared };
-        } catch {
-          return snippet;
-        }
-      })
+      medleySongList.map(snippet => prepareMedleySnippet(snippet, snippetDuration)),
     );
 
     if (preparedSnippets.length === 0) return null;
@@ -277,7 +231,15 @@ export function PartyGameScreens({ screen, setScreen }: PartyGameScreensProps) {
   // After selecting the next pairing ("Start Next Match"), the mode starting
   // screen shows both players + their mic assignment + the song (if voted).
   // The match starts via the explicit Start button — not via a countdown.
-  const [micOverlay, setMicOverlay] = useState<{ p1Name: string; p2Name: string; p1Mic: string; p2Mic: string; votedSong: import('@/types/game').Song | null } | null>(null);
+  const [micOverlay, setMicOverlay] = useState<{
+    p1Name: string; p2Name: string; p1Mic: string; p2Mic: string;
+    /** Singing-device flags from the tournament setup (user spec): a
+     * companion-chosen player ALWAYS sings via companion; mic-chosen players
+     * get one of the two shared tournament mics (p1MicId/p2MicId). */
+    p1Companion: boolean; p2Companion: boolean;
+    p1MicId?: string; p2MicId?: string;
+    votedSong: import('@/types/game').Song | null;
+  } | null>(null);
 
   // Dispatch the intro phase while the tournament starting screen is visible
   // so companion mirrors show the mode intro.
@@ -294,35 +256,61 @@ export function PartyGameScreens({ screen, setScreen }: PartyGameScreensProps) {
   ) => {
     if (!match.player1 || !match.player2) return;
 
-    // Set up mic assignments: check companion connections
-    let p1Mic = t('partyGameScreens.microphone1');
-    let p2Mic = t('partyGameScreens.microphone2');
+    // ── Singing devices (user spec) ──
+    // The unified tournament setup stores the per-player Mic|Companion choice
+    // and the TWO shared microphones in the bracket settings. Companion-
+    // chosen players ALWAYS sing via their companion; mic-chosen players get
+    // one of the two mics (P1 → Mic 1, P2 → Mic 2; a lone mic player takes
+    // whichever mic is defined). Legacy brackets (no stored choice) keep the
+    // old heuristic: connected companion → Companion.
+    const tournamentSettings = party.tournamentBracket?.settings;
+    const playerInputs = tournamentSettings?.tournamentPlayerInputs ?? {};
+    const mic1 = tournamentSettings?.tournamentMic1Id
+      ? { id: tournamentSettings.tournamentMic1Id, name: tournamentSettings.tournamentMic1Name ?? t('partyGameScreens.microphone1') }
+      : null;
+    const mic2 = tournamentSettings?.tournamentMic2Id
+      ? { id: tournamentSettings.tournamentMic2Id, name: tournamentSettings.tournamentMic2Name ?? t('partyGameScreens.microphone2') }
+      : null;
 
-    try {
-      const res = await fetch('/api/mobile?action=getprofiles');
-      if (res.ok) {
-        const data = await res.json();
-        // R35: the endpoint returns { success, profiles, ... } — NOT a plain
-        // array. The old `Array.isArray(data) ? data : []` was ALWAYS empty,
-        // so the tournament starting screen never showed "Companion" as the
-        // players' singing source although they were connected.
-        const connectedProfiles: Array<{ id: string; name: string; clientId?: string }> =
-          Array.isArray(data) ? data : (Array.isArray(data?.profiles) ? data.profiles : []);
+    let p1Companion = playerInputs[match.player1.id] === 'companion';
+    let p2Companion = playerInputs[match.player2.id] === 'companion';
 
-        const p1Companion = connectedProfiles.find(p =>
-          match.player1 && (p.id === match.player1.id || p.name === match.player1.name)
-        );
-        const p2Companion = connectedProfiles.find(p =>
-          match.player2 && (p.id === match.player2.id || p.name === match.player2.name)
-        );
-
-        // Companion-connected players sing via companion app
-        if (p1Companion) p1Mic = t('partyGameScreens.companion');
-        if (p2Companion) p2Mic = t('partyGameScreens.companion');
+    // Legacy fallback (bracket without stored choices): connected ⇒ Companion
+    if (
+      playerInputs[match.player1.id] === undefined ||
+      playerInputs[match.player2.id] === undefined
+    ) {
+      try {
+        const res = await fetch('/api/mobile?action=getprofiles');
+        if (res.ok) {
+          const data = await res.json();
+          // R35: the endpoint returns { success, profiles, ... } — NOT a plain array.
+          const connectedProfiles: Array<{ id: string; name: string }> =
+            Array.isArray(data) ? data : (Array.isArray(data?.profiles) ? data.profiles : []);
+          if (playerInputs[match.player1.id] === undefined) {
+            p1Companion = connectedProfiles.some(p =>
+              match.player1 && (p.id === match.player1.id || p.name === match.player1.name));
+          }
+          if (playerInputs[match.player2.id] === undefined) {
+            p2Companion = connectedProfiles.some(p =>
+              match.player2 && (p.id === match.player2.id || p.name === match.player2.name));
+          }
+        }
+      } catch {
+        // Silently fail — default to Mic 1 / Mic 2
       }
-    } catch {
-      // Silently fail — default to Mic 1 / Mic 2
     }
+
+    // Mic display names: mic players show the concrete tournament mic they
+    // will sing on; both-mic duels are P1 → Mic 1, P2 → Mic 2.
+    const p1Mic = p1Companion
+      ? t('partyGameScreens.companion')
+      : (p2Companion ? (mic1 ?? mic2) : mic1)?.name ?? t('partyGameScreens.microphone1');
+    const p2Mic = p2Companion
+      ? t('partyGameScreens.companion')
+      : (p1Companion ? (mic1 ?? mic2) : mic2)?.name ?? t('partyGameScreens.microphone2');
+    const p1MicId = p1Companion ? undefined : (p2Companion ? (mic1 ?? mic2) : mic1)?.id;
+    const p2MicId = p2Companion ? undefined : (p1Companion ? (mic1 ?? mic2) : mic2)?.id;
 
     // Store the match and pre-selected song in party store
     party.setCurrentTournamentMatch(match);
@@ -334,9 +322,13 @@ export function PartyGameScreens({ screen, setScreen }: PartyGameScreensProps) {
       p2Name: match.player2.name,
       p1Mic,
       p2Mic,
+      p1Companion,
+      p2Companion,
+      p1MicId,
+      p2MicId,
       votedSong: preSelectedSong ?? null,
     });
-  }, [party.setCurrentTournamentMatch, party.setTournamentVotedSong, t]);
+  }, [party, t]);
 
   // ── Start (or vote-for) a tournament duel ──
   // Shared by the desktop bracket view (card click / next-match button) and
@@ -430,19 +422,47 @@ export function PartyGameScreens({ screen, setScreen }: PartyGameScreensProps) {
     resetGame();
     setPlayers([]);
 
-    // Store mic assignments in unifiedSetupResult for MicIndicator display
-    const p1IsCompanion = micOverlay.p1Mic === t('partyGameScreens.companion');
-    const p2IsCompanion = micOverlay.p2Mic === t('partyGameScreens.companion');
+    // ── Singing devices (user spec): the micOverlay carries the per-player
+    // Companion flags + the concrete tournament mic ids. Companion-chosen
+    // players ALWAYS sing via their companion; mic-chosen players get their
+    // shared tournament mic (P1 → Mic 1, P2 → Mic 2). ──
+    const p1IsCompanion = micOverlay.p1Companion;
+    const p2IsCompanion = micOverlay.p2Companion;
     const setupResult = buildGameSetupResult({
       mode: 'tournament',
       players: [
-        { id: match.player1.id, name: match.player1.name, color: match.player1.color || '#FF6B6B', playerType: p1IsCompanion ? 'companion' : 'microphone', micName: micOverlay.p1Mic },
-        { id: match.player2.id, name: match.player2.name, color: match.player2.color || '#4ECDC4', playerType: p2IsCompanion ? 'companion' : 'microphone', micName: micOverlay.p2Mic },
+        {
+          id: match.player1.id, name: match.player1.name, color: match.player1.color || '#FF6B6B',
+          playerType: p1IsCompanion ? 'companion' : 'microphone',
+          micId: p1IsCompanion ? undefined : (micOverlay.p1MicId ?? 'default'),
+          micName: micOverlay.p1Mic,
+        },
+        {
+          id: match.player2.id, name: match.player2.name, color: match.player2.color || '#4ECDC4',
+          playerType: p2IsCompanion ? 'companion' : 'microphone',
+          micId: p2IsCompanion ? undefined : (micOverlay.p2MicId ?? 'default'),
+          micName: micOverlay.p2Mic,
+        },
       ],
       difficulty: party.tournamentBracket?.settings?.difficulty ?? 'medium',
       settings: {},
     });
     party.setUnifiedSetupResult(setupResult);
+
+    // Route the game screen's pitch sources (game-screen-hook reads
+    // gameState.deviceAssignment.p1Companion/p2Companion — same pattern as
+    // the queue path in karaoke-app.tsx). Companion-chosen players sing via
+    // their phone; mic players via their assigned tournament mic (micId
+    // above flows through unifiedSetupResult.players).
+    useGameStore.setState(s => ({
+      gameState: {
+        ...s.gameState,
+        deviceAssignment: {
+          p1Companion: p1IsCompanion,
+          p2Companion: p2IsCompanion,
+        },
+      },
+    }));
 
     // Add both players for the duel
     if (match.player1) addPlayer({ id: match.player1.id, name: match.player1.name, avatar: match.player1.avatar, color: match.player1.color });
@@ -828,8 +848,11 @@ export function PartyGameScreens({ screen, setScreen }: PartyGameScreensProps) {
             setScreen('party-setup');
           }}
           onNavigate={async (targetScreen) => {
-            // Handle next-song navigation (same pattern as PtM)
-            if (targetScreen === 'ptm-next-random' || targetScreen === 'ptm-next-medley') {
+            // Handle next-song navigation (same pattern as PtM).
+            // 'cptm-next-medley' is emitted by cptm-series.ts for CPTM medley
+            // continues — previously UNHANDLED here (dead end: nothing
+            // happened after "Continue"), now treated like 'ptm-next-medley'.
+            if (targetScreen === 'ptm-next-random' || targetScreen === 'ptm-next-medley' || targetScreen === 'cptm-next-medley') {
               setIsPreparingNextSong(true);
               try {
                 const playerCount = party.cptmPlayers.length || 2;

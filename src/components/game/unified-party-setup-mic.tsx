@@ -187,8 +187,10 @@ export function SingleMicSelector({
 interface SingingDeviceAssignmentProps {
   /** 'exclusive': every mic only once (Battle Royal, Medley)
    *  'flexible': duels — no fixed mic with ≥2 mics (Missing Words, Blind,
-   *  Tournament, Rate my Song, Duel) */
-  mode: 'exclusive' | 'flexible';
+   *  Rate my Song, Duel)
+   *  'tournament-duel': Tournament — TWO shared mics + per-player
+   *  Mic|Companion choice (companion always wins for companion-chosen) */
+  mode: 'exclusive' | 'flexible' | 'tournament-duel';
   selectedPlayers: string[];
   profiles: PlayerProfile[];
   savedMics: Array<{ id: string; customName?: string; deviceName?: string }>;
@@ -200,6 +202,13 @@ interface SingingDeviceAssignmentProps {
   onAssignMic: (_micId: string, _playerId: string) => void;
   onRemoveMic: (_micId: string) => void;
   onSetPlayerDevice: (_playerId: string, _choice: PlayerDeviceChoice) => void;
+  /** tournament-duel: the two shared microphones (id + display name). */
+  tournamentMic1Id?: string | null;
+  tournamentMic1Name?: string | null;
+  tournamentMic2Id?: string | null;
+  tournamentMic2Name?: string | null;
+  /** tournament-duel: select a mic slot (1|2, null = clear). */
+  onTournamentMicChange?: (_slot: 1 | 2, _micId: string | null, _micName: string | null) => void;
 }
 
 /**
@@ -226,12 +235,18 @@ export function SingingDeviceAssignment({
   onAssignMic,
   onRemoveMic,
   onSetPlayerDevice,
+  tournamentMic1Id,
+  tournamentMic1Name,
+  tournamentMic2Id,
+  tournamentMic2Name,
+  onTournamentMicChange,
 }: SingingDeviceAssignmentProps) {
   const { t } = useTranslation();
   const [assignOpenFor, setAssignOpenFor] = useState<string | null>(null);
   const micCount = savedMics.length;
   const flexibleNoFixedMic = mode === 'flexible' && micCount >= 2;
   const singleMic = mode === 'flexible' && micCount === 1 ? savedMics[0] : null;
+  const isTournament = mode === 'tournament-duel';
 
   // Mic ids currently taken — ONLY by players selected for THIS game.
   // (User report: remembered mic choices of players who are NOT playing
@@ -251,6 +266,7 @@ export function SingingDeviceAssignment({
 
   // Mode hint line under the header
   const modeHint = (() => {
+    if (isTournament) return t('unifiedSetup.deviceTournamentHint');
     if (mode === 'flexible') {
       if (micCount >= 2) return t('unifiedSetup.deviceMultiMicHint').replace('{n}', String(micCount));
       if (micCount === 1) return t('unifiedSetup.deviceSingleMicHint');
@@ -274,6 +290,41 @@ export function SingingDeviceAssignment({
         <p className="text-xs text-white/40 mt-1">{modeHint}</p>
       </CardHeader>
       <CardContent>
+        {/* Tournament: the TWO shared microphones (user spec) — usable by all
+            duelists; the other slot's mic is excluded from each dropdown. */}
+        {isTournament && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+            {([1, 2] as const).map(slot => {
+              const selectedId = slot === 1 ? tournamentMic1Id : tournamentMic2Id;
+              const otherId = slot === 1 ? tournamentMic2Id : tournamentMic1Id;
+              return (
+                <label key={slot} className="block">
+                  <span className="text-xs font-semibold text-white/60 uppercase tracking-wide">
+                    {t('unifiedSetup.deviceTournamentMicSlot').replace('{n}', String(slot))}
+                  </span>
+                  <select
+                    value={selectedId ?? ''}
+                    onChange={(e) => {
+                      const micId = e.target.value || null;
+                      const mic = micId ? savedMics.find(m => m.id === micId) : undefined;
+                      onTournamentMicChange?.(slot, micId, mic ? (mic.customName || mic.deviceName || null) : null);
+                    }}
+                    className="mt-1 w-full bg-gray-800 border border-white/10 rounded-lg px-3 py-2 text-sm text-white"
+                    aria-label={t('unifiedSetup.deviceTournamentMicSlot').replace('{n}', String(slot))}
+                    data-testid={`tournament-mic-${slot}`}
+                  >
+                    <option value="">{t('unifiedSetup.deviceTournamentMicNone')}</option>
+                    {savedMics.map(mic => (
+                      <option key={mic.id} value={mic.id} disabled={mic.id === otherId}>
+                        {micDisplayName(mic)}{mic.id === otherId ? ` — ${t('unifiedSetup.deviceMicTaken')}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              );
+            })}
+          </div>
+        )}
         <div className="space-y-2.5">
           {selectedPlayers.map((playerId) => {
             const profile = profiles.find(p => p.id === playerId);
@@ -314,7 +365,50 @@ export function SingingDeviceAssignment({
                 </div>
                 <span className="font-medium text-sm truncate min-w-[80px] flex-1 sm:flex-none sm:w-32">{profile.name}</span>
 
-                {/* Mic dropdown */}
+                {/* Tournament: Mic | Companion segmented choice — companion
+                    is only selectable when the player's phone is connected
+                    (user spec: "falls er verbunden ist"); mic-chosen players
+                    get one of the two shared mics AT DUEL START. */}
+                {isTournament ? (
+                  <div className="flex items-center gap-2 flex-1 min-w-[180px]">
+                    <div className="flex flex-1 rounded-lg border border-white/10 overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => onSetPlayerDevice(playerId, 'mic')}
+                        className={`flex-1 px-3 py-2 text-xs font-semibold transition-colors ${
+                          !isCompanion
+                            ? 'bg-cyan-500/25 text-cyan-100 ring-1 ring-cyan-400/40'
+                            : 'bg-transparent text-white/60 hover:bg-white/10'
+                        }`}
+                        data-testid={`sda-mic-${profile.name}`}
+                        aria-pressed={!isCompanion}
+                      >
+                        {t('unifiedSetup.deviceTournamentSingMic')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!isCompanionConnected) return;
+                          onSetPlayerDevice(playerId, 'companion');
+                        }}
+                        disabled={!isCompanionConnected}
+                        className={`flex-1 px-3 py-2 text-xs font-semibold transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${
+                          isCompanion
+                            ? 'bg-purple-500/25 text-purple-100 ring-1 ring-purple-400/40'
+                            : 'bg-transparent text-white/60 hover:bg-white/10'
+                        }`}
+                        data-testid={`sda-companion-${profile.name}`}
+                        aria-pressed={isCompanion}
+                        title={isCompanionConnected ? undefined : t('unifiedSetup.deviceConnectFirst')}
+                      >
+                        {t('unifiedSetup.deviceTournamentSingCompanion')}
+                        {isCompanion && (
+                          <span className="ml-1.5 inline-block w-2 h-2 rounded-full bg-emerald-400" aria-label={t('unifiedSetup.connected')} />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
                 <div className="flex items-center gap-2 flex-1 min-w-[180px]">
                   <select
                     value={flexibleNoFixedMic ? (isCompanion ? '' : (currentMicId || 'auto')) : (currentMicId || '')}
@@ -426,8 +520,10 @@ export function SingingDeviceAssignment({
                     )}
                   </select>
                 </div>
+                )}
 
-                {/* Companion button */}
+                {/* Companion button (non-tournament modes) */}
+                {!isTournament && (
                 <button
                   type="button"
                   onClick={() => {
@@ -458,10 +554,13 @@ export function SingingDeviceAssignment({
                     <span className="ml-1 inline-block w-2 h-2 rounded-full bg-emerald-400" aria-label={t('unifiedSetup.connected')} />
                   )}
                 </button>
+                )}
 
                 {/* R34: connect/assign — visible whenever this player chose Companion
                     but no device with their profile is online. Opens the assign panel
-                    (device list + per-player QR) instead of just warning. */}
+                    (device list + per-player QR) instead of just warning.
+                    Tournament: also shown when Companion is selected but not
+                    connected (the segmented control cannot switch back alone). */}
                 {isCompanion && !isCompanionConnected && (
                   <button
                     type="button"

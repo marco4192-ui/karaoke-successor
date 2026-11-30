@@ -36,6 +36,13 @@ export async function startTournament(ctx: StartHandlerContext): Promise<void> {
     seedingMode: (s.seedingMode as 'random' | 'strength') ?? 'random',
     filterGenre: s.filterGenre || 'all',
     filterLanguage: s.filterLanguage || 'all',
+    // Singing devices (user spec): two shared mics + per-player input choice
+    // — flow from the unified setup through the bracket into the duel start.
+    tournamentMic1Id: s.tournamentMic1Id ?? null,
+    tournamentMic1Name: s.tournamentMic1Name ?? null,
+    tournamentMic2Id: s.tournamentMic2Id ?? null,
+    tournamentMic2Name: s.tournamentMic2Name ?? null,
+    tournamentPlayerInputs: s.tournamentPlayerInputs ?? {},
   };
   // Validate player count before creating tournament
   const playerCount = tournamentPlayers.length;

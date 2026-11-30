@@ -5,24 +5,33 @@
  * mastered hot (RMS close to 0 dBFS), others are ripped quietly. Without
  * normalization the user constantly rides the volume slider between songs.
  *
- * This module measures each song's loudness once (ReplayGain-style: per-window
- * RMS, 95th percentile) and derives a per-song gain toward the 89 dB
- * ReplayGain reference (≈ -18 dBFS RMS target). Loud songs are attenuated,
- * quiet songs boosted.
+ * Method (ReplayGain 2.0 / ITU-R BS.1770 style):
+ * - K-weighting (2-stage biquad: high-shelf + high-pass, exact BS.1770
+ *   coefficients) BEFORE the RMS measurement — the previous unfiltered RMS
+ *   made bass-heavy tracks measure "louder than they sound" (over-attenuated)
+ *   and thin/bright tracks too quiet. K-weighting removes that spectral bias
+ *   and is the prerequisite for a TRUE 89 dB uniform level.
+ * - Mono downmix (average of all channels), 50 ms windows, per-window RMS →
+ *   95th percentile of the K-weighted values.
+ * - Target: -18 dBFS K-weighted (ReplayGain 2.0's −18 LUFS ≈ 89 dB SPL
+ *   reference — „alle Songs auf 89.0 Dezibel abgesenkt oder angehoben").
+ *   Loud songs are attenuated, quiet songs boosted.
  *
  * R58 user directive ("Keine Limitierung, keine Ausnahmen"): the former ±12 dB
  * clamp is GONE — every song is driven EXACTLY to the 89 dB reference, no
  * matter how hot or quiet it was mastered. The only technical guard left is
  * digital silence (below -50 dBFS there is no signal to normalize). The
  * former settings toggle is gone too: normalization is ALWAYS active on
- * every playback path (game, jukebox, battle royale, all previews).
+ * every playback path (game, jukebox, battle royale, all previews, party
+ * screens).
  *
  * Robustness rules (DO NOT break):
  * - NEVER throws: every entry point swallows errors and returns a safe value.
  * - NEVER blocks playback: analysis is async and purely additive; a failure
  *   simply yields gain 0 (unchanged volume).
  * - Analysis runs at most once per songId (localStorage cache + in-flight
- *   promise dedup). Cache is versioned (v2) — formula changes re-analyze.
+ *   promise dedup). Cache is versioned (v3 — K-weighted measurement) —
+ *   formula changes re-analyze.
  * - If the primary media URL cannot be fetched (dead blob: URL, exotic
  *   protocol), an optional fallback resolver provides a fresh fetchable URL
  *   (media-db refresh / Tauri file re-read) before giving up.
@@ -33,7 +42,7 @@
 import { StorageKeys, getJsonOptional, setJson, getNumber } from '@/lib/storage';
 import { getSharedMediaSource, resetSharedGainNode } from './shared-media-source';
 
-/** ReplayGain 89 dB reference ≈ -18 dBFS RMS target. */
+/** ReplayGain 2.0 reference: −18 dBFS K-weighted ≈ 89 dB SPL. */
 export const LOUDNESS_TARGET_DB = -18;
 /** R58: measured loudness below this floor is digital silence — there is no
  *  signal to normalize, so the gain stays 0 (NOT a "Limitierung" of real
@@ -44,6 +53,73 @@ const LOUDNESS_SILENCE_FLOOR_DB = -50;
 const WINDOW_MS = 50;
 /** Percentile of window RMS values used as the track's loudness estimate. */
 const PERCENTILE = 0.95;
+
+// ---------------------------------------------------------------------------
+// K-weighting (ITU-R BS.1770-4) — 2-stage biquad pre-filter
+// ---------------------------------------------------------------------------
+
+/** Normalized biquad coefficients (a0 divided out). */
+interface Biquad {
+  b0: number; b1: number; b2: number;
+  a1: number; a2: number;
+}
+
+/** RBJ high-shelf (used for the K-weighting stage 1). */
+function highShelf(fs: number, f0: number, gainDb: number, q: number): Biquad {
+  const A = Math.pow(10, gainDb / 40);
+  const w0 = (2 * Math.PI * f0) / fs;
+  const cosW0 = Math.cos(w0);
+  const sinW0 = Math.sin(w0);
+  const alpha = sinW0 / (2 * q);
+  const sqrtA2Alpha = 2 * Math.sqrt(A) * alpha;
+  const a0 = (A + 1) - (A - 1) * cosW0 + sqrtA2Alpha;
+  return {
+    b0: (A * ((A + 1) + (A - 1) * cosW0 + sqrtA2Alpha)) / a0,
+    b1: (-2 * A * ((A - 1) + (A + 1) * cosW0)) / a0,
+    b2: (A * ((A + 1) + (A - 1) * cosW0 - sqrtA2Alpha)) / a0,
+    a1: (2 * ((A - 1) - (A + 1) * cosW0)) / a0,
+    a2: ((A + 1) - (A - 1) * cosW0 - sqrtA2Alpha) / a0,
+  };
+}
+
+/** RBJ high-pass (used for the K-weighting stage 2). */
+function highPass(fs: number, f0: number, q: number): Biquad {
+  const w0 = (2 * Math.PI * f0) / fs;
+  const cosW0 = Math.cos(w0);
+  const sinW0 = Math.sin(w0);
+  const alpha = sinW0 / (2 * q);
+  const a0 = 1 + alpha;
+  return {
+    b0: ((1 + cosW0) / 2) / a0,
+    b1: (-(1 + cosW0)) / a0,
+    b2: ((1 + cosW0) / 2) / a0,
+    a1: (-2 * cosW0) / a0,
+    a2: (1 - alpha) / a0,
+  };
+}
+
+/** Build the 2-stage K-weighting filter chain for a sample rate
+ *  (exact BS.1770-4 parameter values). */
+function makeKWeighting(fs: number): [Biquad, Biquad] {
+  return [
+    highShelf(fs, 1681.974450955533, 3.999843853973347, 0.7071752369554196),
+    highPass(fs, 38.13547087602444, 0.5003270373238773),
+  ];
+}
+
+/** Run a signal through one biquad (Direct Form I). */
+function biquadProcess(input: Float32Array, f: Biquad): Float32Array {
+  const out = new Float32Array(input.length);
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  for (let i = 0; i < input.length; i++) {
+    const x0 = input[i];
+    const y0 = f.b0 * x0 + f.b1 * x1 + f.b2 * x2 - f.a1 * y1 - f.a2 * y2;
+    x2 = x1; x1 = x0;
+    y2 = y1; y1 = y0;
+    out[i] = y0;
+  }
+  return out;
+}
 
 function clampNumber(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -63,15 +139,20 @@ function clamp01(value: number): number {
 // ---------------------------------------------------------------------------
 
 /**
- * Analyze a decoded AudioBuffer and return its loudness in dBFS.
+ * Analyze a decoded AudioBuffer and return its loudness in dBFS
+ * (K-weighted).
  *
- * Method (ReplayGain-style, simplified):
+ * Method (ReplayGain 2.0 / BS.1770 style):
  * - Mono downmix (average of all channels).
+ * - K-weighting (high-shelf + high-pass) — removes the spectral bias of raw
+ *   RMS so bass-heavy and bright tracks normalize consistently.
  * - Split into 50ms windows; compute per-window RMS → 20*log10(rms)
  *   (silence windows are guarded to -100 dBFS).
  * - Sort window values ascending and take the 95th percentile — this
  *   represents the loud parts of the track and ignores long silent
- *   intros/outros/breaks.
+ *   intros/outros/breaks. When even the 95th percentile is silent (>95 %
+ *   silent track), the LOUDEST non-silent window is used instead so those
+ *   tracks still normalize.
  *
  * Returns LOUDNESS_TARGET_DB for degenerate buffers (empty/invalid) so the
  * resulting gain is 0 (playback unchanged) instead of a wild boost.
@@ -84,11 +165,22 @@ export function analyzeTrackLoudnessDb(buffer: AudioBuffer): number {
     return LOUDNESS_TARGET_DB;
   }
 
-  // Mono downmix (average channels) — computed once, reused by every window.
+  // Mono downmix (average channels) — computed once, then K-weighted once;
+  // both are reused by every window.
   const channelData: Float32Array[] = [];
   for (let c = 0; c < channels; c++) {
     channelData.push(buffer.getChannelData(c));
   }
+  const mono = new Float32Array(length);
+  for (let i = 0; i < length; i++) {
+    let sum = 0;
+    for (let c = 0; c < channels; c++) {
+      sum += channelData[c][i];
+    }
+    mono[i] = sum / channels;
+  }
+  const [stage1, stage2] = makeKWeighting(sampleRate);
+  const weighted = biquadProcess(biquadProcess(mono, stage1), stage2);
 
   const windowSize = Math.max(1, Math.floor((WINDOW_MS * sampleRate) / 1000));
   const windowCount = Math.max(1, Math.floor(length / windowSize));
@@ -100,12 +192,8 @@ export function analyzeTrackLoudnessDb(buffer: AudioBuffer): number {
     if (size <= 0) break;
     let sumSquares = 0;
     for (let i = 0; i < size; i++) {
-      let mono = 0;
-      for (let c = 0; c < channels; c++) {
-        mono += channelData[c][start + i];
-      }
-      mono /= channels;
-      sumSquares += mono * mono;
+      const v = weighted[start + i];
+      sumSquares += v * v;
     }
     const rms = Math.sqrt(sumSquares / size);
     windowDbs.push(rms > 0 ? 20 * Math.log10(rms) : -100);
@@ -114,7 +202,18 @@ export function analyzeTrackLoudnessDb(buffer: AudioBuffer): number {
   if (windowDbs.length === 0) return LOUDNESS_TARGET_DB;
   windowDbs.sort((a, b) => a - b);
   const idx = Math.min(windowDbs.length - 1, Math.floor(windowDbs.length * PERCENTILE));
-  return windowDbs[idx];
+  let result = windowDbs[idx];
+  // >95 % silent track (long silent intro/outro swallowed the percentile) —
+  // fall back to the loudest non-silent window so the track still normalizes.
+  if (result <= LOUDNESS_SILENCE_FLOOR_DB) {
+    for (let i = windowDbs.length - 1; i >= 0; i--) {
+      if (windowDbs[i] > LOUDNESS_SILENCE_FLOOR_DB) {
+        result = windowDbs[i];
+        break;
+      }
+    }
+  }
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -175,10 +274,6 @@ async function decodeAudioDataSafe(data: ArrayBuffer): Promise<AudioBuffer | nul
   } catch {
     return null;
   }
-}
-
-function isYouTubeUrl(url: string): boolean {
-  return /(?:^|\.)youtube\.com\/|youtu\.be\//i.test(url);
 }
 
 /** Streaming-platform media cannot be fetched/decoded for loudness analysis. */
@@ -279,6 +374,35 @@ export async function getSongLoudnessGainDb(
   }
 }
 
+/**
+ * Pre-warm the loudness analysis for a list of songs (medley snippet plans,
+ * jukebox queues, …). Fire-and-forget: failures are swallowed by
+ * getSongLoudnessGainDb; the in-flight dedup + localStorage cache make
+ * repeated calls free. Called when the upcoming songs become KNOWN so the
+ * gain is already cached by the time the snippet/track starts — kills the
+ * "first play starts raw, then jumps" effect.
+ */
+export function prewarmSongLoudness(
+  songs: Array<{
+    id: string;
+    audioUrl?: string | null;
+    videoBackground?: string | null;
+    videoUrl?: string | null;
+    storedMedia?: unknown;
+    relativeAudioPath?: string | null;
+    relativeVideoPath?: string | null;
+    baseFolder?: string | null;
+  }>,
+): void {
+  for (const song of songs) {
+    if (!song?.id) continue;
+    const mediaUrl = song.audioUrl ?? song.videoBackground ?? song.videoUrl;
+    if (!mediaUrl) continue;
+    const kind: 'audio' | 'video' = song.audioUrl ? 'audio' : 'video';
+    void getSongLoudnessGainDb(song.id, mediaUrl, createSongMediaFallback(song, kind));
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Volume application
 // ---------------------------------------------------------------------------
@@ -288,6 +412,9 @@ export async function getSongLoudnessGainDb(
  * (getSharedMediaSource resolves later) overwriting a newer request.
  */
 const appliedGainDb = new WeakMap<HTMLMediaElement, number>();
+
+/** Elements already warned about a dropped cross-origin boost (once each). */
+const crossOriginWarned = new WeakSet<HTMLMediaElement>();
 
 /** True when the element's current media is same-origin (safe for Web Audio).
  *  R9: exported so other consumers (Battle Royale) can guard the Web Audio
@@ -341,6 +468,15 @@ export function applyLoudnessVolume(
           .catch(() => {
             // Graph unavailable — no boost, playback unchanged.
           });
+      } else {
+        // Cross-origin media: createMediaElementSource would output silence,
+        // so the boost is dropped. Warn ONCE per element — the song then
+        // plays quieter than the 89 dB reference (known limitation).
+        if (!crossOriginWarned.has(el)) {
+          crossOriginWarned.add(el);
+          // eslint-disable-next-line no-console
+          console.warn('[loudness] Boost dropped: media is cross-origin (no Web Audio graph possible)');
+        }
       }
     } else {
       // Attenuation via element.volume only.

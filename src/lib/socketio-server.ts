@@ -16,7 +16,7 @@
 import { Server as SocketIOServer, Socket } from 'socket.io';
 import { Server as HTTPServer } from 'http';
 import { mobileEvents, EVENTS, type CompanionCommandEvent } from './socketio-events';
-import { mutableState, mobileClients, connectionCodes, latestPitchData, registerClient, getUniqueConnectionCode, setPitchFeedRelay, type PitchFeedPush } from '@/app/api/mobile/mobile-state';
+import { mutableState, mobileClients, connectionCodes, latestPitchData, registerClient, getUniqueConnectionCode, setPitchFeedRelay, setBrScoreRelay, getLatestBrScores, type PitchFeedPush, type BrScoreFeedPush } from '@/app/api/mobile/mobile-state';
 
 // ─── Types ───
 interface HostSocket extends Socket {
@@ -70,6 +70,16 @@ const companionSockets = new Map<string, CompanionSocket>();
 function broadcastPitchPush(push: PitchFeedPush): void {
   for (const feedSocket of pitchFeedSockets) {
     feedSocket.emit('pitch', push);
+  }
+}
+
+/** 6.2: broadcast one phone-side BR score to every subscribed pitch-feed
+ *  socket as 'br-score' (same sockets as the pitch feed — the BR host hook
+ *  subscribes once and receives both). Registered via setBrScoreRelay so the
+ *  HTTP br_score handler relays its pushes the same way batch_pitch does. */
+function broadcastBrScorePush(push: BrScoreFeedPush): void {
+  for (const feedSocket of pitchFeedSockets) {
+    feedSocket.emit('br-score', push);
   }
 }
 
@@ -141,6 +151,8 @@ export function initSocketIO(httpServer: HTTPServer): SocketIOServer {
   // R120: register the pitch-feed relay — the HTTP pitch handlers route their
   // phone frames through this broadcast so every transport arrives as push.
   setPitchFeedRelay(broadcastPitchPush);
+  // 6.2: same for phone-side BR scores (HTTP br_score → 'br-score' push).
+  setBrScoreRelay(broadcastBrScorePush);
 
   // ─── Connection Handler ───
   io.on('connection', (socket: Socket) => {
@@ -409,6 +421,48 @@ export function initSocketIO(httpServer: HTTPServer): SocketIOServer {
             : null,
         });
       }
+    });
+
+    socket.on('br_score', (data: {
+      roundKey: string;
+      score: number;
+      hitRate?: number;
+    }) => {
+      // 6.2: a phone pushes its ABSOLUTE local BR score (mirror of the HTTP
+      // br_score handler): store per clientId + push to the desktop's feed
+      // sockets as 'br-score'. Idempotent — the desktop SETS the score.
+      const companionSocket = socket as CompanionSocket;
+      const clientId = companionSocket._clientId;
+      if (!clientId) return;
+
+      const roundKey = (typeof data?.roundKey === 'string') ? data.roundKey.slice(0, 128) : '';
+      const score = (typeof data?.score === 'number' && Number.isFinite(data.score))
+        ? Math.max(0, Math.min(10_000_000, data.score)) : -1;
+      if (!roundKey || score < 0) return;
+      const hitRate = (typeof data?.hitRate === 'number' && Number.isFinite(data.hitRate))
+        ? Math.max(0, Math.min(1, data.hitRate)) : 0;
+
+      const client = mobileClients.get(clientId);
+      if (client) {
+        client.lastActivity = Date.now();
+      }
+
+      getLatestBrScores().set(clientId, {
+        profileId: client?.profile ? client.profile.id : null,
+        roundKey,
+        score,
+        hitRate,
+        ts: Date.now(),
+      });
+
+      broadcastBrScorePush({
+        clientId,
+        code: client?.connectionCode || '',
+        data: { roundKey, score, hitRate, ts: Date.now() },
+        profile: client?.profile
+          ? { id: client.profile.id, name: client.profile.name, color: client.profile.color }
+          : null,
+      });
     });
 
     socket.on('companion:heartbeat', () => {

@@ -1140,12 +1140,17 @@ export function useJukebox(refs?: {
   const loudnessGainDb = loudnessGain.songId === jukeboxSongId ? loudnessGain.gainDb : 0;
   useEffect(() => {
     let cancelled = false;
-    const audioUrl = currentSong?.audioUrl;
-    if (!jukeboxSongId || !audioUrl) return;
+    // Embedded-Audio-Songs (kein separates audioUrl) über die Video-Datei
+    // analysieren (decodeAudioData extrahiert die Tonspur) — vorher liefen
+    // diese Songs in der Jukebox unnormalisiert.
+    const mediaUrl = currentSong?.audioUrl
+      ?? currentSong?.videoBackground
+      ?? currentSong?.videoUrl;
+    if (!jukeboxSongId || !mediaUrl) return;
     getSongLoudnessGainDb(
       jukeboxSongId,
-      audioUrl,
-      createSongMediaFallback(currentSong, 'audio'),
+      mediaUrl,
+      createSongMediaFallback(currentSong, currentSong?.audioUrl ? 'audio' : 'video'),
     )
       .then((gainDb) => {
         if (cancelled) return;
@@ -1155,7 +1160,7 @@ export function useJukebox(refs?: {
         // Never throw — analysis failure means gain 0.
       });
     return () => { cancelled = true; };
-  }, [jukeboxSongId, currentSong?.audioUrl]);
+  }, [jukeboxSongId, currentSong?.audioUrl, currentSong?.videoBackground, currentSong?.videoUrl]);
 
   useEffect(() => {
     // Audio element: full pipeline (attenuation + Web Audio boost).

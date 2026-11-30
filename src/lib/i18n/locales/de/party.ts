@@ -410,6 +410,15 @@ unifiedSetup: {
   deviceNeedAllCompanion: 'Alle Spieler müssen per Companion-App verbunden sein, um zu starten',
   deviceNeedExclusive: '{n} Spieler benötigen noch ein Gerät — freies Mikro zuweisen oder Companion-App verbinden',
   deviceNeedFlexible: '{n} Spieler benötigen noch ein Gerät — Mikrofon wählen oder Companion-App verbinden',
+  // ── Tournament-Modus: zwei gemeinsame Mics + Mic|Companion-Wahl pro Spieler ──
+  deviceTournamentHint: 'Turnier-Duelle: Definiere ZWEI Mikrofone, die alle Spieler gemeinsam nutzen. Jeder Spieler singt per Mikrofon oder (falls verbunden) über seine Companion-App.',
+  deviceTournamentMicSlot: 'Mikrofon {n}',
+  deviceTournamentMicNone: '— kein Mikrofon —',
+  deviceTournamentSingMic: 'Mikrofon',
+  deviceTournamentSingCompanion: 'Companion',
+  deviceConnectFirst: 'Verbinde zuerst die Companion-App',
+  deviceNeedTournamentOneMic: 'Wähle mindestens eines der beiden Turnier-Mikrofone, um zu starten',
+  deviceNeedTournamentTwoMics: 'Zwei oder mehr Spieler singen per Mikrofon — definiere BEIDE Turnier-Mikrofone, damit jedes Duell zwei Mics nutzen kann',
   deviceNeedGeneric: 'Weise zuerst jedem Spieler ein Sing-Gerät zu',
   deviceMicCount: '{n}× Mikro · {m}× App',
   // ── R34: Companion-Gerät zuweisen (Spieler ohne Verbindung) ──

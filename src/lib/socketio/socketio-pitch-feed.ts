@@ -46,13 +46,31 @@ export interface SocketPitchEvent {
   profile: { id: string; name?: string; color?: string } | null;
 }
 
+/** 6.2: one ABSOLUTE BR score push from a phone (socket 'br-score' event,
+ *  same shape the HTTP br_score handler relays). Consumers match by
+ *  profile.id — BR player ids ARE profile ids. */
+export interface SocketBrScoreEvent {
+  clientId: string;
+  code: string;
+  data: {
+    roundKey: string;
+    score: number;
+    hitRate: number;
+    ts: number;
+  };
+  profile: { id: string; name?: string; color?: string } | null;
+}
+
 type PitchFeedListener = (event: SocketPitchEvent) => void;
+type BrScoreListener = (event: SocketBrScoreEvent) => void;
 
 interface PitchFeedState {
   socket: Socket;
   listeners: Set<PitchFeedListener>;
   /** Latest event per clientId (for freshness checks / catch-up reads). */
   latest: Map<string, SocketPitchEvent>;
+  /** 6.2: subscribers of the phone-side BR score pushes. */
+  brScoreListeners: Set<BrScoreListener>;
 }
 
 // globalThis guard: in Next.js dev mode the module can be evaluated through
@@ -81,6 +99,7 @@ function getPitchFeed(): PitchFeedState {
     socket,
     listeners: new Set<PitchFeedListener>(),
     latest: new Map<string, SocketPitchEvent>(),
+    brScoreListeners: new Set<BrScoreListener>(),
   };
 
   socket.on('connect', () => {
@@ -104,6 +123,19 @@ function getPitchFeed(): PitchFeedState {
     }
   });
 
+  // 6.2: phone-side BR score pushes (absolute scores). Same listener-safety
+  // pattern as the pitch events.
+  socket.on('br-score', (event: SocketBrScoreEvent) => {
+    if (!event || typeof event.clientId !== 'string' || !event.data) return;
+    for (const listener of feed.brScoreListeners) {
+      try {
+        listener(event);
+      } catch {
+        // A broken listener must never take down the feed or other listeners.
+      }
+    }
+  });
+
   globalWithFeed.__karaokePitchFeed = feed;
   return feed;
 }
@@ -116,6 +148,16 @@ export function subscribePitchFeed(listener: PitchFeedListener): () => void {
   feed.listeners.add(listener);
   return () => {
     feed.listeners.delete(listener);
+  };
+}
+
+/** 6.2: subscribe to live phone-side BR score pushes ('br-score' events on
+ *  the same feed socket). Returns an unsubscribe function. */
+export function subscribeBrScoreFeed(listener: BrScoreListener): () => void {
+  const feed = getPitchFeed();
+  feed.brScoreListeners.add(listener);
+  return () => {
+    feed.brScoreListeners.delete(listener);
   };
 }
 

@@ -367,7 +367,6 @@ export function usePtmMedley({
     (async () => {
       try {
         const { getAllSongs } = await import('@/lib/game/song-library');
-        const { ensureSongUrls } = await import('@/lib/game/song-url-restore');
         const { generateMedleySnippets } = await import('@/components/game/medley/medley-snippet-generator');
 
         const songs = getAllSongs();
@@ -380,16 +379,11 @@ export function usePtmMedley({
           return;
         }
 
-        let prepared = await ensureSongUrls(snippets[0].song);
-        if (!prepared.lyrics || prepared.lyrics.length === 0) {
-          try {
-            const { loadSongLyrics } = await import('@/lib/game/song-lyrics-loader');
-            const lyrics = await loadSongLyrics(prepared);
-            if (lyrics.length > 0) prepared = { ...prepared, lyrics };
-          } catch { /* non-critical */ }
-        }
-
-        const newSnippet = { ...snippets[0], song: prepared };
+        // Gemeinsamer Helper: URLs + Lyrics laden, Vocal-Anker schärfen und
+        // das Ende an die Phrasengrenze schnappen — gleiche Regeln wie beim
+        // normalen Snippet-Start.
+        const { prepareMedleySnippet } = await import('@/components/game/medley/medley-snippet-generator');
+        const newSnippet = await prepareMedleySnippet(snippets[0], 30);
 
         const setPtmMedleySnippets = usePartyStore.getState().setPtmMedleySnippets;
         const currentSnippets = usePartyStore.getState().ptmMedleySnippets;

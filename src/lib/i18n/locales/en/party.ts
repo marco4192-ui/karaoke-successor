@@ -437,6 +437,15 @@ export const partyTranslations = {
     deviceNeedAllCompanion: 'All players must be connected via Companion App to start',
     deviceNeedExclusive: '{n} player(s) still need a device — assign a free microphone or connect the Companion App',
     deviceNeedFlexible: '{n} player(s) still need a device — choose microphone or connect the Companion App',
+    // ── Tournament Mode: two shared mics + per-player Mic|Companion choice ──
+    deviceTournamentHint: 'Tournament duels: define TWO microphones shared by all players. Each player sings via mic or (when connected) their Companion App.',
+    deviceTournamentMicSlot: 'Microphone {n}',
+    deviceTournamentMicNone: '— no microphone —',
+    deviceTournamentSingMic: 'Microphone',
+    deviceTournamentSingCompanion: 'Companion',
+    deviceConnectFirst: 'Connect the Companion App first',
+    deviceNeedTournamentOneMic: 'Select at least one of the two tournament microphones to start',
+    deviceNeedTournamentTwoMics: 'Two or more players sing via microphone — define BOTH tournament microphones so any duel can use two mics',
     deviceNeedGeneric: 'Assign a singing device to every player first',
     deviceMicCount: '{n} mic(s) · {m} via App',
     // ── R34: assign companion device (players not connected yet) ──

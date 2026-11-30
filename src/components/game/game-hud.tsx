@@ -399,7 +399,7 @@ export const GameProgressBar = React.memo(function GameProgressBar({ currentTime
     >
       <div
         className="h-full bg-gradient-to-r from-cyan-500 to-purple-500"
-        style={{ width: `${Math.max(0, (currentTime / safeDuration) * 100)}%` }}
+        style={{ width: `${Math.min(100, Math.max(0, (currentTime / safeDuration) * 100))}%` }}
       />
     </div>
   );

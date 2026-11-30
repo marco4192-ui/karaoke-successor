@@ -3,6 +3,7 @@
 import { Button } from '@/components/ui/button';
 import { Song } from '@/types/game';
 import { useTranslation } from '@/lib/i18n/translations';
+import { useNormalizedMediaVolume } from '@/hooks/use-normalized-media-volume';
 import type { PtmPlayer, PassTheMicSettings } from '@/components/game/ptm-types';
 import type { PassTheMicRoundResult } from '@/lib/game/party-store';
 
@@ -43,6 +44,13 @@ export function PtmIntroScreen({
   // it is revealed at game start. Legacy flows without a stored method
   // keep showing the song name.
   const hideSongName = songSelectionMethod === 'random';
+
+  // 89-dB-Normalisierung + Master-Volume (User-Punkt 4) — auch im Intro, wo
+  // die Elemente bereits preloaden.
+  useNormalizedMediaVolume(
+    audioSong?.audioUrl ? audioRef : videoRef,
+    audioSong,
+  );
 
   return (
     <div className="max-w-6xl mx-auto">

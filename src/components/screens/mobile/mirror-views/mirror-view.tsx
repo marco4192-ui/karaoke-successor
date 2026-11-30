@@ -59,9 +59,10 @@ export interface MirrorViewProps {
   currentPitch?: PitchData | null;
   /** Whether this phone's microphone is currently capturing (BR in-game mirror). */
   isMicListening?: boolean;
-  /** Live BR singing feedback pushed by the desktop (~2 Hz): per-player
-   *  pitch/hit/ghost monitor rendered by the BR in-game mirror. */
-  brSinging?: import('@/lib/socketio-events').BrSingingEvent | null;
+  /** 6.2: local BR scoring state (points, hitRate, on-pitch indicator)
+   *  computed ON THIS PHONE by use-mobile-br-scoring — rendered by the BR
+   *  in-game mirror's own-card feedback. */
+  brScoring?: { score: number; hitRate: number; onPitch: boolean; active: boolean };
 
   // Warteschlange & Daten
   queue: QueueItem[];
@@ -221,7 +222,7 @@ export const MirrorView: React.FC<MirrorViewProps> = function MirrorView({
   profileId,
   currentPitch,
   isMicListening,
-  brSinging,
+  brScoring,
   queue,
   slotsRemaining,
   onRemoveFromQueue,
@@ -633,7 +634,7 @@ export const MirrorView: React.FC<MirrorViewProps> = function MirrorView({
             profileName={profileName}
             currentPitch={currentPitch ?? null}
             isMicListening={isMicListening ?? false}
-            brSinging={brSinging ?? null}
+            brScoring={brScoring ?? null}
             onNavigate={onNavigate}
             onSendDesktopCommand={onSendDesktopCommand}
             isRemoteLocked={isRemoteLocked}

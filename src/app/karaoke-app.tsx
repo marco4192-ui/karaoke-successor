@@ -37,6 +37,7 @@ import { IMMERSIVE_SCREENS } from '@/types/screens';
 // Mobile-mirror game-state shape (for the recent-parties sync payload)
 import type { GameState } from '@/components/screens/mobile/mobile-types';
 import { getMedleySyncSnapshot } from '@/lib/game/medley-sync';
+import { getBrRoundTimingSync } from '@/lib/game/br-round-sync';
 
 // Extracted hooks
 import { useScreenNavigation, computePartyModeActive } from '@/hooks/use-screen-navigation';
@@ -915,6 +916,12 @@ export default function AfterTenKaraoke() {
             if (brSongTitle) {
               brSongPayload = { id: brSongId ?? '', title: brSongTitle, artist: brSongArtist ?? '' };
             }
+            // 6.2: round-timing anchor for the phone-side BR scoring — the
+            // BR hook keeps this snapshot fresh (~1×/s while playing) via
+            // br-round-sync.ts (same bridge pattern as medley-sync). Phones
+            // re-anchor their song position twice per second:
+            // songPos = currentAudioMs + (desktopNow − currentClock).
+            const brTiming = getBrRoundTimingSync();
             brGameData = {
               status: brGame.status,
               roundNumber: brGame.currentRound + 1,
@@ -930,6 +937,13 @@ export default function AfterTenKaraoke() {
                 eliminated: p.eliminated,
                 playerType: p.playerType === 'companion' ? 'companion' : 'microphone',
               })),
+              ...(brTiming ? {
+                roundKey: brTiming.roundKey,
+                startAudioMs: brTiming.startAudioMs,
+                roundStartClock: brTiming.roundStartClock,
+                currentAudioMs: brTiming.currentAudioMs,
+                currentClock: brTiming.currentClock,
+              } : {}),
               // Voting phase (6.2): push options + live votes so companion
               // apps can vote from their phone — including round 2+ votes.
               voteOptions: brGame.status === 'voting' && brGame.voteOptions

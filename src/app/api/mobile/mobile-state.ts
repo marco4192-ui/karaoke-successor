@@ -143,6 +143,46 @@ if (typeof globalThis !== 'undefined') {
 // Tracks "clientId:matchId" pairs to prevent duplicate tournament votes
 export const tournamentVoteRegistry: Set<string> = new Set();
 
+// ===================== 6.2: BR PHONE-SIDE SCORING STATE =====================
+
+/** Note tuple pushed to phones for local BR scoring:
+ *  [startMs, durationMs, midiPitch, flags] — flags bit 1 = golden note. */
+export type BrRoundNoteTuple = [number, number, number, number?];
+
+/** The CURRENT Battle-Royale round's note + timing data (6.2). Written once
+ *  per round (and per medley snippet — the roundKey differs) by the desktop
+ *  (POST type 'br-round-notes'), pulled by phones via GET action=brnotes. */
+export interface BrRoundNotesState {
+  roundKey: string;
+  songId: string;
+  /** Windowed notes of the current song/snippet, sorted by startMs. */
+  notes: BrRoundNoteTuple[];
+  /** Audio element position (ms) when playback of this round started. */
+  startAudioMs: number;
+  /** Date.now() (desktop clock) when playback of this round started. */
+  roundStartClock: number;
+  /** Scoring normalization mirroring the desktop tick pipeline. */
+  scoring: {
+    maxPoints: number;
+    /** Points per millisecond of on-pitch singing (normal notes). */
+    pointsPerMs: number;
+    /** Points per millisecond for golden notes (2× pool when present). */
+    goldenPointsPerMs: number;
+    /** Pitch tolerance in semitones used for the phone-side hit gate. */
+    tolerance: number;
+  };
+  updatedAt: number;
+}
+
+/** Latest ABSOLUTE BR score pushed by a phone (6.2), keyed by clientId. */
+export interface BrScoreEntry {
+  profileId: string | null;
+  roundKey: string;
+  score: number;
+  hitRate: number;
+  ts: number;
+}
+
 
 // ===================== GLOBAL STATE =====================
 // Shared state for mobile clients (in-memory, resets on server restart).
@@ -302,6 +342,12 @@ function createMutableState() {
       id: null as string | null,
       lastAt: 0,
     },
+
+    // 6.2: BR phone-side scoring — current round notes (desktop push) and
+    // the latest absolute phone scores (keyed by clientId). Both are read by
+    // the brnotes/brscores GET handlers.
+    brRoundNotes: null as BrRoundNotesState | null,
+    latestBrScores: new Map<string, BrScoreEntry>(),
   };
 }
 
@@ -336,6 +382,10 @@ interface MobileSharedState {
    *  socket is connected there is no periodic HTTP pull at all, no matter
    *  which transport the phone itself uses. */
   pitchFeedRelay: ((push: PitchFeedPush) => void) | null;
+  /** 6.2: relay hook for phone-side BR scores (same pattern as
+   *  pitchFeedRelay) — HTTP br_score POSTs are pushed into the desktop's
+   *  br-score feed sockets as 'br-score' events. */
+  brScoreFeedRelay: ((push: BrScoreFeedPush) => void) | null;
 }
 
 const globalWithShared = globalThis as typeof globalThis & {
@@ -366,6 +416,7 @@ const shared: MobileSharedState = globalWithShared.__karaokeMobileShared ?? {
   latestPitchData: new Map<string, PitchData>(),
   mutableState: createMutableState(),
   pitchFeedRelay: null,
+  brScoreFeedRelay: null,
 };
 globalWithShared.__karaokeMobileShared = shared;
 
@@ -384,6 +435,45 @@ export function relayPitchToFeedSockets(push: PitchFeedPush): void {
   } catch {
     // A broken pitch-feed socket must never break the HTTP handler.
   }
+}
+
+/** 6.2: push shape relayed into the desktop's br-score feed sockets —
+ *  identical to the Socket.IO 'br-score' event the phone's direct pushes
+ *  produce (mirrors PitchFeedPush). */
+export interface BrScoreFeedPush {
+  clientId: string;
+  code: string;
+  data: {
+    roundKey: string;
+    score: number;
+    hitRate: number;
+    ts: number;
+  };
+  profile: Pick<MobileProfile, 'id' | 'name' | 'color'> | null;
+}
+
+/** 6.2: register the br-score relay (called once by initSocketIO). */
+export function setBrScoreRelay(relay: ((push: BrScoreFeedPush) => void) | null): void {
+  shared.brScoreFeedRelay = relay;
+}
+
+/** 6.2: push one phone BR score into the desktop's br-score feed sockets. */
+export function relayBrScoreToFeedSockets(push: BrScoreFeedPush): void {
+  try {
+    shared.brScoreFeedRelay?.(push);
+  } catch {
+    // A broken feed socket must never break the HTTP handler.
+  }
+}
+
+/** 6.2: latest BR score map with HMR self-heal — the shared mutableState
+ *  container can predate a hot reload that added the key, so lazily (re)create
+ *  it (same pattern as the gamestateWriter `??=` self-heal). */
+export function getLatestBrScores(): Map<string, BrScoreEntry> {
+  if (!mutableState.latestBrScores) {
+    mutableState.latestBrScores = new Map<string, BrScoreEntry>();
+  }
+  return mutableState.latestBrScores;
 }
 
 /**

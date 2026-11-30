@@ -91,6 +91,7 @@ export function UnifiedPartySetup({
     savedMics, micCount,
     playersWithoutDevice, deviceBlockReason,
     selectedMicId, selectedMicName, setSelectedMicId, setSelectedMicName,
+    tournamentMic1Id, tournamentMic1Name, tournamentMic2Id, tournamentMic2Name, setTournamentMic,
     filterGenre, filterLanguage, filterCombined, filterReleaseYear, filterEra,
     setFilterGenre, setFilterLanguage, setFilterCombined, setFilterReleaseYear, setFilterEra,
     filterSearch, setFilterSearch,
@@ -231,8 +232,8 @@ export function UnifiedPartySetup({
           />
         )}
 
-        {/* D2. Per-player device assignment (exclusive: BR + Medley; flexible: duel modes) */}
-        {(deviceMode === 'exclusive' || deviceMode === 'flexible') && selectedPlayers.length > 0 && (
+        {/* D2. Per-player device assignment (exclusive: BR + Medley; flexible: duel modes; tournament-duel: Tournament) */}
+        {(deviceMode === 'exclusive' || deviceMode === 'flexible' || deviceMode === 'tournament-duel') && selectedPlayers.length > 0 && (
           <SingingDeviceAssignment
             mode={deviceMode}
             selectedPlayers={selectedPlayers}
@@ -245,6 +246,11 @@ export function UnifiedPartySetup({
             onAssignMic={assignMic}
             onRemoveMic={removeMicAssignment}
             onSetPlayerDevice={setPlayerDevice}
+            tournamentMic1Id={tournamentMic1Id}
+            tournamentMic1Name={tournamentMic1Name}
+            tournamentMic2Id={tournamentMic2Id}
+            tournamentMic2Name={tournamentMic2Name}
+            onTournamentMicChange={setTournamentMic}
           />
         )}
 

@@ -1,19 +1,28 @@
 /**
- * Medley Contest — Snippet Generator
+ * Medley Snippet Generator (PTM/CPTM-Medley + Medley Contest)
  *
  * Generates random MedleySong snippets with optional genre/language filtering.
- * Respects #MEDLEYSTARTBEAT / #MEDLEYENDBEAT tags.
+ *
+ * User spec (2025 revision):
+ * 1. Snippets are ALWAYS `snippetDurationSec` long (30 s in party modes) —
+ *    #MEDLEYENDBEAT no longer overrides the duration.
+ * 2. Start = #MEDLEYSTARTBEAT (beat → ms via BPM/GAP) when defined, else
+ *    3 s BEFORE THE FIRST VOCAL NOTE (GAP anchor when lyrics are
+ *    unavailable). The old density/chorus positioning was removed.
+ * 3. When lyrics are available the snippet END snaps to a phrase boundary
+ *    (lyric-line end) near the target end — the player handoff must never
+ *    cut a word. Strophe-sized gaps (≥ max(1.5 s, 2× median line gap)) are
+ *    preferred over plain line ends; the #MEDLEYENDBEAT position wins when
+ *    it lies inside the snap window. Only when NO boundary is near enough
+ *    does the snippet keep the exact target length.
  *
  * Deduplication logic (Feature #3):
  * When the library has fewer unique songs than the requested snippet count,
  * we use all unique songs first, then allow repeats. Repeats are spaced
  * as far apart as possible by round-robin cycling through the candidate pool.
- * Each song tracks how many times it has been used to maximise spacing.
  *
- * Smart positioning (Feature #8):
- * When no MEDLEYSTARTBEAT/MEDLEYENDBEAT tags exist, we score potential
- * start positions based on note density, position in song (prefer 20–80%),
- * and avoidance of long instrumental gaps (>5 s without notes).
+ * Song order: Fisher-Yates shuffle (pickSongsWithDedup) — same algorithm the
+ * PTM/CPTM player schedule uses for the singing order.
  */
 
 import type { Song, LyricLine } from '@/types/game';
@@ -23,149 +32,98 @@ import type { MedleySong } from './medley-types';
 /** ms per beat for UltraStar timing */
 const beatDurationMs = (bpm: number) => 15000 / bpm;
 
-// ===================== FEATURE #8: INTELLIGENT SNIPPET POSITIONING =====================
+// ===================== PHRASE SNAPPING =====================
 
-/**
- * Score a potential snippet start position (higher = better).
- *
- * Criteria:
- * - Note density: more notes in the snippet window → higher score
- * - Position: prefer 20–80 % of song length (avoids intros/outros)
- * - No long instrumental gap: penalise positions followed by >5 s without notes
- *
- * @returns A numeric score (0–1 range, normalised later).
- */
-function scoreSnippetStart(
-  startTime: number,
-  endTime: number,
-  notes: Array<{ startTime: number }>,
-  songDuration: number,
-): number {
-  // 1) Note density — count notes within the window
-  const notesInWindow = notes.filter(
-    n => n.startTime >= startTime && n.startTime <= endTime,
-  ).length;
-  // Normalise to 0–1 (assume ~30 notes in 30 s is "full density")
-  const densityScore = Math.min(1, notesInWindow / 30);
+/** The transition may land up to 3.5 s before/after the exact target end —
+ *  a barely noticeable duration change that buys a clean, mid-word-free
+ *  handoff („der perfekte Übergang ist wichtiger"). */
+const PHRASE_SNAP_BEFORE_MS = 3500;
+const PHRASE_SNAP_AFTER_MS = 3500;
+/** A line gap of at least this size (or 2× the median gap) marks a strophe boundary. */
+const STROPHE_GAP_MIN_MS = 1500;
+/** Strophe boundaries get their distance to the target discounted by this factor. */
+const STROPHE_DISCOUNT = 0.4;
 
-  // 2) Position score — bell curve peaking at 50 % of song
-  const midPoint = startTime + (endTime - startTime) / 2;
-  const relativePos = songDuration > 0 ? midPoint / songDuration : 0.5;
-  // Gaussian-like: peak at 0.5, drops at edges
-  const positionScore = Math.exp(-Math.pow((relativePos - 0.5) * 3, 2));
-
-  // 3) Instrumental gap penalty — if next note is >5 s after startTime, penalise
-  const nextNote = notes.find(n => n.startTime >= startTime);
-  const gapPenalty =
-    nextNote && nextNote.startTime - startTime > 5000
-      ? -0.3
-      : 0;
-
-  // 4) Avoid first 10 seconds (intro)
-  const introPenalty = startTime < 10000 ? -0.2 : 0;
-
-  return densityScore * 0.5 + positionScore * 0.3 + gapPenalty + introPenalty;
+interface PhraseCandidate {
+  time: number;
+  gapAfter: number;
 }
 
-/**
- * Find the lyric line with the most notes (heuristic for chorus detection).
- * Returns the line index, or -1 if no lyrics.
- */
-function findChorusLine(lyrics: LyricLine[]): number {
-  if (!lyrics.length) return -1;
-  let bestIdx = 0;
-  let bestCount = 0;
+/** Collect lyric-line ends (with the pause that follows each line) as
+ *  transition candidates. */
+function collectLineEnds(lyrics: LyricLine[]): PhraseCandidate[] {
+  const ends: PhraseCandidate[] = [];
   for (let i = 0; i < lyrics.length; i++) {
-    const count = lyrics[i].notes.length;
-    if (count > bestCount) {
-      bestCount = count;
-      bestIdx = i;
-    }
+    const gapAfter = i < lyrics.length - 1
+      ? Math.max(0, lyrics[i + 1].startTime - lyrics[i].endTime)
+      : 0;
+    ends.push({ time: lyrics[i].endTime, gapAfter });
   }
-  return bestIdx;
+  return ends;
 }
 
 /**
- * Find the best snippet start time for a song when no MEDLEY tags exist.
+ * Snap a snippet end to a phrase boundary (lyric-line end) near `targetEnd`.
  *
- * Strategy:
- * 1. Collect all note start times
- * 2. Slide a window of snippetDuration across the note range
- * 3. Score each position using `scoreSnippetStart`
- * 4. Pick the highest-scoring position
- * 5. If lyrics exist, bias towards the chorus (densest lyric line)
+ * Priority:
+ *  1. `preferredEnd` (e.g. the #MEDLEYENDBEAT position) when inside the window
+ *  2. strophe-gap line ends (distance × STROPHE_DISCOUNT)
+ *  3. any line end (nearest wins)
+ *  4. exact `targetEnd` when no candidate is near enough
  */
-function findBestSnippetStart(
-  song: Song,
-  snippetMs: number,
+export function snapSnippetEndToPhrase(
+  lyrics: LyricLine[],
+  startTime: number,
+  targetEnd: number,
+  maxEnd: number,
+  preferredEnd?: number,
 ): number {
-  const notes = song.lyrics.flatMap(l => l.notes);
-  // R110 (user point 11): no lyrics → GAP-anchored fallback instead of the
-  // blind 10 s. Song summaries (PTM medley start) carry NO lyrics — the old
-  // fallback started every such snippet at 10 s: songs with GAP > 13 s ran a
-  // long instrumental intro before the first vocal note, songs with GAP <
-  // 10 s even SKIPPED the opening vocals. 3 s before the first-vocal anchor
-  // (GAP when no lyrics) makes singing start promptly in both cases.
-  if (notes.length === 0) {
-    return Math.max(0, (song.gap || 0) - 3000);
+  if (!lyrics || lyrics.length === 0) return Math.round(Math.min(targetEnd, maxEnd));
+
+  const ends = collectLineEnds(lyrics);
+  const windowStart = targetEnd - PHRASE_SNAP_BEFORE_MS;
+  const windowEnd = targetEnd + PHRASE_SNAP_AFTER_MS;
+  // Never snap so close to the snippet start that it becomes unplayable.
+  const snippetMs = Math.max(0, targetEnd - startTime);
+  const minEnd = startTime + Math.max(5000, snippetMs * 0.5);
+
+  // Strophe threshold: 2× the median line gap, at least 1.5 s.
+  const gaps = ends.slice(0, -1).map(e => e.gapAfter).sort((a, b) => a - b);
+  const medianGap = gaps.length > 0 ? gaps[Math.floor(gaps.length / 2)] : 0;
+  const stropheThreshold = Math.max(STROPHE_GAP_MIN_MS, medianGap * 2);
+
+  // 1) Author-defined end (#MEDLEYENDBEAT) wins when inside the window.
+  if (
+    typeof preferredEnd === 'number' &&
+    preferredEnd >= Math.max(minEnd, windowStart) &&
+    preferredEnd <= windowEnd &&
+    preferredEnd <= maxEnd
+  ) {
+    return Math.round(preferredEnd);
   }
-  // Find the effective note range
-  const firstNoteTime = notes[0].startTime;
-  const lastNoteTime = notes[notes.length - 1].startTime;
-  const noteRangeEnd = lastNoteTime + 5000; // allow 5 s buffer after last note
-  const maxStart = Math.max(firstNoteTime, noteRangeEnd - snippetMs);
 
-  // If chorus is detected, also consider starting near the chorus
-  const chorusIdx = findChorusLine(song.lyrics);
-  const chorusStart = chorusIdx >= 0 ? song.lyrics[chorusIdx].startTime : -1;
-
-  // Slide window in 2-second steps for performance
-  const stepMs = 2000;
-  let bestScore = -Infinity;
-  let bestStart = firstNoteTime;
-
-  for (let t = firstNoteTime; t <= maxStart; t += stepMs) {
-    // Skip first 10 seconds (intro)
-    if (t < 10000) continue;
-
-    let score = scoreSnippetStart(t, t + snippetMs, notes, song.duration);
-
-    // Bonus if near chorus — score the position higher rather than short-circuiting
-    if (chorusStart >= 0) {
-      const dist = Math.abs(t - chorusStart);
-      if (dist < snippetMs) {
-        score += 0.2 * (1 - dist / snippetMs); // Up to +0.2 bonus
-      }
-    }
-
-    if (score > bestScore) {
+  let bestTime: number | null = null;
+  let bestScore = Infinity;
+  for (const end of ends) {
+    if (end.time < minEnd || end.time < windowStart || end.time > windowEnd) continue;
+    if (end.time > maxEnd) continue;
+    const dist = Math.abs(end.time - targetEnd);
+    const isStrophe = end.gapAfter >= stropheThreshold;
+    const score = isStrophe ? dist * STROPHE_DISCOUNT : dist;
+    if (score < bestScore) {
       bestScore = score;
-      bestStart = t;
+      bestTime = end.time;
     }
   }
 
-  return bestStart;
+  return Math.round(bestTime ?? Math.min(targetEnd, maxEnd));
 }
 
 // ===================== MAIN GENERATOR =====================
 
-/** Options for generateMedleySnippets. */
-export interface GenerateMedleySnippetsOptions {
-  /** R110 (user point 11): PTM-medley mode — snippets without a
-   *  #MEDLEYSTARTBEAT always start ~3 s before the FIRST VOCAL NOTE (GAP
-   *  anchor when lyrics are unavailable) instead of using the smart
-   *  density positioning. Party snippets are short (30 s); the user rule is
-   *  "Gesang zeitnah", not "best chorus window" — a long instrumental intro
-   *  would spread the 2000-point budget over just a handful of notes. */
-  vocalStartFallback?: boolean;
-}
-
 /**
  * Pick songs from candidates, handling deduplication when library is small.
- *
- * When fewer unique songs exist than `count`:
- * - Use all unique songs first
- * - Then cycle through the pool, spacing repeats as far apart as possible
+ * Fisher-Yates shuffle of the candidate pool determines the order.
  */
 function pickSongsWithDedup(candidates: Song[], count: number): Song[] {
   if (candidates.length === 0) return [];
@@ -178,7 +136,6 @@ function pickSongsWithDedup(candidates: Song[], count: number): Song[] {
   }
 
   if (shuffled.length >= count) {
-    // Enough unique songs — no repeats needed
     return shuffled.slice(0, count);
   }
 
@@ -207,8 +164,7 @@ function pickSongsWithDedup(candidates: Song[], count: number): Song[] {
 
 /**
  * Generate N random medley songs from the library.
- * Filters by genre/language if provided.
- * Songs must be longer than snippetDuration.
+ * Filters by genre/language if provided. Songs must be longer than snippetDuration.
  */
 export function generateMedleySnippets(
   allSongs: Song[],
@@ -216,7 +172,6 @@ export function generateMedleySnippets(
   snippetDurationSec: number,
   genre?: string,
   language?: string,
-  options?: GenerateMedleySnippetsOptions,
 ): MedleySong[] {
   const snippetMs = snippetDurationSec * 1000;
 
@@ -233,47 +188,117 @@ export function generateMedleySnippets(
   const selected = pickSongsWithDedup(candidates, count);
 
   return selected.map(song => {
-    // Priority 1: Both MEDLEYSTARTBEAT and MEDLEYENDBEAT defined
-    if (song.medleyStartBeat !== undefined && song.medleyEndBeat !== undefined && song.bpm > 0) {
-      const bd = beatDurationMs(song.bpm);
-      const startTime = (song.gap || 0) + song.medleyStartBeat * bd;
-      const endTime = Math.min((song.gap || 0) + song.medleyEndBeat * bd, song.duration);
-      return { song, startTime, endTime, duration: endTime - startTime };
-    }
+    const hasStartBeat = song.medleyStartBeat !== undefined && song.bpm > 0;
 
-    // Priority 2: Only MEDLEYSTARTBEAT defined
-    if (song.medleyStartBeat !== undefined && song.bpm > 0) {
-      const bd = beatDurationMs(song.bpm);
-      const startTime = (song.gap || 0) + song.medleyStartBeat * bd;
-      const endTime = Math.min(startTime + snippetMs, song.duration);
-      return { song, startTime, endTime, duration: endTime - startTime };
-    }
+    // Start: #MEDLEYSTARTBEAT wins, otherwise 3 s before the first vocal
+    // note (GAP anchor without lyrics).
+    const startTime = hasStartBeat
+      ? Math.max(0, (song.gap || 0) + (song.medleyStartBeat as number) * beatDurationMs(song.bpm))
+      : vocalAnchoredStart(song);
 
-    // Priority 3: smart positioning (Feature #8) — or, in
-    // vocalStartFallback mode (R110/user point 11), the GAP/first-note
-    // anchor: vocals start within ~3 s, guaranteed.
-    const startTime = options?.vocalStartFallback
-      ? vocalAnchoredStart(song)
-      : findBestSnippetStart(song, snippetMs);
-    const endTime = Math.min(startTime + snippetMs, song.duration);
+    // End: ALWAYS snippetMs from the start (clamped to the song end) —
+    // then snapped to a phrase boundary when lyrics are available. The
+    // #MEDLEYENDBEAT position is only used as the preferred snap target.
+    const targetEnd = Math.min(startTime + snippetMs, song.duration);
+    const medleyEnd = song.medleyEndBeat !== undefined && song.bpm > 0
+      ? (song.gap || 0) + song.medleyEndBeat * beatDurationMs(song.bpm)
+      : undefined;
+    const endTime = song.lyrics && song.lyrics.length > 0
+      ? snapSnippetEndToPhrase(song.lyrics, startTime, targetEnd, song.duration, medleyEnd)
+      : targetEnd;
 
     return {
       song,
       startTime,
       endTime,
-      duration: Math.min(snippetMs, song.duration - startTime),
+      duration: Math.max(1000, endTime - startTime),
     };
   });
 }
 
-/** R110 (user point 11): start ~3 s before the first vocal note — lyrics'
- * first note when available, GAP otherwise. */
-function vocalAnchoredStart(song: Song): number {
+/** Start ~3 s before the first vocal note — lyrics' first note when
+ *  available, GAP otherwise. */
+export function vocalAnchoredStart(song: Song): number {
   const firstNote = song.lyrics?.[0]?.notes?.[0]?.startTime;
   const anchor = typeof firstNote === 'number' && firstNote > 0
     ? firstNote
     : (song.gap || 0);
   return Math.max(0, anchor - 3000);
+}
+
+/**
+ * Vorbereitung eines Medley-Snippets für den Spielstart — PTM/CPTM-Medley
+ * UND Medley Contest nutzen gemeinsam diesen Helper:
+ *
+ *  1. Medien-URLs wiederherstellen (Tauri file://, IndexedDB)
+ *  2. Lyrics nachladen, falls im Song-Summary noch nicht vorhanden
+ *  3. Vocal-Anker nachschärfen: stand der Start zu weit vor der ersten
+ *     Note (> 3,5 s Instrumental) oder traf die Range gar keine Note,
+ *     startet das Snippet neu verankert 3 s vor der ersten Note.
+ *     #MEDLEYSTARTBEat-Snippets behalten ihre tag-basierte Position.
+ *  4. Snippet-Ende an die nächste Phrasengrenze (Zeilenende) schnappen,
+ *     damit der Spielerwechsel nie mitten in einem Wort landet.
+ *
+ * Der Helper ist idempotent: ist das Snippet bereits korrekt positioniert
+ * (Generator hatte Lyrics), ändern sich die Zeiten nicht.
+ */
+export async function prepareMedleySnippet<
+  T extends { song: Song; startTime: number; endTime: number; duration: number },
+>(snippet: T, snippetDurationSec: number): Promise<T> {
+  try {
+    const { ensureSongUrls } = await import('@/lib/game/song-url-restore');
+    let prepared = await ensureSongUrls(snippet.song);
+
+    // 2) Lyrics nachladen
+    if (!prepared.lyrics || prepared.lyrics.length === 0) {
+      try {
+        const { loadSongLyrics } = await import('@/lib/game/song-lyrics-loader');
+        const lyrics = await loadSongLyrics(prepared);
+        if (lyrics.length > 0) {
+          prepared = { ...prepared, lyrics };
+        }
+      } catch { /* non-critical */ }
+    }
+
+    const hasLyrics = (prepared.lyrics?.length ?? 0) > 0;
+    const lyrics = hasLyrics ? prepared.lyrics as LyricLine[] : null;
+    const firstNote = lyrics?.[0]?.notes?.[0]?.startTime;
+    const hasNotes = lyrics !== null && typeof firstNote === 'number';
+
+    let startTime = snippet.startTime;
+    let endTime = snippet.endTime;
+
+    if (hasNotes && lyrics && snippet.song.medleyStartBeat === undefined) {
+      const hasOverlap = lyrics.some(line =>
+        line.notes.some(n =>
+          n.startTime < endTime && (n.startTime + n.duration) > startTime,
+        ),
+      );
+      // 3) Vocal-Anker: keine Note in der Range ODER > 3,5 s Instrumental
+      //    vor der ersten Note → Start neu verankern.
+      if ((!hasOverlap || firstNote > startTime + 3500) && typeof firstNote === 'number') {
+        startTime = Math.max(0, firstNote - 3000);
+      }
+    }
+
+    // 4) Ende: Ziellänge ab dem (ggf. verschobenen) Start, am Songende
+    //    geklemmt, dann an die Phrasengrenze schnappen.
+    const snippetMs = snippetDurationSec * 1000;
+    const rawEnd = Math.min(startTime + snippetMs, prepared.duration || endTime);
+    endTime = hasNotes && lyrics
+      ? snapSnippetEndToPhrase(lyrics, startTime, rawEnd, rawEnd)
+      : rawEnd;
+
+    return {
+      ...snippet,
+      song: prepared,
+      startTime,
+      endTime,
+      duration: Math.max(1000, endTime - startTime),
+    };
+  } catch {
+    return snippet;
+  }
 }
 
 /**

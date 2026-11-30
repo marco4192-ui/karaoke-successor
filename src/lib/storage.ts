@@ -56,9 +56,10 @@ export const StorageKeys = {
    *  reads or writes it anymore. */
   LOUDNESS_NORMALIZATION: 'karaoke-loudness-normalization',
   /** Per-song loudness normalization gains (songId → gainDb).
-   *  R58: bumped to -v2 — the gain formula changed (±12 dB clamp removed),
-   *  so pre-R58 cached gains must NOT be reused. */
-  LOUDNESS_GAINS: 'karaoke-loudness-gains-v2',
+   *  v3: measurement switched to K-weighted (BS.1770/ReplayGain 2.0) — all
+   *  pre-v3 gains were measured with unfiltered RMS and must NOT be reused.
+   *  (v2 was the R58 clamp removal.) */
+  LOUDNESS_GAINS: 'karaoke-loudness-gains-v3',
   /** Vocal filter amount (0..1) — karaoke-style center-channel cancellation */
   VOCAL_FILTER_AMOUNT: 'karaoke-vocal-filter-amount',
   /** Voice FX Studio settings (mode, mixes, harmony, correction — JSON) */
@@ -82,6 +83,11 @@ export const StorageKeys = {
   PLAYER_DEVICE_PREFERENCES: 'karaoke-player-device-preferences',
   PTM_SHARED_MIC_ID: 'karaoke-ptm-shared-mic-id',
   PTM_SHARED_MIC_NAME: 'karaoke-ptm-shared-mic-name',
+  /** Tournament Mode: the TWO shared microphones usable by all duelists. */
+  TOURNAMENT_MIC_1_ID: 'karaoke-tournament-mic-1-id',
+  TOURNAMENT_MIC_1_NAME: 'karaoke-tournament-mic-1-name',
+  TOURNAMENT_MIC_2_ID: 'karaoke-tournament-mic-2-id',
+  TOURNAMENT_MIC_2_NAME: 'karaoke-tournament-mic-2-name',
   /** Motto-Party configuration (JSON MottoPartyConfig) — themed game mode */
   MOTTO_PARTY: 'karaoke-motto-party',
 

@@ -1,9 +1,11 @@
 // PTM segment generation — shared utility for Pass the Mic game mode.
 // When lyrics are available, segments are score-based (equal points per segment).
-// Segment count is determined by the singing duration (first note to last note),
-// NOT total song duration, so intros/outros without notes don't waste segments.
+// Segment count follows the user rule: ≤ 4 players → TWO snippets each,
+// > 4 players → ONE each (guarded by a ~10 s minimum of music per segment).
 // When lyrics are unavailable, falls back to equal time-based segments.
-// Natural break points (gaps between lines) are preferred for segment boundaries.
+// Break points are placed at LINE ENDS; strophe-sized gaps (≥ 2× the median
+// line gap) take PRIORITY over the nearest score match — the perfect
+// transition (never mid-word) beats exactly equal note counts.
 
 import type { LyricLine, Note } from '@/types/game';
 import type { PassTheMicSegment } from '@/components/game/ptm-types';
@@ -11,6 +13,14 @@ import type { PassTheMicSegment } from '@/components/game/ptm-types';
 // ───────────────────────────────────────────────────────────
 // Public API
 // ───────────────────────────────────────────────────────────
+
+/** User rule: ≤ 4 players sing TWO snippets each, > 4 players ONE each.
+ *  Guarded so no segment shrinks below ~10 s of music. */
+export function derivePartySegmentCount(durationMs: number, playerCount: number): number {
+  const desired = playerCount <= 4 ? playerCount * 2 : playerCount;
+  const maxByDuration = Math.max(1, Math.floor(durationMs / 10_000));
+  return Math.max(1, Math.min(desired, maxByDuration));
+}
 
 export function generatePtmSegments(
   songDurationMs: number,
@@ -42,8 +52,7 @@ export function generatePtmSegments(
 /**
  * Build segments where each segment has approximately equal scoring potential.
  * Break points are placed at natural line gaps (between lyric lines).
- * Segment count is based on singing duration (first note → last note),
- * so intros/outros without notes don't waste segments.
+ * Segment count follows the player rule (≤ 4 → 2 each, > 4 → 1 each).
  */
 function generateScoreBasedSegments(
   songDurationMs: number,
@@ -66,15 +75,11 @@ function generateScoreBasedSegments(
     return [{ startTime: 0, endTime: Math.round(songDurationMs), playerId: null }];
   }
 
-  // Calculate segment count based on SINGING duration, not total song duration.
-  // This ensures segments are only placed where there are notes.
-  // Target: ~30s of singing per segment, capped at 5 rounds per player.
-  const targetSegDurMs = 30000;
-  let segCount = Math.max(playerCount, Math.ceil(singingDurationMs / targetSegDurMs));
-  segCount = Math.ceil(segCount / playerCount) * playerCount; // Round to multiple of player count
-  segCount = Math.min(segCount, playerCount * 5); // Cap at 5 rounds
+  // Segment count per player rule (≤ 4 players → 2 each, > 4 → 1 each),
+  // guarded against squeezing segments below ~10 s of singing.
+  const segCount = derivePartySegmentCount(singingDurationMs, playerCount);
 
-  if (segCount < playerCount) {
+  if (segCount <= 1) {
     return [{ startTime: 0, endTime: Math.round(songDurationMs), playerId: null }];
   }
 
@@ -94,12 +99,19 @@ function generateScoreBasedSegments(
   const targetScorePerSegment = totalScore / segCount;
 
   // Pick break points that are closest to the target cumulative score
-  // Start at song beginning (or slightly before first note for context)
-  const adjustedStart = Math.max(0, firstNoteTime - 1000);
+  // Start 3 s before the first note (same lead-in rule as medley snippets)
+  const adjustedStart = Math.max(0, firstNoteTime - 3000);
   const breakTimes: number[] = [Math.round(adjustedStart)];
   for (let seg = 1; seg < segCount; seg++) {
     const targetCumScore = seg * targetScorePerSegment;
-    breakTimes.push(findBestBreakpoint(lineBreaks, targetCumScore, breakTimes[breakTimes.length - 1]));
+    breakTimes.push(findBestBreakpoint(
+      lineBreaks,
+      targetCumScore,
+      breakTimes[breakTimes.length - 1],
+      // Strophe boundaries may deviate up to 35 % of a segment's score —
+      // the perfect transition outranks exact equality.
+      targetScorePerSegment * 0.35,
+    ));
   }
   breakTimes.push(Math.min(Math.round(songDurationMs), Math.round(lastNoteEnd + 1000))); // End shortly after last note
 
@@ -173,19 +185,33 @@ function buildScoreTimeline(
 }
 
 /**
- * Find the line break that is closest to the target cumulative score,
- * preferring breaks with larger gaps (more natural transition points).
- * Also ensures the break is after the previous segment's start.
+ * Find the line break for a segment boundary.
  *
- * Safety: if no valid entry is found after minTime, picks the last entry.
+ * Priority (user rule — „der perfekte Übergang ist wichtiger"):
+ *  1. A STROPHE boundary (line end followed by a gap ≥ 2× the median line
+ *     gap, min 1.2 s) within the allowed score deviation window — among
+ *     those, the one closest to the target score.
+ *  2. Any line end closest to the target score (a line end always sits in
+ *     a pause between phrases, so it never cuts a word).
+ *
+ * `maxScoreDeviation` bounds how far a strophe boundary may stray from the
+ * equal-score target before equality wins again.
  */
 function findBestBreakpoint(
   timeline: Array<{ time: number; cumulativeScore: number; gapAfter: number }>,
   targetScore: number,
   minTime: number,
+  maxScoreDeviation: number,
 ): number {
-  let bestIdx = -1;
-  let bestDistance = Infinity;
+  // Strophe-Erkennung: Median der Pausen zwischen Zeilen × 2 (mind. 1,2 s)
+  const gaps = timeline.slice(0, -1).map(e => e.gapAfter).sort((a, b) => a - b);
+  const medianGap = gaps.length > 0 ? gaps[Math.floor(gaps.length / 2)] : 0;
+  const stropheThreshold = Math.max(1200, medianGap * 2);
+
+  let bestStropheIdx = -1;
+  let bestStropheDist = Infinity;
+  let bestAnyIdx = -1;
+  let bestAnyDist = Infinity;
 
   for (let i = 0; i < timeline.length; i++) {
     const entry = timeline[i];
@@ -193,24 +219,28 @@ function findBestBreakpoint(
     if (entry.time <= minTime) continue;
 
     const dist = Math.abs(entry.cumulativeScore - targetScore);
-    // Prefer breaks with larger gaps when scores are equidistant
-    // Use gap as tiebreaker: effective distance = score distance / (1 + gapWeight)
-    const gapBonus = entry.gapAfter / 2000; // 2s gap = 1.0 bonus
-    const effectiveDist = dist / (1 + gapBonus);
-
-    if (effectiveDist < bestDistance) {
-      bestDistance = effectiveDist;
-      bestIdx = i;
+    if (dist < bestAnyDist) {
+      bestAnyDist = dist;
+      bestAnyIdx = i;
     }
+    if (entry.gapAfter >= stropheThreshold && dist <= maxScoreDeviation && dist < bestStropheDist) {
+      bestStropheDist = dist;
+      bestStropheIdx = i;
+    }
+  }
+
+  // 1) Strophe boundary within the deviation window wins
+  if (bestStropheIdx >= 0) {
+    return timeline[bestStropheIdx].time;
+  }
+  // 2) Nearest line end
+  if (bestAnyIdx >= 0) {
+    return timeline[bestAnyIdx].time;
   }
 
   // Safety: if no entry found after minTime, use the last timeline entry
   // but guarantee forward progress past minTime
-  if (bestIdx < 0) {
-    return Math.max(minTime + 1000, timeline[timeline.length - 1].time);
-  }
-
-  return timeline[bestIdx].time;
+  return Math.max(minTime + 1000, timeline[timeline.length - 1].time);
 }
 
 // ───────────────────────────────────────────────────────────
@@ -225,16 +255,12 @@ function generateTimeBasedSegments(
     return [{ startTime: 0, endTime: Math.round(songDurationMs), playerId: null }];
   }
 
-  const rawDurSec = Math.max(20, Math.min(60, Math.ceil(songDurationMs / (playerCount * 2 * 1000))));
-  const segDurMs = Math.max(20000, Math.min(60000, rawDurSec * 1000));
-
-  const rawCount = Math.ceil(songDurationMs / segDurMs);
-  let segCount = Math.max(playerCount, Math.ceil(rawCount / playerCount) * playerCount);
-  segCount = Math.min(segCount, playerCount * 5); // Cap at 5 rounds
-
+  // Segment count per player rule (≤ 4 → 2 each, > 4 → 1 each); single
+  // segment when that would squeeze slices below 12 s.
+  const segCount = derivePartySegmentCount(songDurationMs, playerCount);
   const adjustedDurMs = songDurationMs / segCount;
 
-  if (adjustedDurMs < 20000) {
+  if (adjustedDurMs < 12000) {
     return [{ startTime: 0, endTime: Math.round(songDurationMs), playerId: null }];
   }
 

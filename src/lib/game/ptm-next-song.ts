@@ -8,7 +8,8 @@ import { ensureSongUrls } from '@/lib/game/song-url-restore';
 import { StorageKeys, getJson, setJson } from '@/lib/storage';
 import type { PassTheMicSegment } from '@/components/game/ptm-types';
 import { generatePtmSegments } from '@/lib/game/ptm-segments';
-import { generateMedleySnippets } from '@/components/game/medley/medley-snippet-generator';
+import { generateMedleySnippets, prepareMedleySnippet } from '@/components/game/medley/medley-snippet-generator';
+import { prewarmSongLoudness } from '@/lib/audio/loudness';
 
 // ===================== FILTERED SONGS =====================
 function getFilteredSongs(): Song[] {
@@ -110,6 +111,9 @@ export async function preparePtmNextSong(
       // FIXED player-based snippet plan (user rule, mirrors
       // start-pass-the-mic.ts): 2–4 players → 2 snippets each, 5+ → 1 each.
       const snippetCount = playerCount <= 4 ? playerCount * 2 : playerCount;
+      // Start-/End-Regeln (User-Spec) gelten auch für die nächste Runde:
+      // gemeinsamer prepareMedleySnippet-Helper (Lyrics-Nachladung, Vocal-
+      // Anker, Phrasen-Snap am Ende).
       const rawSnippets = generateMedleySnippets(filteredSongs, snippetCount, snippetDuration);
 
       if (rawSnippets.length === 0) {
@@ -118,24 +122,10 @@ export async function preparePtmNextSong(
 
       // Pre-restore URLs and lyrics for all snippet songs
       const preparedSnippets = await Promise.all(
-        rawSnippets.map(async snippet => {
-          try {
-            let prepared = await ensureSongUrls(snippet.song);
-            if (!prepared.lyrics || prepared.lyrics.length === 0) {
-              try {
-                const { loadSongLyrics } = await import('@/lib/game/song-lyrics-loader');
-                const lyrics = await loadSongLyrics(prepared);
-                if (lyrics.length > 0) {
-                  prepared = { ...prepared, lyrics };
-                }
-              } catch { /* non-critical */ }
-            }
-            return { ...snippet, song: prepared };
-          } catch {
-            return snippet;
-          }
-        }),
+        rawSnippets.map(snippet => prepareMedleySnippet(snippet, snippetDuration)),
       );
+      // 89 dB-Prewarm: Analysen sofort anstossen (siehe start-pass-the-mic).
+      prewarmSongLoudness(preparedSnippets.map(s => s.song));
 
       const firstSnippet = preparedSnippets[0];
       const firstSong: Song = {

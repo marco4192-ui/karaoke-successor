@@ -48,10 +48,14 @@ export interface PartyGameConfig {
    * - 'flexible':    duel modes — max 2 sing simultaneously, no fixed mic per
    *                  player when ≥2 mics are connected (Missing Words, Blind,
    *                  Tournament, Rate my Song, Duel)
+   * - 'tournament-duel': Tournament — exactly TWO shared microphones for all
+   *                  players (duels!) + per-player choice Mic|Companion.
+   *                  Companion-chosen players ALWAYS sing via their companion;
+   *                  mic-chosen players get one of the two mics at duel start.
    * - 'none':        no device assignment section at all — all players must be
    *                  connected via companion app (CPTM)
    */
-  deviceAssignmentMode?: 'shared-mic' | 'exclusive' | 'flexible' | 'none';
+  deviceAssignmentMode?: 'shared-mic' | 'exclusive' | 'flexible' | 'tournament-duel' | 'none';
 }
 
 export type SongSelectionOption = 'library' | 'random' | 'vote' | 'medley';
@@ -170,6 +174,15 @@ export interface TournamentModeSettings extends BaseModeSettings {
   dynamicDifficulty?: boolean;
   songSelectionMode?: 'random' | 'vote';
   seedingMode?: 'random' | 'strength';
+  /** Tournament singing devices (user spec): TWO shared microphones usable
+   *  by all players — plus a per-player Mic|Companion choice. */
+  tournamentMic1Id?: string | null;
+  tournamentMic1Name?: string | null;
+  tournamentMic2Id?: string | null;
+  tournamentMic2Name?: string | null;
+  /** Per-profile singing input choice (profileId → 'mic' | 'companion').
+   *  Companion-chosen players ALWAYS sing via their companion. */
+  tournamentPlayerInputs?: Record<string, 'mic' | 'companion'>;
 }
 
 /** Battle Royale */
@@ -311,6 +324,11 @@ export interface PartySetupDraft {
   deviceAssignments?: Record<string, PlayerDeviceChoice>;
   selectedMicId: string | null;
   selectedMicName: string | null;
+  /** Tournament: the two shared microphones (internal mic-manager ids). */
+  tournamentMic1Id?: string | null;
+  tournamentMic1Name?: string | null;
+  tournamentMic2Id?: string | null;
+  tournamentMic2Name?: string | null;
   filterGenre: string;
   filterLanguage: string;
   filterCombined: boolean;

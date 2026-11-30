@@ -4,12 +4,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge';
 import { GameHudChrome } from '@/components/game/hud/game-hud-chrome';
 import { TimeDisplay } from '@/components/game/game-hud';
-import { NoteHighway, NotePlayerStrip } from '@/components/game/note-highway';
+import { NoteHighway } from '@/components/game/note-highway';
 import { GameBackground } from '@/components/game/game-background';
 import { GameCountdown } from '@/components/game/game-countdown';
 import { Song, Note, LyricLine, PitchDetectionResult } from '@/types/game';
 import { PitchStats } from '@/lib/game/note-utils';
-import { VISIBLE_TOP, VISIBLE_RANGE, SING_LINE_POSITION, NOTE_WINDOW } from '@/lib/game/note-utils';
+import { SING_LINE_POSITION, NOTE_WINDOW } from '@/lib/game/note-utils';
 import {
   BattleRoyaleGame,
   BattleRoyalePlayer,
@@ -23,7 +23,9 @@ import { useTranslation } from '@/lib/i18n/translations';
 
 // ===================== Inline AnimatedNumber =====================
 
-/** Lightweight animated number counter — counts from previous to current over 500ms.
+/** Lightweight animated number counter — counts from previous to current
+ *  over 120ms (6.3: was 500ms — aligned with the Medley Contest raw-score
+ *  display cadence so score cards feel immediate).
  *  Fix 15.4: React.memo so the ~20Hz pitch-state re-renders of the parent
  *  don't re-render counters whose value didn't change. */
 const AnimatedNumber = React.memo(function AnimatedNumber({ value, className }: { value: number; className?: string }) {
@@ -39,7 +41,7 @@ const AnimatedNumber = React.memo(function AnimatedNumber({ value, className }: 
       return;
     }
 
-    const duration = 500;
+    const duration = 120;
     const start = performance.now();
 
     const animate = (now: number) => {
@@ -374,28 +376,31 @@ export function PlayingView({
   // V5: Multi-pitch mic status — count players whose pitch detector is initialized
   const activeMicPlayers = activePlayers.filter(p => p.playerType === 'microphone');
 
-  // ── Ghost notes: per-player strips for the note highway ─────────────
-  // ≥2 active players → Medley-style per-player strips (hits fill the
-  // strip in the player colour, wrong-pitch misses become ghost bars at
-  // the sung pitch in the player colour + live miss dots).
-  // Exactly 1 active player (late-game survivor) → single-player modern
-  // pipeline (ghosts like Single/Duell). No data yet → flat fill fallback.
-  const playerStrips = useMemo<NotePlayerStrip[]>(() => {
-    if (!brNotePerformance) return [];
-    return activePlayers.map(p => ({
-      id: p.id,
-      color: p.color,
-      performance: brNotePerformance.get(p.id) ?? EMPTY_PLAYER_PERF,
+  // ── 6.1: ONE NoteHighway lane per active MICROPHONE player ──────────
+  // Companion players get NO lane on the main screen (their feedback lives
+  // on their own phone). Mic players are capped at 4 by start-battle-royale,
+  // so this is 0–4 lanes. Each lane runs the SINGLE-player pipeline (own
+  // playerColor + own notePerformance = brNotePerformance.get(player.id)) —
+  // no multi-player strips. Stacking follows duet-note-highway.tsx: flex
+  // column of equal-height lanes, each with its own visibleTop/visibleRange
+  // so the pitch range fits the reduced lane height (scaled with the lane
+  // count: 42% at 2 lanes — duet parity — up to 84% at 4).
+  // Deliberately NOT memoised: the per-player performance maps are created
+  // lazily inside the in-place-mutated brNotePerformance ref — a live read
+  // per render (the 25 ms-gated currentTime re-renders) picks a player's
+  // map up the moment it first appears, while the map IDENTITY itself stays
+  // stable (NoteHighway/NoteBlock memo-safe).
+  const micLanes = activePlayers
+    .filter(p => p.playerType === 'microphone')
+    .map(p => ({
+      player: p,
+      performance: brNotePerformance?.get(p.id) ?? EMPTY_PLAYER_PERF,
     }));
-    // activePlayers is memoised upstream; brNotePerformance identity only
-    // changes on the throttled (200 ms) snapshot sync.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activePlayers, brNotePerformance]);
-
-  const stripsActive = playerStrips.length >= 2;
-  const soloStrip = playerStrips.length === 1 ? playerStrips[0] : null;
-  // (B3.2) The central "x/x mics active" pill was removed — per-player
-  // singing indicators on the cards already show real-time mic status.
+  const laneCount = micLanes.length;
+  const LANE_VISIBLE_TOP = 8;
+  const laneVisibleRange = Math.min(84, Math.round((42 * Math.max(laneCount, 2)) / 2));
+  // 2 lanes → 42 (duet parity), 3 → 63, 4 → 84: smaller lanes get a
+  // proportionally larger pitch span so notes stay distinguishable.
 
   // V1: Note highway visibility
   const showNoteHighway = game.settings.showNoteHighway && pitchStats !== null && visibleNotes.length > 0;
@@ -867,31 +872,56 @@ export function PlayingView({
       </div>
 
       {/* ─────────── 3. NOTE HIGHWAY (flex-1, majority of space) ─────────── */}
-      {showNoteHighway && (
-        <div className="flex-1 min-h-0 px-3">
-          <NoteHighway
-            visibleNotes={visibleNotes}
-            currentTime={currentTime}
-            pitchStats={pitchStats ?? { minPitch: 48, maxPitch: 72, pitchRange: 24 }}
-            singLinePosition={SING_LINE_POSITION}
-            noteWindow={NOTE_WINDOW}
-            visibleTop={VISIBLE_TOP}
-            visibleRange={VISIBLE_RANGE}
-            // Ghost notes (user request): per-player strips / single-player
-            // performance pipeline — wrong-pitch misses render as ghost bars
-            // at the sung pitch (per-player colour), hits fill the strips.
-            // Flat fill only as long as no samples exist at all.
-            playerStrips={stripsActive ? playerStrips : undefined}
-            playerNames={stripsActive ? activePlayers.map(p => ({ id: p.id, name: p.name })) : undefined}
-            notePerformance={soloStrip ? soloStrip.performance : undefined}
-            playerColor={soloStrip ? soloStrip.color : undefined}
-            flatNoteFill={!stripsActive && !soloStrip ? '#22d3ee' : undefined}
-          />
+      {/* 6.1: stacked lanes, ONE per active MICROPHONE player (0–4, capped by
+          start-battle-royale). Companion players get no lane — their live
+          feedback lives on their own phone (6.2). Each lane runs the
+          single-player pipeline with the player's own colour + performance
+          samples (ghost fills), stacked like duet-note-highway.tsx. */}
+      {showNoteHighway && laneCount > 0 && (
+        <div className="flex-1 min-h-0 px-3 flex flex-col gap-0.5" data-testid="br-note-lanes">
+          {micLanes.map(({ player, performance }) => (
+            <div
+              key={player.id}
+              className="relative flex-1 min-h-0 overflow-hidden rounded-lg border border-white/5 bg-black/20"
+            >
+              <NoteHighway
+                visibleNotes={visibleNotes}
+                currentTime={currentTime}
+                pitchStats={pitchStats ?? { minPitch: 48, maxPitch: 72, pitchRange: 24 }}
+                singLinePosition={SING_LINE_POSITION}
+                noteWindow={NOTE_WINDOW}
+                visibleTop={LANE_VISIBLE_TOP}
+                visibleRange={laneVisibleRange}
+                playerColor={player.color}
+                notePerformance={performance}
+              />
+              {/* Compact per-lane player label (6.1): the stock PlayerLabel
+                  (top-20) only fits full-height highways — stacked lanes are
+                  much shorter, so each lane draws its own name tag in the
+                  player's colour. */}
+              <div
+                className="absolute top-1.5 left-2 z-20 flex items-center gap-1.5 rounded-md bg-black/50 backdrop-blur-sm px-1.5 py-0.5 border border-white/10 pointer-events-none"
+              >
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: player.color, boxShadow: `0 0 5px ${player.color}` }}
+                />
+                <span
+                  className="text-[10px] font-semibold truncate max-w-[90px]"
+                  style={{ color: player.color }}
+                  title={player.name}
+                >
+                  {player.name}
+                </span>
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
-      {/* If highway is hidden, this spacer pushes lyrics down */}
-      {!showNoteHighway && <div className="flex-1" />}
+      {/* If highway is hidden (setting off OR no mic players — companion-only
+          roster), this spacer pushes lyrics down */}
+      {(!showNoteHighway || laneCount === 0) && <div className="flex-1" />}
 
       {/* ─────────── Unified bottom HUD: round countdown + snippet timer (bottom-left, above the progress bar) + playtime/duration (bottom-right, ONE LINE) ─────────── */}
       <div className="absolute bottom-2 left-3 z-30 pointer-events-none flex items-center gap-2">

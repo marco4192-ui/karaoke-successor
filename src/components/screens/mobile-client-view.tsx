@@ -9,7 +9,6 @@ import { tOr } from '@/lib/i18n/t-or';
 // Types & constants
 import type { MobileProfile } from './mobile/mobile-types';
 import { screenToMirrorId, type MirrorScreenId } from './mobile/mobile-types';
-import type { BrSingingEvent } from '@/lib/socketio-events';
 import { MobileChat } from './mobile/mobile-chat';
 import { PROFILE_COLORS } from './mobile/mobile-types';
 
@@ -49,6 +48,7 @@ import { MobileErrorBoundary } from './mobile/mobile-error-boundary';
 // Hooks
 import { useMobileConnection } from '@/hooks/use-mobile-connection';
 import { useMobilePitchDetection } from '@/hooks/use-mobile-pitch-detection';
+import { useMobileBrScoring, type BrPitchFrame } from '@/hooks/use-mobile-br-scoring';
 import { useMobileData } from '@/hooks/use-mobile-data';
 import { initCompanionHttpsInfo } from '@/lib/qr-code';
 
@@ -101,7 +101,7 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
   // exists, so it dispatches through this ref (set below once adoptServerProfile
   // is defined).
   const adoptServerProfileRef = useRef<(_p: import('./mobile/mobile-types').MobileProfile | null) => void>(() => {});
-  const { clientId, connectionCode, isConnected, gameState, settingsSnapshot, connect, disconnect, syncProfile, cleanup, sendPitch } = useMobileConnection({
+  const { clientId, connectionCode, isConnected, gameState, settingsSnapshot, connect, disconnect, syncProfile, cleanup, sendPitch, sendBrScore } = useMobileConnection({
     onProfileLoaded: (p) => setProfile(p),
     onProfileFieldsLoaded: (name, color, avatar) => { setProfileName(name); setProfileColor(color); setAvatarPreview(avatar); },
     onProfileAssigned: (p) => adoptServerProfileRef.current(p),
@@ -118,20 +118,19 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
       // R33/P16: Difficulty-Default kommt jetzt aus dem Settings-Snapshot
       // (Pull bei (Re)Connect + Push-on-Change) — KEIN Sync mehr über den
       // 2s-Gamestate (der würde die Nutzerwahl alle 2 s zerschießen).
-      // Drop the live singing monitor as soon as the BR round stops playing
-      // (keeps stale ghost/hit data from bleeding into other mirror views).
-      if (!_state.brGameData || _state.brGameData.status !== 'playing') {
-        setBrSinging(null);
-      }
     },
     onError: setError,
     onSongEnd: () => { data.loadGameResults(); data.loadQueue(); },
-    onBrSinging: (payload) => setBrSinging(payload),
   });
 
-  // ── Live Battle-Royale singing monitor (per-player pitch/hit/ghost data
-  // pushed by the desktop at ~2 Hz while a BR round plays) ──
-  const [brSinging, setBrSinging] = useState<BrSingingEvent | null>(null);
+  // ── 6.2: Battle Royale phone-side scoring ──
+  // The scoring hook installs its frame handler into this sink ref; the
+  // stable tap below forwards EVERY detection frame from
+  // useMobilePitchDetection (same AudioContext, no duplicated detection).
+  const brScoreFrameSinkRef = useRef<((frame: BrPitchFrame) => void) | null>(null);
+  const handlePitchFrame = useCallback((frame: BrPitchFrame) => {
+    brScoreFrameSinkRef.current?.(frame);
+  }, []);
 
   // Pitch detection — prefers the Socket.IO push path (sendPitch) for
   // instant delivery to the desktop; HTTP batch_pitch stays as fallback.
@@ -145,10 +144,23 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
   } = useMobilePitchDetection({
     clientId, isPlaying: gameState.isPlaying, songEnded: gameState.songEnded, onError: setError,
     sendSocketPitch: sendPitch,
+    // 6.2: per-frame tap for the local BR scoring hook.
+    onPitchFrame: handlePitchFrame,
     // R94-5: the desktop's current difficulty (2s gamestate push) — the
     // phone's YIN threshold now matches the desktop detector's config
     // instead of a permanently lenient fixed value.
     difficulty: gameState.difficulty,
+  });
+
+  // 6.2: local BR scoring — fetches the round notes, evaluates every pitch
+  // frame on-device, pushes the ABSOLUTE score to the desktop and feeds the
+  // own-screen feedback (points + hit indicator) for the BR mirror.
+  const brScoring = useMobileBrScoring({
+    clientId,
+    gameState,
+    profileId: profile?.id ?? null,
+    sendBrScore,
+    frameSinkRef: brScoreFrameSinkRef,
   });
 
   // ── R53: Unsicherer Kontext (http://<LAN-IP>) ──
@@ -1041,7 +1053,7 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
             profile={profile}
             currentPitch={currentPitch}
             isMicListening={isListening}
-            brSinging={brSinging}
+            brScoring={brScoring}
             queue={data.queue}
             slotsRemaining={data.slotsRemaining}
             onRemoveFromQueue={data.removeFromQueue}

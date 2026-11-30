@@ -121,6 +121,55 @@ export function usePartySetup({
     return initialDraft?.selectedMicName ?? getString(StorageKeys.PTM_SHARED_MIC_NAME) ?? null;
   });
 
+  // ── Tournament Mode: the TWO shared microphones (user spec) ──
+  // Duels only ever need two simultaneous singers — both mics are usable by
+  // ALL players. Companion-chosen players always sing via their phone.
+  const [tournamentMic1Id, setTournamentMic1Id] = useState<string | null>(() => {
+    return initialDraft?.tournamentMic1Id ?? getString(StorageKeys.TOURNAMENT_MIC_1_ID) ?? null;
+  });
+  const [tournamentMic1Name, setTournamentMic1Name] = useState<string | null>(() => {
+    return initialDraft?.tournamentMic1Name ?? getString(StorageKeys.TOURNAMENT_MIC_1_NAME) ?? null;
+  });
+  const [tournamentMic2Id, setTournamentMic2Id] = useState<string | null>(() => {
+    return initialDraft?.tournamentMic2Id ?? getString(StorageKeys.TOURNAMENT_MIC_2_ID) ?? null;
+  });
+  const [tournamentMic2Name, setTournamentMic2Name] = useState<string | null>(() => {
+    return initialDraft?.tournamentMic2Name ?? getString(StorageKeys.TOURNAMENT_MIC_2_NAME) ?? null;
+  });
+  /** Select a tournament mic slot (index 1 or 2). Same-mic-exclusivity: the
+   *  other slot is cleared when it held the same mic. */
+  const setTournamentMic = useCallback((slot: 1 | 2, micId: string | null, micName: string | null) => {
+    if (slot === 1) {
+      setTournamentMic1Id(micId);
+      setTournamentMic1Name(micName);
+      if (micId && micId === tournamentMic2Id) {
+        setTournamentMic2Id(null);
+        setTournamentMic2Name(null);
+      }
+    } else {
+      setTournamentMic2Id(micId);
+      setTournamentMic2Name(micName);
+      if (micId && micId === tournamentMic1Id) {
+        setTournamentMic1Id(null);
+        setTournamentMic1Name(null);
+      }
+    }
+  }, [tournamentMic1Id, tournamentMic2Id]);
+
+  // Persist tournament mics to localStorage
+  useEffect(() => {
+    try {
+      if (tournamentMic1Id) setItem(StorageKeys.TOURNAMENT_MIC_1_ID, tournamentMic1Id);
+      else removeItem(StorageKeys.TOURNAMENT_MIC_1_ID);
+      if (tournamentMic1Name) setItem(StorageKeys.TOURNAMENT_MIC_1_NAME, tournamentMic1Name);
+      else removeItem(StorageKeys.TOURNAMENT_MIC_1_NAME);
+      if (tournamentMic2Id) setItem(StorageKeys.TOURNAMENT_MIC_2_ID, tournamentMic2Id);
+      else removeItem(StorageKeys.TOURNAMENT_MIC_2_ID);
+      if (tournamentMic2Name) setItem(StorageKeys.TOURNAMENT_MIC_2_NAME, tournamentMic2Name);
+      else removeItem(StorageKeys.TOURNAMENT_MIC_2_NAME);
+    } catch { /* ignore */ }
+  }, [tournamentMic1Id, tournamentMic1Name, tournamentMic2Id, tournamentMic2Name]);
+
   // Persist shared mic selection to localStorage
   useEffect(() => {
     try {
@@ -392,10 +441,17 @@ export function usePartySetup({
         }
         return connected;
       }
+      case 'tournament-duel': {
+        // Companion-chosen players ALWAYS sing via their companion (must be
+        // connected). Mic-chosen players share the two tournament mics —
+        // whether enough micks are DEFINED is validated in devicesReady.
+        if (choice === 'companion') return connected;
+        return !!(tournamentMic1Id || tournamentMic2Id);
+      }
       default:
         return true;
     }
-  }, [deviceMode, deviceAssignments, micAssignments, savedMics, micCount, connectedProfileIds]);
+  }, [deviceMode, deviceAssignments, micAssignments, savedMics, micCount, connectedProfileIds, tournamentMic1Id, tournamentMic2Id]);
 
   const allPlayersHaveDevices = selectedPlayers.length > 0 && selectedPlayers.every(pid => playerHasDevice(pid));
   const playersWithoutDevice = useMemo(
@@ -413,6 +469,17 @@ export function usePartySetup({
     switch (deviceMode) {
       case 'shared-mic':
         return !!selectedMicId;
+      case 'tournament-duel': {
+        // Every companion-chosen player must be connected (checked via
+        // allPlayersHaveDevices). Mic supply: 0 mic players → no mic needed;
+        // ≥1 → at least one mic; ≥2 mic players can face each other in a
+        // duel → BOTH mics must be defined.
+        if (!allPlayersHaveDevices) return false;
+        const micPlayerCount = selectedPlayers.filter(pid => deviceAssignments[pid] !== 'companion').length;
+        if (micPlayerCount === 0) return true;
+        if (micPlayerCount === 1) return !!(tournamentMic1Id || tournamentMic2Id);
+        return !!(tournamentMic1Id && tournamentMic2Id);
+      }
       case 'none':
       case 'exclusive':
       case 'flexible':
@@ -442,10 +509,20 @@ export function usePartySetup({
         if (micCount === 0 && config.supportsCompanionApp) return t('unifiedSetup.deviceNoMicsHint');
         if (micCount === 1) return t('unifiedSetup.deviceSingleMicHint');
         return t('unifiedSetup.deviceNeedFlexible').replace('{n}', String(playersWithoutDevice.length));
+      case 'tournament-duel': {
+        const micPlayerCount = selectedPlayers.filter(pid => deviceAssignments[pid] !== 'companion').length;
+        if (micPlayerCount >= 2 && !(tournamentMic1Id && tournamentMic2Id)) {
+          return t('unifiedSetup.deviceNeedTournamentTwoMics');
+        }
+        if (micPlayerCount >= 1 && !(tournamentMic1Id || tournamentMic2Id)) {
+          return t('unifiedSetup.deviceNeedTournamentOneMic');
+        }
+        return t('unifiedSetup.deviceNeedFlexible').replace('{n}', String(playersWithoutDevice.length));
+      }
       default:
         return null;
     }
-  }, [devicesReady, deviceMode, playersWithoutDevice.length, micCount, config.supportsCompanionApp]);
+  }, [devicesReady, deviceMode, playersWithoutDevice.length, micCount, config.supportsCompanionApp, selectedPlayers, deviceAssignments, tournamentMic1Id, tournamentMic2Id]);
 
   const createPlayers = useCallback((): SelectedPlayer[] => {
     // Shared mic mode: all players use the same mic
@@ -480,6 +557,36 @@ export function usePartySetup({
           avatar: profile?.avatar,
           color: profile?.color || PLAYER_COLORS[index % PLAYER_COLORS.length],
           playerType: 'companion' as const,
+        };
+      });
+    }
+
+    // Tournament: playerType from the per-player Mic|Companion choice; mic
+    // players alternate between the two shared mics (display — the
+    // AUTHORITATIVE per-duel assignment happens in launchTournamentMatch).
+    if (deviceMode === 'tournament-duel') {
+      const tournamentMics: Array<{ id: string; name?: string }> = [];
+      if (tournamentMic1Id) tournamentMics.push({ id: tournamentMic1Id, name: tournamentMic1Name ?? undefined });
+      if (tournamentMic2Id) tournamentMics.push({ id: tournamentMic2Id, name: tournamentMic2Name ?? undefined });
+      let micCursor = 0;
+      return selectedPlayers.map((id, index) => {
+        const profile = profiles.find(p => p.id === id);
+        const choice = deviceAssignments[id] === 'companion' ? 'companion' as const : 'microphone' as const;
+        const mic = choice === 'microphone' ? (tournamentMics[micCursor++ % tournamentMics.length] ?? null) : null;
+        const micEntry = mic ? savedMics.find(m => m.id === mic.id) : undefined;
+        const stereoChannel = micEntry?.config?.stereoSplitMode
+          ? (micEntry.config.stereoChannel === 'right' ? 1 : 0)
+          : undefined;
+        return {
+          id,
+          name: profile?.name || 'Unknown',
+          avatar: profile?.avatar,
+          color: profile?.color || PLAYER_COLORS[index % PLAYER_COLORS.length],
+          playerType: choice,
+          micId: mic?.id,
+          micName: mic?.name,
+          stereoChannel,
+          isConnected: choice === 'companion' ? !!connectedProfileIds?.has(id) : undefined,
         };
       });
     }
@@ -533,7 +640,7 @@ export function usePartySetup({
         isConnected: choice === 'companion' ? !!connectedProfileIds?.has(id) : undefined,
       };
     });
-  }, [selectedPlayers, profiles, deviceAssignments, micAssignments, config.sharedMic, selectedMicId, selectedMicName, savedMics, deviceMode, connectedProfileIds]);
+  }, [selectedPlayers, profiles, deviceAssignments, micAssignments, config.sharedMic, selectedMicId, selectedMicName, savedMics, deviceMode, connectedProfileIds, tournamentMic1Id, tournamentMic1Name, tournamentMic2Id, tournamentMic2Name]);
 
   /** Derived input mode for the legacy GameSetupResult field. */
   const derivedInputMode: InputMode = useMemo(() => {
@@ -568,6 +675,15 @@ export function usePartySetup({
         filterEra,
         filterSearch,
         ...(config.sharedMic && selectedMicId ? { sharedMicId: selectedMicId, sharedMicName: selectedMicName } : {}),
+        ...(deviceMode === 'tournament-duel' ? {
+          tournamentMic1Id,
+          tournamentMic1Name,
+          tournamentMic2Id,
+          tournamentMic2Name,
+          tournamentPlayerInputs: Object.fromEntries(
+            selectedPlayers.map(pid => [pid, deviceAssignments[pid] === 'companion' ? 'companion' as const : 'mic' as const]),
+          ),
+        } : {}),
       } as GameModeSettingsMap[typeof gameMode],
       songSelection: option,
       difficulty,
@@ -589,6 +705,10 @@ export function usePartySetup({
         deviceAssignments,
         selectedMicId,
         selectedMicName,
+        tournamentMic1Id,
+        tournamentMic1Name,
+        tournamentMic2Id,
+        tournamentMic2Name,
         filterGenre,
         filterLanguage,
         filterCombined,
@@ -621,7 +741,7 @@ export function usePartySetup({
         break;
       }
     }
-  }, [selectedPlayers, config.minPlayers, createPlayers, settings, difficulty, resolvedSong, filteredSongs, filterGenre, filterLanguage, filterCombined, filterReleaseYear, filterEra, filterSearch, onSelectLibrary, onVoteMode, derivedInputMode, config.sharedMic, selectedMicId, selectedMicName, onClearSelectedSong, onSaveDraft, deviceAssignments]);
+  }, [selectedPlayers, config.minPlayers, createPlayers, settings, difficulty, resolvedSong, filteredSongs, filterGenre, filterLanguage, filterCombined, filterReleaseYear, filterEra, filterSearch, onSelectLibrary, onVoteMode, derivedInputMode, config.sharedMic, selectedMicId, selectedMicName, onClearSelectedSong, onSaveDraft, deviceAssignments, deviceMode, tournamentMic1Id, tournamentMic1Name, tournamentMic2Id, tournamentMic2Name]);
 
   // ── "Ready to Play" — the single explicit start action for every party mode ──
   const handleReadyToPlay = useCallback(() => {
@@ -651,6 +771,15 @@ export function usePartySetup({
         filterEra,
         filterSearch,
         ...(config.sharedMic && selectedMicId ? { sharedMicId: selectedMicId, sharedMicName: selectedMicName } : {}),
+        ...(deviceMode === 'tournament-duel' ? {
+          tournamentMic1Id,
+          tournamentMic1Name,
+          tournamentMic2Id,
+          tournamentMic2Name,
+          tournamentPlayerInputs: Object.fromEntries(
+            selectedPlayers.map(pid => [pid, deviceAssignments[pid] === 'companion' ? 'companion' as const : 'mic' as const]),
+          ),
+        } : {}),
       } as GameModeSettingsMap[typeof gameMode],
       songSelection: songSelection!,
       difficulty,
@@ -660,7 +789,7 @@ export function usePartySetup({
 
     setError(null);
     onStartGame(result);
-  }, [readyToPlay, selectedPlayers, config.minPlayers, createPlayers, settings, difficulty, songSelection, resolvedSong, filterGenre, filterLanguage, filterCombined, filterReleaseYear, filterEra, filterSearch, onStartGame, derivedInputMode, config.sharedMic, selectedMicId, selectedMicName, songReady, devicesReady, deviceBlockReason]);
+  }, [readyToPlay, selectedPlayers, config.minPlayers, createPlayers, settings, difficulty, songSelection, resolvedSong, filterGenre, filterLanguage, filterCombined, filterReleaseYear, filterEra, filterSearch, onStartGame, derivedInputMode, config.sharedMic, selectedMicId, selectedMicName, songReady, devicesReady, deviceBlockReason, deviceAssignments, deviceMode, tournamentMic1Id, tournamentMic1Name, tournamentMic2Id, tournamentMic2Name]);
 
   // ── Remote companion config apply ──
   const handleSongSelectionRef = useRef(handleSongSelection);
@@ -778,6 +907,12 @@ export function usePartySetup({
     selectedMicName,
     setSelectedMicId,
     setSelectedMicName,
+    // Tournament: the two shared microphones + setter
+    tournamentMic1Id,
+    tournamentMic1Name,
+    tournamentMic2Id,
+    tournamentMic2Name,
+    setTournamentMic,
     // Song filter
     filterGenre,
     filterLanguage,

@@ -78,6 +78,10 @@ interface CptmGameHookReturn {
   // Series
   cptmSeriesHistory: CptmRoundResult[];
   currentSegmentIndex: number;
+  /** HUD time/progress — snippet-RELATIVE in medley mode (resets per
+   *  snippet), whole-song otherwise. */
+  hudCurrentTime: number;
+  hudDuration: number;
 
   // Callbacks
   startGame: () => Promise<void>;
@@ -505,6 +509,20 @@ export function useCptmGameLogic({
     return effectiveSong.duration;
   }, [effectiveSong]);
 
+  // ── HUD-Zeit (User-Punkt 2): Im Medley snippet-relativer Timecode/Balken —
+  // vorher lief der absolute Medien-Timer weiter (Balken ab Snippet 2 dauer-
+  // haft „voll", Timecode nie zurückgesetzt). ──
+  const currentCptmSegment = initialSegments[currentSegmentIndex];
+  const hudDuration = isMedleyMode && currentCptmSegment
+    ? Math.max(1, currentCptmSegment.endTime - currentCptmSegment.startTime)
+    : displayDuration;
+  const hudCurrentTime = isMedleyMode && currentCptmSegment
+    ? Math.max(
+        0,
+        Math.min(currentTime - currentCptmSegment.startTime, currentCptmSegment.endTime - currentCptmSegment.startTime),
+      )
+    : currentTime;
+
   // ── Cleanup: reset isSongPlaying on unmount ──
   useEffect(() => {
     unmountGuardRef.current = false;
@@ -721,6 +739,8 @@ export function useCptmGameLogic({
     /** Live note-hit samples for the NoteHighway fill/miss rendering. */
     notePerformance,
     displayDuration,
+    hudCurrentTime,
+    hudDuration,
 
     // Settings
     showBackgroundVideo,

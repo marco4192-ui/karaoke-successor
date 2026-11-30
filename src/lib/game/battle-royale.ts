@@ -606,3 +606,51 @@ export function updatePlayerScore(
     players: updatedPlayers,
   };
 }
+
+// ==================== COMPANION SCORE (6.2) ====================
+
+/**
+ * 6.2: SET a companion player's round score to an ABSOLUTE value.
+ *
+ * Companion phones evaluate their own singing locally (use-mobile-br-scoring)
+ * and push the accumulated total — idempotent against dropped packets: the
+ * desktop sets, never adds. The optional hitRate (hit frames / scored frames
+ * of the current round, 0–1) refreshes the player's accuracy display; combos
+ * and note counters stay untouched (the phone doesn't transmit them).
+ *
+ * updatePlayerScore above remains the DELTA path for microphone players.
+ */
+export function setCompanionScore(
+  game: BattleRoyaleGame,
+  playerId: string,
+  absoluteScore: number,
+  hitRate?: number,
+): BattleRoyaleGame {
+  const playerIndex = game.players.findIndex(p => p.id === playerId);
+  if (playerIndex === -1 || game.players[playerIndex].eliminated) {
+    return game;
+  }
+
+  const player = game.players[playerIndex];
+  const score = Math.max(0, Math.round(absoluteScore));
+  // No-op when nothing changed — keeps the rAF batch identity stable so the
+  // throttled store write isn't triggered by duplicate pushes.
+  const accuracyChanged = hitRate !== undefined && Math.abs((player.accuracy ?? 0) - hitRate) > 0.001;
+  if (player.score === score && !accuracyChanged) {
+    return game;
+  }
+
+  const updatedPlayer = {
+    ...player,
+    score,
+    ...(hitRate !== undefined ? { accuracy: Math.max(0, Math.min(1, hitRate)) } : {}),
+  };
+
+  const updatedPlayers = [...game.players];
+  updatedPlayers[playerIndex] = updatedPlayer;
+
+  return {
+    ...game,
+    players: updatedPlayers,
+  };
+}

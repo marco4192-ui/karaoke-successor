@@ -109,7 +109,7 @@ export const PARTY_GAME_CONFIGS: Record<string, PartyGameConfig> = {
     ],
     songSelectionOptions: ['random'],
     supportsCompanionApp: true,
-    deviceAssignmentMode: 'flexible',
+    deviceAssignmentMode: 'tournament-duel',
   },
   'battle-royale': {
     mode: 'battle-royale',

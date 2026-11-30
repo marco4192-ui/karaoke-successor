@@ -109,6 +109,11 @@ interface PtmGameHookReturn {
   currentSegmentIndex: number;
   medleySnippetCount: number;
   initialSegmentsLength: number;
+  /** HUD time/progress — snippet-RELATIVE in medley mode (resets per
+   *  snippet), whole-song otherwise. Fixes the “bar stays full / timecode
+   *  never resets” regression from snippet 2 onwards. */
+  hudCurrentTime: number;
+  hudDuration: number;
 
   // Callbacks
   startGame: () => Promise<void>;
@@ -347,6 +352,20 @@ export function usePtmGameLogic({
     if (effectiveSong.end) return effectiveSong.end;
     return effectiveSong.duration;
   }, [effectiveSong]);
+
+  // ── HUD-Zeit (User-Punkt 2): Im Medley zeigen Timecode und Balken die
+  // Position INNERHALB des aktuellen Snippets — der absolute Medien-Timer
+  // lief vorher weiter, sodass ab Snippet 2 der Balken dauerhaft „voll"
+  // stand und der Timecode Werte wie 1:05 / 0:42 zeigte. ──
+  const hudDuration = isMedleyMode && currentSegment
+    ? Math.max(1, currentSegment.endTime - currentSegment.startTime)
+    : displayDuration;
+  const hudCurrentTime = isMedleyMode && currentSegment
+    ? Math.max(
+        0,
+        Math.min(currentTime - currentSegment.startTime, currentSegment.endTime - currentSegment.startTime),
+      )
+    : currentTime;
 
   // ── Transition state ──
   const [transitionVisible, setTransitionVisible] = useState(false);
@@ -927,6 +946,8 @@ export function usePtmGameLogic({
     currentSegmentIndex,
     medleySnippetCount: ptmMedleySnippets.length,
     initialSegmentsLength: initialSegments.length,
+    hudCurrentTime,
+    hudDuration,
 
     // Callbacks
     startGame,

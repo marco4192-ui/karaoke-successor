@@ -6,6 +6,7 @@ import {
   getPlayersByScore,
   getBattleRoyaleStats,
   updatePlayerScore,
+  setCompanionScore,
   getCurrentMedleySnippet,
   eliminateWeakestMidRound,
   resolveTieBreakElimination,
@@ -21,10 +22,9 @@ import { writeGameClock } from '@/lib/game/game-clock';
 import { perfDiag } from '@/lib/game/perf-diagnostics';
 import { useMultiPitchDetector, type PlayerPitchConfig } from '@/hooks/use-multi-pitch-detector';
 import { shuffleArray } from '@/lib/utils';
-import { calculateScoringMetadata } from '@/lib/game/scoring';
+import { calculateScoringMetadata, evaluateTick } from '@/lib/game/scoring';
 import { evaluateAndScoreTick } from '@/lib/game/party-scoring';
 import { useBattleRoyaleSongMedia } from '@/hooks/use-battle-royale-song-media';
-import { useBattleRoyaleCompanionPolling } from '@/hooks/use-battle-royale-companion-polling';
 import { useBattleRoyaleRoundTimer } from '@/hooks/use-battle-royale-round-timer';
 import { useMobileGameSync } from '@/hooks/use-mobile-game-sync';
 import { usePartyStore } from '@/lib/game/party-store';
@@ -33,6 +33,9 @@ import { postGameState } from '@/lib/desktop-instance';
 import { getSongLoudnessGainDb, applyLoudnessVolume, isSameOriginMedia, createSongMediaFallback } from '@/lib/audio/loudness';
 import { resetSharedGainNode } from '@/lib/audio/shared-media-source';
 import { StorageKeys, getNumber } from '@/lib/storage';
+import { subscribeBrScoreFeed, isPitchFeedConnected } from '@/lib/socketio/socketio-pitch-feed';
+import { setBrRoundTimingSync, clearBrRoundTimingSync, type BrRoundTimingSync } from '@/lib/game/br-round-sync';
+import { DIFFICULTY_SETTINGS } from '@/types/game';
 
 function getActiveNotesAtTime(notes: Note[], timeMs: number): Note[] {
   if (notes.length === 0) return [];
@@ -71,29 +74,13 @@ export interface BrNotePerformanceSample {
   sungPitch?: number | null;
 }
 
-/** Cap per note — a 3s note at 100 ms cadence needs 30; 120 is generous. */
-const MAX_BR_PERF_SAMPLES = 120;
-/** Notes whose last sample is older than this (ms, song-relative) drop out of the synced snapshot. */
+/** Cap per note — 50 ms tick cadence needs 20/s; a 10s+ held ballad note
+ *  needs 200+, and long full-song notes go beyond that. 400 covers 20 s
+ *  (same rationale as the medley pipeline). */
+const MAX_BR_PERF_SAMPLES = 400;
+/** Notes whose last sample is older than this (ms, song-relative) drop out
+ *  of the synced map (in-place prune — see the game loop). */
 const BR_PERF_PRUNE_MS = 6000;
-
-/** Build an immutable snapshot (new Maps, copied arrays) for React state —
- *  drops notes that have fully scrolled past and caps the sample arrays. */
-function snapshotBrPerformance(
-  src: Map<string, Map<string, BrNotePerformanceSample[]>>,
-  currentTime: number,
-): Map<string, Map<string, BrNotePerformanceSample[]>> {
-  const out = new Map<string, Map<string, BrNotePerformanceSample[]>>();
-  for (const [playerId, notes] of src) {
-    const playerMap = new Map<string, BrNotePerformanceSample[]>();
-    for (const [noteKey, samples] of notes) {
-      const lastTime = samples.length > 0 ? samples[samples.length - 1].time : -1;
-      if (lastTime < currentTime - BR_PERF_PRUNE_MS) continue;
-      playerMap.set(noteKey, samples.slice(-MAX_BR_PERF_SAMPLES));
-    }
-    if (playerMap.size > 0) out.set(playerId, playerMap);
-  }
-  return out;
-}
 
 interface UseBattleRoyaleGameParams {
   game: BattleRoyaleGame;
@@ -234,11 +221,21 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
     };
   }, [currentSong?.id, mediaLoaded, audioRef, resolvedAudioUrlRef]);
 
-  // ── Companion Pitch Polling ────────────────────────────────────────
-  const { companionPitchCacheRef } = useBattleRoyaleCompanionPolling({
-    gameStatus: game.status,
-    players: game.players,
-  });
+  // ── 6.2: Companion scoring moved to the PHONES ─────────────────────
+  // Companions evaluate their own singing locally (use-mobile-br-scoring)
+  // and push the ABSOLUTE round score via the br-score feed — see the
+  // ingestion effect below. The old desktop-side companion pitch polling
+  // (useBattleRoyaleCompanionPolling) is gone: no more 200 ms HTTP pulls,
+  // no 350 ms scoring hold, and the phone's indicator shows its own local
+  // state with zero round-trip latency.
+
+  // Current round anchor: unique per round AND per medley snippet
+  // (`${songId}#${roundNumber}#${startedAtMs}`). Incoming phone scores are
+  // validated against this key — a stale push (old snippet/round) is
+  // rejected instead of corrupting the fresh score.
+  const currentRoundKeyRef = useRef<string | null>(null);
+  const brRoundAnchorRef = useRef<BrRoundTimingSync | null>(null);
+  const lastAnchoredMediaKeyRef = useRef<string>('');
 
   // ── Multi-Pitch Detection (one detector per local mic player) ─────
   // Build player configs from ACTIVE (non-eliminated) mic players, each with
@@ -401,12 +398,23 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
 
   // ── Per-player note performance (ghost notes) ─────────────────────
   // Written on every scoring tick inside the rAF game loop (plain ref, no
-  // render), synced into React state throttled at 200 ms — the same refs +
-  // throttled-state pattern the store writes use (rule 6.1) so the party
-  // tree doesn't re-render at tick rate.
+  // render), handed to React EVERY tick with the SAME identity (in-place
+  // mutation — the medley pattern, see medley-game-hook.ts): the 25 ms-gated
+  // currentTime re-render is what makes consumers re-read the live sample
+  // arrays, so no per-tick Map copies are needed anymore.
   const brNotePerformanceRef = useRef<Map<string, Map<string, BrNotePerformanceSample[]>>>(new Map());
   const [brNotePerformance, setBrNotePerformance] = useState<Map<string, Map<string, BrNotePerformanceSample[]>>>(new Map());
-  const lastPerfSyncRef = useRef(0);
+
+  // ── 6.3: vibrato snap + visual dropout bridge (ported from the Medley
+  // Contest hook). Samples that only jitter around the last accepted pitch
+  // (±0.5 semitones, typical vibrato) are SNAPPED to it but still recorded —
+  // steady singing renders as a continuous fill instead of every-other-tick
+  // gaps. Short detector dropouts (≤150 ms) keep painting with the held
+  // pitch; real silence records explicit miss samples (no gap-punching).
+  const lastVisualSungPitchRef = useRef<Map<string, number | null>>(new Map());
+  const lastVisualValidAtRef = useRef<Map<string, number>>(new Map());
+  const VIBRATO_THRESHOLD_SEMITONES = 0.5;
+  const VISUAL_DROPOUT_BRIDGE_MS = 150;
 
   /** Push a visual sample for a player + note (stable key formula: note.id || `note-${startTime}`). */
   const pushPerformanceSample = useCallback((playerId: string, note: Note, sample: BrNotePerformanceSample) => {
@@ -443,6 +451,59 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
   currentSongRef.current = currentSong;
   const difficultyRef = useRef(difficulty);
   difficultyRef.current = difficulty;
+
+  // ── 6.2: push the round's notes + scoring normalization to the server ──
+  // Fired once per roundKey (round AND medley snippet — both load fresh
+  // audio and play from position 0). pointsPerMs mirrors the desktop tick
+  // pipeline: a hit tick earns max(1, round(accuracy × pointsPerTick)) every
+  // 50 ms (TICK_INTERVAL), so a sustained perfect tone earns
+  // pointsPerTick / 50 per millisecond. Golden notes use the golden pool.
+  // windowMs comes from the caller (the playback-start effect's fresh game
+  // snapshot) — medley snippet window = snippet duration, full-song rounds
+  // = round duration (BR always plays from position 0).
+  const postBrRoundNotes = useCallback((
+    roundKey: string,
+    startAudioMs: number,
+    roundStartClock: number,
+    windowMs: number,
+  ) => {
+    const td = timingDataRef.current;
+    const song = currentSongRef.current;
+    if (!td || !song || td.allNotes.length === 0) return;
+
+    // +2 s tail so notes straddling the window end are still found by the
+    // phone's binary search.
+    const windowNotes = windowMs > 0
+      ? td.allNotes.filter(n => n.startTime < windowMs + 2000)
+      : td.allNotes;
+    if (windowNotes.length === 0) return;
+
+    const notes = windowNotes.map(n => (
+      [Math.round(n.startTime), Math.round(n.duration), Math.round(n.pitch), n.isGolden ? 1 : 0] as [number, number, number, number]
+    ));
+    const pointsPerMs = td.scoringMetadata.pointsPerTick / 50;
+    const goldenPointsPerMs = (td.scoringMetadata.goldenPointsPerTick || td.scoringMetadata.pointsPerTick) / 50;
+    const tolerance = DIFFICULTY_SETTINGS[difficultyRef.current].pitchTolerance;
+
+    fetch('/api/mobile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'br-round-notes',
+        payload: {
+          roundKey,
+          songId: song.id,
+          notes,
+          startAudioMs,
+          roundStartClock,
+          scoring: { maxPoints: 10_000, pointsPerMs, goldenPointsPerMs, tolerance },
+        },
+      }),
+    }).catch(() => {
+      // Best-effort: without notes the phones simply don't score this
+      // round locally (companion scores stay 0).
+    });
+  }, []);
 
   // ── Random song picker ─────────────────────────────────────────────
   const getRandomSong = useCallback((excludeIds?: string[]): Song | null => {
@@ -971,6 +1032,36 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
               // between snippets.
               audio.volume = baseVolumeRef.current;
             }
+
+            // ── 6.2: stamp the round anchor + push the round notes ──
+            // Fires once per round AND per medley snippet (each loads fresh
+            // audio). startAudioMs/roundStartClock let the phones compute
+            // songPos = startAudioMs + (desktopNow − roundStartClock); the
+            // 1 s timing-sync refresh below re-anchors drift.
+            const snippetKey = game.medleySnippetList.length > 0 ? `:${game.currentSnippetIndex}` : '';
+            const mediaKey = `${game.currentRound}:${currentSong?.id ?? ''}${snippetKey}`;
+            if (mediaKey !== lastAnchoredMediaKeyRef.current) {
+              lastAnchoredMediaKeyRef.current = mediaKey;
+              const startAudioMs = audio.currentTime * 1000;
+              const roundStartClock = Date.now();
+              const roundKey = `${currentSong?.id ?? 'song'}#${game.currentRound}#${roundStartClock}`;
+              currentRoundKeyRef.current = roundKey;
+              brRoundAnchorRef.current = {
+                roundKey,
+                startAudioMs,
+                roundStartClock,
+                currentAudioMs: startAudioMs,
+                currentClock: roundStartClock,
+              };
+              setBrRoundTimingSync(brRoundAnchorRef.current);
+              // Window for the phone's note lookup: snippet duration (medley)
+              // or round duration (full-song rounds) — BR plays from 0.
+              const windowMs = game.medleySnippetList.length > 0
+                ? (game.medleySnippetList[game.currentSnippetIndex]?.duration ?? 30) * 1000
+                : (game.rounds[game.rounds.length - 1]?.duration ?? 0) * 1000;
+              postBrRoundNotes(roundKey, startAudioMs, roundStartClock, windowMs);
+            }
+
             audio.play()
               .then(() => { audioHasPlayedRef.current = true; })
               // eslint-disable-next-line no-console
@@ -1079,6 +1170,17 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
     // round's audio time restarts at 0, so a stale lastValidPitch entry
     // would look "fresh" to the diff check.
     lastValidPitchRef.current = new Map();
+    // 6.3: the visual vibrato/bridge refs start fresh too (the ≤150 ms
+    // window self-guards against the audio-time reset, but a clean slate
+    // keeps the first note of a round from snapping to a stale pitch).
+    lastVisualSungPitchRef.current = new Map();
+    lastVisualValidAtRef.current = new Map();
+    // 6.2: invalidate the round anchor — until the new round's audio
+    // actually starts (and a fresh roundKey is stamped), incoming phone
+    // score pushes are rejected instead of corrupting the reset scores.
+    currentRoundKeyRef.current = null;
+    brRoundAnchorRef.current = null;
+    clearBrRoundTimingSync();
   }, [game.currentRound]);
 
   // ── Game Loop for simultaneous per-player scoring ──────────────────
@@ -1088,20 +1190,27 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
   // Every scoring tick used to push the whole game object into the party
   // store (~10 Hz), re-rendering the entire party tree — the visible hitch
   // of the note highway whenever singing was evaluated. Scores now
-  // accumulate in a ref and the store is written at most every 400 ms.
+  // accumulate in a ref and the store is written at most every 120 ms
+  // (6.3: 400 → 120, aligned with the Medley Contest display cadence).
   // gameRef is kept fresh on EVERY tick (plain ref assignment, no render),
   // so round-end handlers (elimination) still see the very latest scores.
-  const STORE_WRITE_INTERVAL_MS = 400;
+  const STORE_WRITE_INTERVAL_MS = 120;
+  /** 6.2: throttle for the round-timing sync refresh (phones re-anchor from
+   *  it via the 2 s master gamestate push). */
+  const TIMING_SYNC_INTERVAL_MS = 1000;
+  const lastTimingSyncRef = useRef(0);
 
   const startGameLoop = useCallback(() => {
     // R119 — diagnostics context (Shift+F9 report).
     perfDiag.setContext('Modus', 'battle-royale');
-    // R9 (user request 2.3 — latency): 100 → 60 ms scoring cadence. The tick
-    // only does light math per player (evaluate + score update), so the extra
-    // 6-7 ticks/s cost nothing measurable while cutting the average
-    // pitch→score latency by ~20 ms.
-    const TICK_INTERVAL = 60;
+    // R9 (user request 2.3 — latency): 100 → 60 ms scoring cadence; 6.3:
+    // 60 → 50 ms — parity with the Medley Contest logic tick (25 ms time
+    // sync + 50 ms tick). The tick only does light math per player
+    // (evaluate + score update), so the extra ticks/s cost nothing
+    // measurable while cutting the average pitch→score latency.
+    const TICK_INTERVAL = 50;
     let lastTickTime = performance.now();
+    let tickCount = 0;
 
     const gameLoop = (timestamp: number) => {
       if (roundEndingRef.current) return; // Stop immediately when round is ending
@@ -1134,13 +1243,29 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
           setCurrentTime(audioRef.current.currentTime * 1000);
           lastCurrentTimeUpdateRef.current = now;
         }
+        // 6.2: refresh the round-timing sync snapshot ~1×/s — the master
+        // gamestate sync embeds it into brGameData so every phone can
+        // re-anchor its song position (songPos = currentAudioMs +
+        // (desktopNow − currentClock)). Frozen audio (pause) freezes the
+        // snapshot too — exactly what the phones need.
+        if (timestamp - lastTimingSyncRef.current >= TIMING_SYNC_INTERVAL_MS && brRoundAnchorRef.current) {
+          lastTimingSyncRef.current = timestamp;
+          setBrRoundTimingSync({
+            ...brRoundAnchorRef.current,
+            currentAudioMs: audioRef.current.currentTime * 1000,
+            currentClock: Date.now(),
+          });
+        }
       }
 
       const td = timingDataRef.current;
       if (deltaTime >= TICK_INTERVAL && td && currentSongRef.current) {
         lastTickTime = timestamp;
+        tickCount++;
 
         const currentAudioTime = audioRef.current ? audioRef.current.currentTime * 1000 : currentTime;
+        // Fix 15 (6.3): visual sample collection is gated on the highway setting.
+        const collectVisualSamples = showNoteHighwaySettingRef.current;
 
         // Resume from the not-yet-flushed accumulation (never lose scores
         // to a throttled store write), else from the latest game ref.
@@ -1151,7 +1276,6 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
 
         if (activeNotes.length > 0) {
           const micPlayers = activePlayersRef.current.filter(p => p.playerType === 'microphone');
-          const companionPlayers = activePlayersRef.current.filter(p => p.playerType === 'companion');
 
           const comboMap = new Map(batchedGame.players.map(p => [p.id, p.currentCombo]));
 
@@ -1167,7 +1291,7 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
             return best;
           };
 
-          /** Shared scoring tick for a single player (mic or companion).
+          /** Shared scoring tick for a single mic player.
            *  Returns [updatedGame, activeNote, tick] so callers can reuse evaluation results. */
           const scorePlayerTick = (
             playerId: string,
@@ -1215,6 +1339,14 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
           // R44: the classifier is deleted entirely (VocalDetector removed).
           // Pitch presence + the detector's own volume/noise gates filter noise.
           // R14 (user request 6): + pitch hold — see lastValidPitchRef above.
+          // 6.2: COMPANION players are no longer scored here — their phones
+          // evaluate locally (use-mobile-br-scoring) and push the ABSOLUTE
+          // score via the br-score feed (see the ingestion effect below).
+          // 6.3: visual samples run FIRST and decoupled from the scoring
+          // gates (the medley ROUND-2 pattern): every tick with an active
+          // note records a sample — vibrato-snapped, short-dropout-bridged —
+          // so lanes fill continuously; the POINT evaluation below keeps its
+          // own gating.
           for (const player of micPlayers) {
             const playerPitch = multiPitchRef.current.getPlayerPitch(player.id);
 
@@ -1234,79 +1366,96 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
                 detectedNote = lastValid.note; // bridge the dropout
               }
             }
+
+            // ── Visual sample path (6.3: vibrato snap + 150 ms bridge) ──
+            // Uses the RAW detector pitch (not the 350 ms scoring hold) —
+            // mirrors medley's visual sampler exactly.
+            if (collectVisualSamples) {
+              const rawNote = playerPitch && playerPitch.note != null ? playerPitch.note : null;
+              let visualPitch: number | null;
+              if (rawNote != null) {
+                // Vibrato snap per player: jitter (< ±0.5 semitones, octave-
+                // wrapped) keeps the last accepted pitch; a real change
+                // accepts and remembers the new one.
+                const lastAccepted = lastVisualSungPitchRef.current.get(player.id) ?? null;
+                if (lastAccepted != null) {
+                  let wrapped = Math.abs(rawNote - lastAccepted) % 12;
+                  if (wrapped > 6) wrapped = 12 - wrapped;
+                  if (wrapped < VIBRATO_THRESHOLD_SEMITONES) {
+                    visualPitch = lastAccepted;
+                  } else {
+                    visualPitch = rawNote;
+                    lastVisualSungPitchRef.current.set(player.id, rawNote);
+                  }
+                } else {
+                  visualPitch = rawNote;
+                  lastVisualSungPitchRef.current.set(player.id, rawNote);
+                }
+                lastVisualValidAtRef.current.set(player.id, currentAudioTime);
+              } else {
+                // Dropout bridge: hold the last accepted pitch for ≤150 ms;
+                // longer silence records an explicit miss sample.
+                const lastValidAt = lastVisualValidAtRef.current.get(player.id) ?? -Infinity;
+                const held = lastVisualSungPitchRef.current.get(player.id) ?? null;
+                visualPitch = held != null && currentAudioTime - lastValidAt <= VISUAL_DROPOUT_BRIDGE_MS
+                  ? held
+                  : null;
+              }
+
+              const sampleNote = visualPitch != null ? findClosestNote(visualPitch) : activeNotes[0];
+              if (visualPitch != null) {
+                const visualTick = evaluateTick(visualPitch, sampleNote.pitch, difficultyRef.current);
+                pushPerformanceSample(player.id, sampleNote, {
+                  time: currentAudioTime,
+                  accuracy: visualTick.accuracy,
+                  hit: visualTick.isHit,
+                  sungPitch: visualPitch,
+                });
+              } else {
+                pushPerformanceSample(player.id, sampleNote, {
+                  time: currentAudioTime,
+                  accuracy: 0,
+                  hit: false,
+                  sungPitch: null,
+                });
+              }
+            }
+
+            // ── Point evaluation (own gating — unchanged) ──
             if (detectedNote == null) continue;
 
-            const { game: updatedGame, activeNote, tick } = scorePlayerTick(player.id, detectedNote, batchedGame);
-            // Ghost notes: record the visual sample (hit or wrong-pitch miss
-            // at the player's actually-sung pitch) for this player + note.
-            pushPerformanceSample(player.id, activeNote, {
-              time: currentAudioTime,
-              accuracy: tick.accuracy,
-              hit: tick.hit,
-              sungPitch: detectedNote,
-            });
+            const { game: updatedGame } = scorePlayerTick(player.id, detectedNote, batchedGame);
             if (updatedGame !== batchedGame) {
               batchedGame = updatedGame;
               scoreChanged = true;
             }
           }
-
-          // Score all active COMPANION players (uses polling cache)
-          // Item 8.1: cache is keyed by profile id (BR player ids ARE profile
-          // ids), so companion pitch flows into BR scoring like CPTM/PTM.
-          for (const player of companionPlayers) {
-            const cachedPitch = companionPitchCacheRef.current.get(player.id);
-
-            // R9 (2.1): humming/singing gate removed for companions too (see
-            // mic loop above) — score on detected pitch presence.
-            // R14 (6): same pitch hold as mic players — the phone-side
-            // detector misses frames just like the local YIN does.
-            if (cachedPitch) {
-              let detectedNote: number | null = null;
-              if (cachedPitch.note != null) {
-                detectedNote = cachedPitch.note;
-                lastValidPitchRef.current.set(player.id, { note: detectedNote, at: currentAudioTime });
-              } else {
-                const lastValid = lastValidPitchRef.current.get(player.id);
-                // Companions transmit no volume — the time window alone
-                // bounds the bridge (phone-side staleness is handled by the
-                // polling hook's eviction).
-                const diff = lastValid ? currentAudioTime - lastValid.at : -1;
-                if (lastValid && diff >= 0 && diff <= PITCH_HOLD_MS) {
-                  detectedNote = lastValid.note;
-                }
-              }
-              if (detectedNote != null) {
-                const { game: updatedGame, activeNote, tick } = scorePlayerTick(player.id, detectedNote, batchedGame);
-                // Ghost notes (companions too): same sample recording as the
-                // mic players so their misses also render as ghost bars.
-                pushPerformanceSample(player.id, activeNote, {
-                  time: currentAudioTime,
-                  accuracy: tick.accuracy,
-                  hit: tick.hit,
-                  sungPitch: detectedNote,
-                });
-                if (updatedGame !== batchedGame) {
-                  batchedGame = updatedGame;
-                  scoreChanged = true;
-                }
-              }
-            }
-          }
         }
 
-        // ── Ghost-note state sync (throttled 200 ms) ──────────────────
-        // Replaces the removed Item-3 sync: per-player samples exist again,
-        // so the note highway can render strips + ghosts like the other
-        // modes. Immutable snapshot → new Map identities → memo-safe.
-        const nowPerfSync = performance.now();
+        // ── Ghost-note state sync (6.3: EVERY tick, same identity) ──────
+        // Medley pattern: the ref maps are mutated in place and handed to
+        // React with the SAME identity every tick — the 25 ms-gated
+        // currentTime re-render (and the NoteBlock time-bucket comparator)
+        // re-reads the live sample arrays, so no per-tick Map copies are
+        // needed. Gated on the showNoteHighway setting (Fix 15).
         if (
-          nowPerfSync - lastPerfSyncRef.current >= 200 &&
+          showNoteHighwaySettingRef.current &&
           brNotePerformanceRef.current.size > 0 &&
           mountedRef.current
         ) {
-          lastPerfSyncRef.current = nowPerfSync;
-          setBrNotePerformance(snapshotBrPerformance(brNotePerformanceRef.current, currentAudioTime));
+          setBrNotePerformance(brNotePerformanceRef.current);
+        }
+
+        // In-place prune (every 10th tick ≈ 500 ms): drop notes that fully
+        // scrolled past — the old immutable snapshot did this on copy.
+        if (collectVisualSamples && tickCount % 10 === 0) {
+          const pruneBefore = currentAudioTime - BR_PERF_PRUNE_MS;
+          for (const playerMap of brNotePerformanceRef.current.values()) {
+            for (const [noteKey, samples] of playerMap) {
+              const lastTime = samples.length > 0 ? samples[samples.length - 1].time : -1;
+              if (lastTime < pruneBefore) playerMap.delete(noteKey);
+            }
+          }
         }
 
         if (scoreChanged) {
@@ -1316,8 +1465,8 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
           pendingScoredGameRef.current = batchedGame;
           gameRef.current = batchedGame;
         }
-        // Throttled store write (6.1): at most every 400 ms — the party tree
-        // re-renders ~2.5×/s instead of ~10×/s while singing is evaluated.
+        // Throttled store write (6.1/6.3): at most every 120 ms — the party
+        // tree re-renders ~8×/s instead of ~20×/s while singing is evaluated.
         const nowWrite = performance.now();
         if (
           pendingScoredGameRef.current &&
@@ -1339,87 +1488,89 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
 
   useEffect(() => { startGameLoopRef.current = startGameLoop; }, [startGameLoop]);
 
-  // ── Companion live-singing feed (ghost/hit monitor on the phones) ──
-  // Pushes a compact per-player singing summary while a round is playing:
-  // current note, target note, hit rate of the active note and combo streak
-  // → companions render a live monitor (hits + ghost-style pitch offsets).
-  // 500 ms cadence: the general /api/mobile POST limit is 300/min and the
-  // gamestate push already uses 120/min (2 s) — this fits in the budget.
+  // ── 6.2: companion score ingestion (phone-side scoring) ──────────────
+  // Phones evaluate their own singing locally and push the ABSOLUTE round
+  // score. Push path: 'br-score' Socket.IO events (same feed socket as the
+  // pitch frames). Fallback path: GET brscores every 500 ms — polled ONLY
+  // while the feed socket is down (probe pattern, mirrors the pitch
+  // watchdogs). Every push carries the roundKey; anything that doesn't
+  // match the CURRENT round (stale snippet/round push, replayed packet) is
+  // rejected, and the absolute value is SET via setCompanionScore —
+  // idempotent against dropped or duplicated packets.
+  const activeCompanionKey = useMemo(
+    () => game.players
+      .filter(p => p.playerType === 'companion' && !p.eliminated)
+      .map(p => p.id)
+      .join('|'),
+    // Identity key over players — re-runs only when the active companion
+    // SET changes (game.players identity changes on every store write, the
+    // joined string only on actual roster changes).
+    [game.players],
+  );
   useEffect(() => {
-    if (game.status !== 'playing') return;
-    const interval = setInterval(() => {
-      if (gameRef.current.status !== 'playing' || pausedRef.current) return;
-      const td = timingDataRef.current;
-      if (!td) return;
-      const t = audioRef.current ? audioRef.current.currentTime * 1000 : 0;
-      const activeNotes = getActiveNotesAtTime(td.allNotes, t);
-      if (activeNotes.length === 0) return;
+    if (game.status !== 'playing' || activeCompanionKey === '') return;
+    const activeCompanionIds = new Set(activeCompanionKey.split('|').filter(Boolean));
 
-      const players = activePlayersRef.current
-        .filter(p => !p.eliminated)
-        .map(p => {
-          // Live pitch: local mic players via their own detector, companion
-          // players via the polling cache (profile ids = player ids).
-          const pitch = p.playerType === 'companion'
-            ? companionPitchCacheRef.current.get(p.id)
-            : multiPitchRef.current.getPlayerPitch(p.id);
-          const sungNote = pitch && pitch.note != null ? pitch.note : null;
-          const singing = !!pitch && pitch.note != null;
+    const applyScore = (profileId: string, roundKey: string, score: number, hitRate: number | undefined) => {
+      if (!activeCompanionIds.has(profileId)) return;
+      if (roundKey !== currentRoundKeyRef.current) return; // stale/foreign round
+      const base = pendingScoredGameRef.current ?? gameRef.current;
+      const updated = setCompanionScore(base, profileId, score, hitRate);
+      if (updated !== base) {
+        // Feed the rAF batch + the throttled store write (plain ref writes,
+        // no render — the score cards pick the values up on the next
+        // 120 ms store flush).
+        gameRef.current = updated;
+        pendingScoredGameRef.current = updated;
+      }
+    };
 
-          // Target: the active note closest to the sung pitch (or the first).
-          let targetNote: number | null = activeNotes[0].pitch;
-          if (sungNote != null) {
-            let best = activeNotes[0].pitch;
-            let bestDist = Math.abs(sungNote - best);
-            for (let i = 1; i < activeNotes.length; i++) {
-              const dist = Math.abs(sungNote - activeNotes[i].pitch);
-              if (dist < bestDist) { bestDist = dist; best = activeNotes[i].pitch; }
-            }
-            targetNote = best;
-          }
+    const unsubBrScore = subscribeBrScoreFeed((event) => {
+      const profileId = event.profile?.id;
+      if (!profileId || !event.data) return;
+      applyScore(profileId, event.data.roundKey, event.data.score, event.data.hitRate);
+    });
 
-          // Hit rate over the recent samples of the active notes (ghost monitor).
-          let hitRate = 0;
-          const perfMap = brNotePerformanceRef.current.get(p.id);
-          if (perfMap) {
-            let hits = 0;
-            let total = 0;
-            for (const note of activeNotes) {
-              const samples = perfMap.get(note.id || `note-${note.startTime}`);
-              if (!samples || samples.length === 0) continue;
-              for (let i = Math.max(0, samples.length - 12); i < samples.length; i++) {
-                if (samples[i].hit) hits++;
-                total++;
-              }
-            }
-            if (total > 0) hitRate = hits / total;
-          }
+    // HTTP fallback — pure liveness probe while the socket feed is up.
+    let abort: AbortController | null = null;
+    const pollBrScores = async () => {
+      if (isPitchFeedConnected()) return;
+      try {
+        if (abort) abort.abort();
+        abort = new AbortController();
+        const res = await fetch('/api/mobile?action=brscores', { signal: abort.signal });
+        if (!res.ok) return;
+        const data = await res.json();
+        const scores = data?.scores as
+          | Record<string, { roundKey: string; score: number; hitRate: number; ts: number }>
+          | null
+          | undefined;
+        if (!scores) return;
+        for (const [profileId, entry] of Object.entries(scores)) {
+          if (!entry) continue;
+          applyScore(profileId, entry.roundKey, entry.score, entry.hitRate);
+        }
+      } catch {
+        // Ignore — the next probe retries.
+      }
+    };
+    const pollIv = setInterval(() => { void pollBrScores(); }, 500);
 
-          const gamePlayer = gameRef.current.players.find(gp => gp.id === p.id);
-          return {
-            id: p.id,
-            name: p.name,
-            color: p.color,
-            singing,
-            sungNote,
-            targetNote,
-            hitRate: Math.round(hitRate * 100) / 100,
-            streak: gamePlayer?.currentCombo ?? 0,
-          };
-        });
+    return () => {
+      unsubBrScore();
+      clearInterval(pollIv);
+      if (abort) abort.abort();
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- refs + status/key only
+  }, [game.status, activeCompanionKey]);
 
-      if (players.length === 0) return;
-      fetch('/api/mobile', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          type: 'br-singing',
-          payload: { players, serverTime: Date.now() },
-        }),
-      }).catch(() => { /* live monitor is best-effort */ });
-    }, 500);
-    return () => clearInterval(interval);
-  }, [game.status, audioRef, timingDataRef, companionPitchCacheRef]);
+  // ── 6.2 (removed): the br-singing producer ──────────────────────────
+  // The 500 ms all-players singing POST loop is GONE — companions no longer
+  // need a desktop-pushed monitor; each phone shows its OWN local scoring
+  // feedback (points + hit indicator) from use-mobile-br-scoring with zero
+  // round-trip latency. The server-side plumbing (POST br-singing →
+  // 'br-singing' socket event) stays for backwards compatibility but has no
+  // producers or consumers left.
 
   // ── Cleanup on unmount ─────────────────────────────────────────────────
   // Use empty deps + multiPitchRef to avoid re-firing every render.
@@ -1430,8 +1581,11 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
   useEffect(() => {
     return () => {
       multiPitchRef.current.stop();
+      // 6.2: release the round-timing sync snapshot (no stale BR timing for
+      // the master gamestate push after the screen unmounted).
+      clearBrRoundTimingSync();
     };
-   
+
   }, []);
 
   return {

@@ -22,6 +22,7 @@ import { PtmHudPlayerScore } from '@/components/game/ptm-hud-player-score';
 import { PtmHudControls } from '@/components/game/ptm-hud-controls';
 import { usePtmGameLogic } from '@/components/game/ptm-game-hook';
 import { usePartyStore } from '@/lib/game/party-store';
+import { useNormalizedMediaVolume } from '@/hooks/use-normalized-media-volume';
 
 // Re-export types for backward compatibility
 export type { PassTheMicPlayer, PassTheMicSegment, PassTheMicSettings } from '@/components/game/ptm-types';
@@ -44,6 +45,14 @@ export function PtmGameScreen(props: Parameters<typeof usePtmGameLogic>[0]) {
   const { t } = useTranslation();
   const g = usePtmGameLogic(props);
   const ptmSongSelection = usePartyStore((s) => s.ptmSongSelection);
+
+  // 89-dB-Normalisierung + Master-Volume (User-Punkt 4): Der PTM-Screen lief
+  // vorher VÖLLIG roh (volume 1.0, keine Regelung) — im Medley pro Snippet-
+  // Song, sonst pro Song; Embedded-Audio-Songs laufen über das Video-Element.
+  useNormalizedMediaVolume(
+    g.audioSong?.audioUrl ? g.audioRef : g.videoRef,
+    g.audioSong,
+  );
 
   // R111 (user 8): stable callback identities for the memoized GameBackground
   // (the ref objects they close over are stable across renders).
@@ -302,9 +311,10 @@ export function PtmGameScreen(props: Parameters<typeof usePtmGameLogic>[0]) {
         />
       )}
 
-      {/* Progress Bar (bottom) */}
-      <GameProgressBar currentTime={g.currentTime} duration={g.displayDuration} />
-      <TimeDisplay currentTime={g.currentTime} duration={g.displayDuration} />
+      {/* Progress Bar (bottom) — snippet-relative in medley mode (resets
+          per snippet instead of running past the first snippet's end) */}
+      <GameProgressBar currentTime={g.hudCurrentTime} duration={g.hudDuration} />
+      <TimeDisplay currentTime={g.hudCurrentTime} duration={g.hudDuration} />
 
       {/* Mic indicator (bottom-left) — shows which player sings on which mic.
           currentPlayer feeds the LIVE singer: the store roster is static

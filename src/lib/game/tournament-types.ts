@@ -75,4 +75,13 @@ export interface TournamentSettings {
   // #5 Genre/Language filter
   filterGenre: string;
   filterLanguage: string;
+  // ── Tournament singing devices (user spec) ──
+  // TWO shared microphones usable by all duelists + the per-player input
+  // choice. Companion-chosen players ALWAYS sing via their companion;
+  // mic-chosen players get one of the two mics at duel start.
+  tournamentMic1Id?: string | null;
+  tournamentMic1Name?: string | null;
+  tournamentMic2Id?: string | null;
+  tournamentMic2Name?: string | null;
+  tournamentPlayerInputs?: Record<string, 'mic' | 'companion'>;
 }

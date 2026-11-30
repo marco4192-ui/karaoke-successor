@@ -16,6 +16,7 @@ import { PtmPlayerRanking } from '@/components/game/ptm-player-ranking';
 import { PtmHudPlayerScore } from '@/components/game/ptm-hud-player-score';
 import { useCptmGameLogic } from '@/components/game/cptm-game-hook';
 import { usePartyStore } from '@/lib/game/party-store';
+import { useNormalizedMediaVolume } from '@/hooks/use-normalized-media-volume';
 import type { PtmPlayer } from '@/components/game/ptm-types';
 
 // Re-export types for backward compatibility
@@ -48,6 +49,13 @@ function toPtmPlayers(players: Parameters<typeof useCptmGameLogic>[0]['players']
 export function CptmGameScreen(props: Parameters<typeof useCptmGameLogic>[0]) {
   const { t } = useTranslation();
   const g = useCptmGameLogic(props);
+
+  // 89-dB-Normalisierung + Master-Volume (User-Punkt 4): CPTM lief vorher
+  // VÖLLIG roh (volume 1.0) — jetzt pro (Medley-)Snippet-Song geregelt.
+  useNormalizedMediaVolume(
+    g.audioSong?.audioUrl ? g.audioRef : g.videoRef,
+    g.audioSong,
+  );
   const cptmSongSelection = usePartyStore((s) => s.cptmSongSelection);
   const cptmSettings = usePartyStore((s) => s.cptmSettings);
   const cptmDifficulty = cptmSettings?.difficulty ?? 'medium';
@@ -412,9 +420,10 @@ export function CptmGameScreen(props: Parameters<typeof useCptmGameLogic>[0]) {
         />
       )}
 
-      {/* Progress Bar (bottom) */}
-      <GameProgressBar currentTime={g.currentTime} duration={g.displayDuration} />
-      <TimeDisplay currentTime={g.currentTime} duration={g.displayDuration} />
+      {/* Progress Bar (bottom) — snippet-relative in medley mode (resets
+          per snippet instead of running past the first snippet's end) */}
+      <GameProgressBar currentTime={g.hudCurrentTime} duration={g.hudDuration} />
+      <TimeDisplay currentTime={g.hudCurrentTime} duration={g.hudDuration} />
     </div>
   );
 }

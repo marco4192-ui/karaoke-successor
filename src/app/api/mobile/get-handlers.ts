@@ -7,6 +7,7 @@ import {
   persistentProfileByIp,
   latestPitchData,
   mutableState,
+  getLatestBrScores,
   getUniqueConnectionCode,
   cleanupInactiveClients,
   getQueueByCompanion,
@@ -298,6 +299,61 @@ export async function handleGetRequest(request: NextRequest): Promise<Response> 
         success: true,
         pitches,
       });
+    }
+
+    case 'servertime': {
+      // 6.2: cheap clock-sync probe for phone-side BR scoring. The phone
+      // records t0 before the fetch and t1 after, then estimates the desktop
+      // clock offset as serverNow − (t0+t1)/2 (NTP-style, assumes symmetric
+      // latency). Recalibrated every ~10 s while BR-active.
+      return Response.json({ ok: true, now: Date.now() });
+    }
+
+    case 'brnotes': {
+      // 6.2: the CURRENT Battle-Royale round's windowed notes + scoring
+      // normalization + play anchor, pushed by the desktop once per round
+      // (POST type 'br-round-notes'). Phones pull this when the roundKey
+      // changes and evaluate pitch locally.
+      const stored = mutableState.brRoundNotes;
+      if (!stored) {
+        return Response.json({
+          ok: true,
+          roundKey: null,
+          songId: '',
+          notes: [],
+          startAudioMs: 0,
+          roundStartClock: 0,
+          scoring: null,
+        });
+      }
+      return Response.json({
+        ok: true,
+        roundKey: stored.roundKey,
+        songId: stored.songId,
+        notes: stored.notes,
+        startAudioMs: stored.startAudioMs,
+        roundStartClock: stored.roundStartClock,
+        scoring: stored.scoring,
+      });
+    }
+
+    case 'brscores': {
+      // 6.2: HTTP fallback for the desktop's br-score ingestion — the latest
+      // ABSOLUTE phone score per profileId. Only polled by the desktop while
+      // its br-score socket feed is down (probe pattern, like getpitch).
+      const scores: Record<string, { roundKey: string; score: number; hitRate: number; ts: number }> = {};
+      getLatestBrScores().forEach((entry, _clientId) => {
+        if (!entry.profileId) return;
+        // Last write wins per profile — a re-registered phone (new clientId)
+        // simply overwrites its own earlier pushes.
+        scores[entry.profileId] = {
+          roundKey: entry.roundKey,
+          score: entry.score,
+          hitRate: entry.hitRate,
+          ts: entry.ts,
+        };
+      });
+      return Response.json({ ok: true, scores });
     }
 
     case 'gamestate':
