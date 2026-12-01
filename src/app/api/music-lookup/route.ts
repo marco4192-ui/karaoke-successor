@@ -62,9 +62,11 @@ interface LookupRequest {
   customGenres?: string[];
 }
 
-export type LookupSource = 'itunes' | 'deezer' | 'musicbrainz';
+// NOTE: intentionally NOT exported — route files may only export HTTP
+// handlers; nothing outside this file consumes these types (checked).
+type LookupSource = 'itunes' | 'deezer' | 'musicbrainz';
 
-export interface LookupResult {
+interface LookupResult {
   songId: string;
   genre?: string;
   genreConfidence?: number;

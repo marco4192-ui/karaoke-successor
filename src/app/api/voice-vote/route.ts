@@ -25,7 +25,10 @@ const MAX_AUDIO_BYTES = 4 * 1024 * 1024;
  * "Sway", "two" → "too", "three" → "Free"). CJK numerals are included
  * because the multilingual model occasionally answers in Chinese.
  */
-export function extractVoteNumber(text: string): number | null {
+// NOTE: intentionally NOT exported — Next.js route files may only export
+// HTTP handlers (GET/POST/…); any other export fails the generated route
+// type check during `next build`.
+function extractVoteNumber(text: string): number | null {
   const normalized = text
     .toLowerCase()
     .replace(/[.,!?;:„“"']/g, ' ')
