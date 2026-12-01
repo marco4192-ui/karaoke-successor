@@ -604,8 +604,19 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
       !!gamePlayers?.length &&
       ((!!deviceAssignment?.p1Companion && gamePlayers[0]?.id === profile.id) ||
        (!!deviceAssignment?.p2Companion && gamePlayers[1]?.id === profile.id));
-    return isMyTurn || isBrActivePlayer || isMedleyActivePlayer || isStandardCompanionSinger;
-  }, [profile, gameState.isPlaying, gameState.isPartyModeActive, isConnected, singalongTurn, cptmTurn, brGameData, medleyGameData, deviceAssignment, gamePlayers]);
+    // Tournament-Duell (User-Report): Das Turnier ist ein Party-Modus, sein
+    // Duell läuft aber über die STANDARD-GameScreen — der Master-Sync reicht
+    // players + deviceAssignment während des Duells durch (Ausnahme von der
+    // R61/2-Sterilisierung). Gated auf tournamentMatchId + gameMode 'duel',
+    // damit stale Standard-Roster im Party-Kontext weiter ignoriert werden.
+    const isTournamentCompanionSinger =
+      !!gameState.tournamentMatchId &&
+      gameState.gameMode === 'duel' &&
+      !!gamePlayers?.length &&
+      ((!!deviceAssignment?.p1Companion && gamePlayers[0]?.id === profile.id) ||
+       (!!deviceAssignment?.p2Companion && gamePlayers[1]?.id === profile.id));
+    return isMyTurn || isBrActivePlayer || isMedleyActivePlayer || isStandardCompanionSinger || isTournamentCompanionSinger;
+  }, [profile, gameState.isPlaying, gameState.isPartyModeActive, gameState.gameMode, gameState.tournamentMatchId, isConnected, singalongTurn, cptmTurn, brGameData, medleyGameData, deviceAssignment, gamePlayers]);
 
   const autoSingDoneRef = useRef(false);
   useEffect(() => {
@@ -1054,6 +1065,8 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
             currentPitch={currentPitch}
             isMicListening={isListening}
             brScoring={brScoring}
+            brNotes={brScoring.roundNotes}
+            brGetSongPos={brScoring.getSongPos}
             queue={data.queue}
             slotsRemaining={data.slotsRemaining}
             onRemoveFromQueue={data.removeFromQueue}

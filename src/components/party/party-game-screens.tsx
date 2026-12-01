@@ -24,7 +24,7 @@ import { getRandomChallenge } from '@/lib/game/rate-my-song-ranking';
 import { toast } from '@/hooks/use-toast';
 import { preparePtmNextSong } from '@/lib/game/ptm-next-song';
 import type { Screen } from '@/types/screens';
-import { freqNumberToLabel, trimSongToShortMode, pickRandomVotingSongs, buildGameSetupResult } from './party-game-helpers';
+import { freqNumberToLabel, prepareTournamentShortMode, pickRandomVotingSongs, buildGameSetupResult } from './party-game-helpers';
 
 interface PartyGameScreensProps {
   screen: Screen;
@@ -376,7 +376,9 @@ export function PartyGameScreens({ screen, setScreen }: PartyGameScreensProps) {
   }, [screen, handlePlayTournamentMatch, micOverlay]);
 
   // #1 #2 #5 #6 Helper: Pick a tournament song (no repeats, filter, trim duration)
-  const pickTournamentSong = useCallback((): import('@/types/game').Song | null => {
+  // Short-Mode nutzt jetzt die Medley-Anker-Logik (prepareTournamentShortMode):
+  // Start 3 s vor der ersten Note bzw. am #MEDLEYSTARTBEAT — nie am Songanfang.
+  const pickTournamentSong = useCallback(async (): Promise<import('@/types/game').Song | null> => {
     const bracket = party.tournamentBracket;
     if (!bracket) return null;
 
@@ -396,20 +398,18 @@ export function PartyGameScreens({ screen, setScreen }: PartyGameScreensProps) {
     if (available.length === 0) return null;
 
     const chosen = available[Math.floor(Math.random() * available.length)];
+    party.addTournamentUsedSongId(chosen.id);
 
-    // #1 Trim song duration for short mode
+    // #1 Trim song duration for short mode (vocal-anchored, like the Medley)
     if (party.tournamentSongDuration === 60) {
-      const trimmed = trimSongToShortMode(chosen);
-      party.addTournamentUsedSongId(chosen.id);
-      return trimmed;
+      return prepareTournamentShortMode(chosen);
     }
 
-    party.addTournamentUsedSongId(chosen.id);
     return chosen;
   }, [party, getTournamentPool]);
 
   // ── Launch the selected tournament match (invoked by the starting screen's Start button) ──
-  const launchTournamentMatch = useCallback(() => {
+  const launchTournamentMatch = useCallback(async () => {
     if (!micOverlay) return;
 
     const match = party.currentTournamentMatch;
@@ -482,10 +482,16 @@ export function PartyGameScreens({ screen, setScreen }: PartyGameScreensProps) {
 
     setGameMode('duel');
 
-    // #8 Use voted song if available, otherwise pick randomly
+    // #8 Use voted song if available, otherwise pick randomly.
+    // Short-Mode: BOTH paths get the Medley anchor (3 s before the first
+    // note / #MEDLEYSTARTBEAT) — a voted song previously played from the
+    // song start (long intro) while random picks were merely clamped.
     const votedSong = party.tournamentVotedSong;
     party.setTournamentVotedSong(null);
-    const song = votedSong || pickTournamentSong();
+    const baseSong = votedSong ?? await pickTournamentSong();
+    const song = baseSong && party.tournamentSongDuration === 60
+      ? await prepareTournamentShortMode(baseSong)
+      : baseSong;
     if (song) {
       setSong(song);
       setScreen('game');
@@ -767,9 +773,11 @@ export function PartyGameScreens({ screen, setScreen }: PartyGameScreensProps) {
               color: match.player2.color,
             });
             setGameMode('duel');
-            const song = pickTournamentSong();
-            if (song) setSong(song);
-            setScreen('game');
+            void (async () => {
+              const song = await pickTournamentSong();
+              if (song) setSong(song);
+              setScreen('game');
+            })();
           }}
           onAbortHandled={() => {
             party.setTournamentMatchAborted(false);

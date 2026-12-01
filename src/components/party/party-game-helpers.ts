@@ -89,6 +89,52 @@ export function trimSongToShortMode(song: Song): Song {
   return { ...song, start: startTime, end: endTime };
 }
 
+/**
+ * Tournament Short-Mode — Medley-Anker-Logik (User-Report):
+ * Der 60s-Ausschnitt startet NICHT mehr am Songanfang (oft lange Intros),
+ * sondern exakt wie ein Medley-Snippet:
+ *   1. #MEDLEYSTARTBEAT (beat → ms via BPM/GAP), wenn definiert
+ *   2. sonst 3 s VOR der ersten Gesangsnote (GAP-Anker ohne Lyrics)
+ * Das Ende bleibt Start + 60 s (am Songende geklemmt).
+ *
+ * Async, weil der Pool nur Song-Summaries trägt — Lyrics werden bei Bedarf
+ * nachgeladen (IndexedDB/Tauri), damit die erste Note wirklich bekannt ist.
+ * Der vorbereitete Song bringt die Lyrics gleich mit (GameScreen spart sich
+ * das erneute Laden).
+ */
+export async function prepareTournamentShortMode(song: Song): Promise<Song> {
+  let prepared = song;
+  if (!prepared.lyrics || prepared.lyrics.length === 0) {
+    try {
+      const { loadSongLyrics } = await import('@/lib/game/song-lyrics-loader');
+      const lyrics = await loadSongLyrics(prepared);
+      if (lyrics.length > 0) {
+        prepared = { ...prepared, lyrics };
+      }
+    } catch {
+      /* non-critical — GAP anchor below */
+    }
+  }
+
+  const hasStartBeat = prepared.medleyStartBeat !== undefined && (prepared.bpm || 0) > 0;
+  const beatMs = 15000 / (prepared.bpm || 120);
+  const start = hasStartBeat
+    ? Math.max(0, (prepared.gap || 0) + (prepared.medleyStartBeat as number) * beatMs)
+    : vocalAnchoredStartMs(prepared);
+  const end = Math.min(start + 60000, prepared.end || prepared.duration || start + 60000);
+  return { ...prepared, start, end };
+}
+
+/** 3 s vor der ersten Gesangsnote (Lyrics-Notiz), sonst GAP-Anker. */
+function vocalAnchoredStartMs(song: Song): number {
+  const firstNote = song.lyrics?.[0]?.notes?.[0]?.startTime;
+  const anchor = typeof firstNote === 'number' && firstNote > 0
+    ? firstNote
+    : (song.gap || 0);
+  return Math.max(0, anchor - 3000);
+}
+
+
 // ─── Voting Song Picker ──────────────────────────────────────────────────────
 
 /** Pick random songs from the non-duet pool for voting, applying optional genre/language/combined/releaseYear filters */

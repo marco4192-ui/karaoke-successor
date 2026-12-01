@@ -1067,7 +1067,18 @@ export default function AfterTenKaraoke() {
               // gesetzt (leere Liste / null überschreiben den Server-Merge) —
               // Turn-Modi tragen ihre Roster selbst (cptmTurn, singalongTurn,
               // brGameData, medleyGameData, Tournament-Bracket).
-              ...(isPartyActiveDirect ? { players: [], deviceAssignment: null } : {}),
+              // AUSNAHME — Turnier-Duell (User-Report): Ein laufendes
+              // Tournament-Duell läuft über die STANDARD-GameScreen mit
+              // frischen players + deviceAssignment (launchTournamentMatch
+              // setzt beide explizit pro Duell). Die Sterilisierung löschte
+              // sie im 2s-Push — die Companion-App startete ihr Mikro nie
+              // (keine „Mikro aktiv"-Karte) und der Companion-Sänger blieb
+              // stumm. Während des Duells werden beide Keys daher
+              // durchgereicht; die Phone-Seite gated zusätzlich auf
+              // tournamentMatchId + gameMode 'duel'.
+              ...(isPartyActiveDirect && !(screen === 'game' && !!partyNow.currentTournamentMatch)
+                ? { players: [], deviceAssignment: null }
+                : {}),
               currentScreen: screen,
               partyGameMode: partyNow.selectedGameMode || null,
               votingSongs: screen === 'song-voting' ? partyNow.votingSongs : [],

@@ -51,10 +51,17 @@ interface UseMobileBrScoringReturn {
   onPitch: boolean;
   /** Whether local scoring currently runs for THIS phone. */
   active: boolean;
+  /** 6.4: the loaded round notes ([startMs, durationMs, pitch, golden?]) —
+   * feeds the phone-side mini note stream (empty until the fetch lands). */
+  roundNotes: BrNoteTuple[];
+  /** 6.4: stable callback — the DESKTOP-timeline song position in ms (or
+   * null while unanchored). The note-stream component polls this with its
+   * own rAF cadence instead of a per-frame React state. */
+  getSongPos: () => number | null;
 }
 
 /** Note tuple as delivered by GET brnotes: [startMs, durationMs, pitch, flags]. */
-type BrNoteTuple = [number, number, number, number?];
+export type BrNoteTuple = [number, number, number, number?];
 
 /** Clock-sync recalibration cadence while BR-active (spec: ~10 s). */
 const CLOCK_CALIBRATION_MS = 10_000;
@@ -131,6 +138,9 @@ export function useMobileBrScoring({
   const [score, setScore] = useState(0);
   const [hitRate, setHitRate] = useState(0);
   const [onPitch, setOnPitch] = useState(false);
+  // 6.4: notes as React state for the mini note stream (set once per round —
+  // cheap; the stream component re-renders on its own position ticker).
+  const [roundNotes, setRoundNotes] = useState<BrNoteTuple[]>([]);
 
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -196,6 +206,7 @@ export function useMobileBrScoring({
       anchorRef.current = null;
       roundKeyRef.current = null;
       roundNumRef.current = null;
+      setRoundNotes([]);
       resetAccumulation();
       return;
     }
@@ -243,6 +254,7 @@ export function useMobileBrScoring({
         roundNumRef.current = nextRoundNum;
         roundKeyRef.current = data.roundKey;
         notesRef.current = notes;
+        setRoundNotes(notes);
         const sc = data.scoring as { pointsPerMs?: number; goldenPointsPerMs?: number; tolerance?: number } | null;
         scoringRef.current = sc && typeof sc.pointsPerMs === 'number' && sc.pointsPerMs > 0
           ? {
@@ -411,5 +423,15 @@ export function useMobileBrScoring({
     return () => clearInterval(iv);
   }, [active, clientId, sendBrScore]);
 
-  return { score, hitRate, onPitch, active };
+  // 6.4: desktop-timeline song position for the mini note stream. Reads the
+  // same anchor + clock offset the scoring path uses — a single source of
+  // truth (the 2s re-anchor drift/pause correction applies here too).
+  const getSongPos = useCallback((): number | null => {
+    const anchor = anchorRef.current;
+    if (!anchor) return null;
+    const desktopNow = Date.now() + clockOffsetRef.current;
+    return anchor.currentAudioMs + (desktopNow - anchor.currentClock);
+  }, []);
+
+  return { score, hitRate, onPitch, active, roundNotes, getSongPos };
 }

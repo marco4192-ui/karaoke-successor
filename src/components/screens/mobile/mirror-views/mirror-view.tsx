@@ -19,6 +19,7 @@ import type {
   DailyProfileState,
   JukeboxMirrorState,
 } from '../mobile-types';
+import type { BrNoteTuple } from '@/hooks/use-mobile-br-scoring';
 
 // ===================== Lite-Ansichten =====================
 import { MirrorHomeLite } from './mirror-home-lite';
@@ -63,6 +64,10 @@ export interface MirrorViewProps {
    *  computed ON THIS PHONE by use-mobile-br-scoring — rendered by the BR
    *  in-game mirror's own-card feedback. */
   brScoring?: { score: number; hitRate: number; onPitch: boolean; active: boolean };
+  /** 6.4: the loaded BR round notes — feeds the phone-side mini note stream. */
+  brNotes?: BrNoteTuple[];
+  /** 6.4: stable callback → desktop-timeline song position (ms) or null. */
+  brGetSongPos?: () => number | null;
 
   // Warteschlange & Daten
   queue: QueueItem[];
@@ -223,6 +228,8 @@ export const MirrorView: React.FC<MirrorViewProps> = function MirrorView({
   currentPitch,
   isMicListening,
   brScoring,
+  brNotes,
+  brGetSongPos,
   queue,
   slotsRemaining,
   onRemoveFromQueue,
@@ -635,6 +642,8 @@ export const MirrorView: React.FC<MirrorViewProps> = function MirrorView({
             currentPitch={currentPitch ?? null}
             isMicListening={isMicListening ?? false}
             brScoring={brScoring ?? null}
+            brNotes={brNotes}
+            brGetSongPos={brGetSongPos}
             onNavigate={onNavigate}
             onSendDesktopCommand={onSendDesktopCommand}
             isRemoteLocked={isRemoteLocked}
