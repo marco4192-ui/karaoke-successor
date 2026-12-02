@@ -1,26 +1,31 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import type { BrNoteTuple } from '@/hooks/use-mobile-br-scoring';
+import type { BrNoteTuple, BrNoteVisuals } from '@/hooks/use-mobile-br-scoring';
 import type { PitchData } from '../mobile-types';
 
-// ===================== 6.4 — BR MINI NOTE STREAM (Companion) =====================
+// ===================== R122: BR MINI NOTE STREAM (Companion) =====================
 //
-// User report: the BR "pitch barometer" (note label + Hz + on-pitch chip) gave
-// NO hint whether the singer was too high or too low. This component renders a
-// real (miniature) note stream on the phone — the same visual language as the
-// desktop highway:
+// User-Wunsch: der Stream soll aussehen wie der auf der Main App —
 //
-//   - Target notes fly right→left towards the sing line (16% from left).
-//   - A semitone grid (left edge labels C/D/E/…) gives the scale orientation.
-//   - The live pitch dot shows WHERE you actually sing.
-//   - Off-pitch but in range: the dot sits visibly above/below the target bar.
-//   - Off-pitch beyond the visible range: the dot clamps to the edge and a
-//     badge shows the direction + distance in semitones ("↑ 3 zu hoch").
+//   • Getroffene Noten FÄRBEN SICH EIN (Cyan wie die BR-Desktop-Bahn,
+//     Goldnoten golden). Der Fill wächst Singstar-artig von links, während
+//     die Sing-Linie die Note passiert — fill = getroffene Dauer (aus dem
+//     lokalen Scoring-Pfad, rAF-Präzision).
+//   • Verfehlt endende Noten (kein einziger Treffer) werden GEISTER:
+//     transparenter Balken mit gestricheltem Rand.
+//   • Die GESANGSLINIE (eigener Pitch-Verlauf) läuft als dünne Linie in den
+//     Vergangenheitsbereich — bewusst OHNE Indikator: kein Pitch-Punkt,
+//     kein „zu hoch/zu niedrig"-Badge, kein ♩-Delta. Perfekten Gesang
+//     liest man aus Treffern (Einfärbung) und Fehlschlägen (Geister) —
+//     und die Linie zeigt, WO man wirklich singt (über/unter der Note).
 //
-// Data source: useMobileBrScoring already fetches the round notes and anchors
-// the desktop timeline (clock-synced). The component polls getSongPos() with
-// its own ~15 Hz ticker — no per-frame React state in the parent.
+// Daten: useMobileBrScoring liefert die Rundennoten + Anker und zeichnet im
+// Frame-Handler (rAF) den visuellen State auf: fill[] (Treffer-Dauer je
+// Note) + trail[] (Pitch-Samples). Diese Komponente pollt getSongPos() und
+// getNoteVisuals() mit ihrem eigenen ~15-Hz-Ticker — kein per-Frame-React-
+// State im Parent. rAF pausiert bei gedimmtem Display — der Interval
+// hält den Stream ehrlich.
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
@@ -45,18 +50,35 @@ const MIN_SPAN = 12;
 /** Ticker cadence for the position poll (ms) — smooth on phones, cheap. */
 const TICK_MS = 66;
 
+/** Hit fill colour — the BR desktop note highway's flat cyan. */
+const HIT_FILL = '#22d3ee';
+/** Golden note fill (desktop parity: gold notes seal in gold). */
+const GOLD_FILL = '#fbbf24';
+/** Gesangslinie stroke — the phone's own pitch trail. */
+const TRAIL_STROKE = '#34d399';
+/** Trail is hidden when the last detection frame is older (mic off). */
+const TRAIL_FRESH_MS = 500;
+/** Gap between trail samples that breaks the line (ms). */
+const TRAIL_GAP_MS = 160;
+/** Trail points older than this behind the sing line are dropped. */
+const TRAIL_BACK_MS = PAST_MS + 120;
+
+const EMPTY_TRAIL: Array<{ t: number; midi: number | null }> = [];
+
 export interface BrNoteStreamProps {
   /** Round notes [startMs, durationMs, pitch, golden?]. */
   notes: BrNoteTuple[];
   /** Stable callback → desktop-timeline song position (ms) or null. */
   getSongPos: () => number | null;
-  /** Live pitch detected on THIS phone. */
+  /** Live pitch detected on THIS phone (only used as pitch-range fallback). */
   currentPitch: PitchData | null;
   /** Whether local scoring is active (round running for this phone). */
   active: boolean;
+  /** R122: live visual state from the scoring frame path (fill + trail). */
+  getNoteVisuals?: () => BrNoteVisuals;
 }
 
-export function BrNoteStream({ notes, getSongPos, currentPitch, active }: BrNoteStreamProps) {
+export function BrNoteStream({ notes, getSongPos, currentPitch, active, getNoteVisuals }: BrNoteStreamProps) {
   const [songPos, setSongPos] = useState<number | null>(null);
 
   // ── Position ticker (~15 Hz): the stream advances smoothly without any
@@ -73,12 +95,17 @@ export function BrNoteStream({ notes, getSongPos, currentPitch, active }: BrNote
     return () => clearInterval(iv);
   }, [active, getSongPos]);
 
-  // ── Notes in the current time window ──
+  // ── Notes in the current time window (index-aligned with the hook's
+  //    fill[] — the filter keeps the ORIGINAL index for the hit lookup). ──
   const windowNotes = useMemo(() => {
-    if (songPos == null || notes.length === 0) return [];
+    if (songPos == null || notes.length === 0) return [] as Array<{ n: BrNoteTuple; idx: number }>;
     const from = songPos - PAST_MS;
     const to = songPos + FUTURE_MS;
-    return notes.filter(n => n[0] < to && n[0] + n[1] > from);
+    const out: Array<{ n: BrNoteTuple; idx: number }> = [];
+    notes.forEach((n, idx) => {
+      if (n[0] < to && n[0] + n[1] > from) out.push({ n, idx });
+    });
+    return out;
   }, [notes, songPos]);
 
   // ── Visible pitch range: min/max of the window's notes ± padding ──
@@ -88,7 +115,7 @@ export function BrNoteStream({ notes, getSongPos, currentPitch, active }: BrNote
     }
     let min = Infinity;
     let max = -Infinity;
-    for (const n of windowNotes) {
+    for (const { n } of windowNotes) {
       if (n[2] < min) min = n[2];
       if (n[2] > max) max = n[2];
     }
@@ -97,37 +124,53 @@ export function BrNoteStream({ notes, getSongPos, currentPitch, active }: BrNote
     return { min: Math.round(center - span / 2), span: Math.round(span) };
   }, [windowNotes, currentPitch]);
 
-  // ── Active target note (for the too-high/too-low hint) ──
-  const activeTarget = useMemo((): BrNoteTuple | null => {
-    if (songPos == null) return null;
-    let best: BrNoteTuple | null = null;
-    for (const n of notes) {
-      if (songPos >= n[0] && songPos < n[0] + n[1]) {
-        if (!best || n[2] > best[2]) best = n; // chords: top line as reference
-      }
-    }
-    return best;
-  }, [notes, songPos]);
-
   const pos = songPos ?? 0;
   const timeToPct = (ms: number) => SING_LINE_PCT + ((ms - pos) / WINDOW_MS) * 100;
   const pitchToPct = (midi: number) =>
     100 - ((midi - pitchRange.min) / pitchRange.span) * 100;
 
-  // ── Live pitch dot + off-range handling ──
-  const sungPitch = currentPitch?.note != null && Number.isFinite(currentPitch.note)
-    ? currentPitch.note
-    : null;
-  const dotVisible = sungPitch != null
-    && sungPitch >= pitchRange.min
-    && sungPitch <= pitchRange.min + pitchRange.span;
-  const dotClampedTop = sungPitch != null && sungPitch > pitchRange.min + pitchRange.span;
-  const dotClampedBottom = sungPitch != null && sungPitch < pitchRange.min;
-  // Semitone distance to the ACTIVE target — the number the user asked for
-  // ("kein Hinweis, ob man zu hoch oder zu niedrig singt").
-  const targetDelta = sungPitch != null && activeTarget
-    ? Math.round(sungPitch - activeTarget[2])
-    : null;
+  // ── R122: live visual state (per-note hit fill + Gesangslinie trail) ──
+  const visuals = getNoteVisuals?.() ?? null;
+  const fillArr = visuals?.fill ?? null;
+  const trail = visuals?.trail ?? EMPTY_TRAIL;
+  const trailFresh = !!visuals && Date.now() - visuals.lastFrameAt < TRAIL_FRESH_MS;
+
+  // ── Gesangslinie: SVG-Polylinien über den Vergangenheitsbereich. Bruch
+  //    bei Stille (midi null) und bei Sample-Lücken. Der neueste Punkt
+  //    klebt an der Sing-Linie — die Linie zeigt die Position OHNE Punkt. ──
+  const trailSegments = useMemo(() => {
+    if (!trailFresh || songPos == null || trail.length < 2) return [] as string[][];
+    const segs: string[][] = [];
+    let cur: string[] = [];
+    let prevT = -Infinity;
+    for (const p of trail) {
+      const gap = p.t - prevT;
+      if (p.midi == null || gap > TRAIL_GAP_MS) {
+        if (cur.length >= 2) segs.push(cur);
+        cur = [];
+        prevT = p.t;
+        continue;
+      }
+      prevT = p.t;
+      let x = SING_LINE_PCT + ((p.t - pos) / WINDOW_MS) * 100;
+      if (x < -1 || p.t < pos - TRAIL_BACK_MS) {
+        // Too old — close the segment (a new one starts on the next point).
+        if (cur.length >= 2) segs.push(cur);
+        cur = [];
+        continue;
+      }
+      // Clock skew can push the newest sample slightly past the line —
+      // clamp so the head "arrives" at the sing line without jitter.
+      x = Math.min(x, SING_LINE_PCT + 0.3);
+      const y = Math.min(98, Math.max(2, pitchToPct(p.midi)));
+      cur.push(`${x.toFixed(2)},${y.toFixed(2)}`);
+    }
+    if (cur.length >= 2) segs.push(cur);
+    return segs;
+  // pitchRange identity changes with the visible notes; trail is mutated in
+  // place (stable identity) — songPos changes every tick drive recompute.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trail, trailFresh, songPos, pitchRange]);
 
   // Semitone gridlines (naturals get a label).
   const gridlines = useMemo(() => {
@@ -169,84 +212,81 @@ export function BrNoteStream({ notes, getSongPos, currentPitch, active }: BrNote
         style={{ left: `${SING_LINE_PCT}%`, boxShadow: '0 0 8px rgba(52,211,153,0.45)' }}
       />
 
-      {/* Target notes */}
-      {windowNotes.map((n, i) => {
+      {/* Target notes — desktop visual language: unreached neutral gray,
+          hit portions fill cyan/gold (Singstar-style, left-to-right as the
+          sing line passes), fully-missed notes become ghosts. */}
+      {windowNotes.map(({ n, idx }, i) => {
         const left = timeToPct(n[0]);
         const width = Math.max(1.5, (n[1] / WINDOW_MS) * 100);
         const isPast = n[0] + n[1] < pos;
         const isActive = pos >= n[0] && pos < n[0] + n[1];
         const golden = n[3] === 1;
+        // Fill: hit duration (fill[idx]) capped by the passed fraction — the
+        // burn follows the sing line, gaps show where nothing was hit.
+        const passedFrac = Math.min(1, Math.max(0, (pos - n[0]) / n[1]));
+        const hitMs = fillArr && idx < fillArr.length ? fillArr[idx] : 0;
+        const fillFrac = fillArr ? Math.min(hitMs / Math.max(1, n[1]), passedFrac) : 0;
+        const missed = !!fillArr && isPast && fillFrac <= 0.001;
         return (
           <div
             key={`${n[0]}-${i}`}
-            className="absolute rounded-[3px] pointer-events-none"
+            className="absolute rounded-[3px] pointer-events-none overflow-hidden"
             style={{
               left: `${left}%`,
               width: `${width}%`,
               top: `calc(${pitchToPct(n[2])}% - 5px)`,
               height: '10px',
-              backgroundColor: golden
-                ? 'rgba(251,191,36,0.75)'
+              backgroundColor: missed ? 'rgba(255,255,255,0.03)' : 'rgba(148,163,184,0.45)',
+              border: missed
+                ? '1px dashed rgba(255,255,255,0.30)'
                 : isActive
-                  ? 'rgba(255,255,255,0.75)'
-                  : 'rgba(148,163,184,0.55)',
-              border: '1px solid rgba(255,255,255,0.25)',
-              opacity: isPast ? 0.35 : 1,
-              boxShadow: isActive ? '0 0 8px rgba(255,255,255,0.35)' : undefined,
+                  ? '1px solid rgba(255,255,255,0.55)'
+                  : '1px solid rgba(255,255,255,0.25)',
+              opacity: isPast ? (missed ? 0.45 : 0.85) : 1,
+              boxShadow: isActive && fillFrac > 0.02
+                ? `0 0 8px ${golden ? 'rgba(251,191,36,0.45)' : 'rgba(34,211,238,0.45)'}`
+                : undefined,
             }}
-          />
+          >
+            {fillFrac > 0.005 && (
+              <div
+                className="absolute left-0 top-0 bottom-0"
+                style={{
+                  width: `${fillFrac * 100}%`,
+                  backgroundColor: golden ? GOLD_FILL : HIT_FILL,
+                  boxShadow: `0 0 6px ${golden ? 'rgba(251,191,36,0.55)' : 'rgba(34,211,238,0.55)'}`,
+                }}
+              />
+            )}
+          </div>
         );
       })}
 
-      {/* Live pitch dot (only while a pitch is detected AND in range) */}
-      {sungPitch != null && dotVisible && (
-        <div
-          className="absolute w-3.5 h-3.5 rounded-full pointer-events-none"
-          style={{
-            left: `${SING_LINE_PCT}%`,
-            top: `calc(${pitchToPct(sungPitch)}% - 7px)`,
-            transform: 'translateX(-50%)',
-            backgroundColor: '#34d399',
-            boxShadow: '0 0 10px rgba(52,211,153,0.9)',
-            border: '2px solid rgba(255,255,255,0.85)',
-          }}
-          data-testid="br-note-stream-dot"
-        />
-      )}
-
-      {/* Off-range indicators: dot clamps to the edge + arrow badge */}
-      {(dotClampedTop || dotClampedBottom) && sungPitch != null && (
-        <div
-          className="absolute pointer-events-none animate-pulse"
-          style={{
-            left: `${SING_LINE_PCT}%`,
-            top: dotClampedTop ? '4px' : 'auto',
-            bottom: dotClampedBottom ? '4px' : 'auto',
-            transform: 'translateX(-50%)',
-          }}
+      {/* Gesangslinie — der eigene Pitch-Verlauf als dünne Linie. Kein
+          Indikator: der Kopf der Linie sitzt an der Sing-Linie, Höhe =
+          tatsächlich gesungener Ton. Läuft links aus dem Fenster heraus. */}
+      {trailSegments.length > 0 && (
+        <svg
+          className="absolute inset-0 h-full w-full pointer-events-none"
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          aria-hidden="true"
         >
-          <div
-            className="flex items-center gap-1 rounded-full bg-red-500/25 border border-red-400/50 px-1.5 py-0.5"
-            data-testid="br-note-stream-offrange"
-          >
-            <span className="text-[10px] leading-none text-red-300">{dotClampedTop ? '▲' : '▼'}</span>
-          </div>
-        </div>
-      )}
-
-      {/* Too high / too low hint: semitone distance to the active target note */}
-      {targetDelta != null && Math.abs(targetDelta) >= 1 && (
-        <div
-          className="absolute top-1.5 right-1.5 pointer-events-none rounded-full px-2 py-0.5 text-[10px] font-bold border"
-          style={{
-            backgroundColor: targetDelta > 0 ? 'rgba(251,146,60,0.18)' : 'rgba(96,165,250,0.18)',
-            borderColor: targetDelta > 0 ? 'rgba(251,146,60,0.45)' : 'rgba(96,165,250,0.45)',
-            color: targetDelta > 0 ? '#fdba74' : '#93c5fd',
-          }}
-          data-testid="br-note-stream-delta"
-        >
-          {targetDelta > 0 ? '↑' : '↓'} {Math.abs(targetDelta)} ♩
-        </div>
+          {trailSegments.map((seg, i) => (
+            <polyline
+              key={i}
+              points={seg.join(' ')}
+              fill="none"
+              stroke={TRAIL_STROKE}
+              strokeWidth={2.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+              opacity={0.9}
+              data-testid="br-note-stream-line"
+            />
+          ))}
+        </svg>
       )}
     </div>
   );

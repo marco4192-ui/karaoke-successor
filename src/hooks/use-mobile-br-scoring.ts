@@ -58,10 +58,29 @@ interface UseMobileBrScoringReturn {
    * null while unanchored). The note-stream component polls this with its
    * own rAF cadence instead of a per-frame React state. */
   getSongPos: () => number | null;
+  /** R122: stable callback → live visual state (per-note hit fill + pitch
+   * trail) for the mini note stream — same frame path as the scoring. */
+  getNoteVisuals: () => BrNoteVisuals;
 }
 
 /** Note tuple as delivered by GET brnotes: [startMs, durationMs, pitch, flags]. */
 export type BrNoteTuple = [number, number, number, number?];
+
+/** R122: Visual-State für den Mini-Notenstream — live aus dem Frame-Handler
+ *  (rAF-Kadenz, volle Präzision statt des ~20-Hz-React-Staates currentPitch).
+ *  Wird von BrNoteStream während seines eigenen 66-ms-Tickers gelesen —
+ *  mutierbares Objekt mit stabiler Identität (bewusst KEIN React-State). */
+export interface BrNoteVisuals {
+  /** Getroffene Gesangs-Dauer je Note (ms), index-gleich zu roundNotes.
+   *  Basis für die Singstar-artige Einfärbung: fill[i]/duration[i] = Anteil. */
+  fill: Float32Array | null;
+  /** Gesangslinie: {t, midi|null} — geringelte Pitch-Samples in rAF-Kadenz
+   *  (null = Stille/Gate zu → Linienunterbrechung). Neueste hinten. */
+  trail: Array<{ t: number; midi: number | null }>;
+  /** Wanduhr des letzten Frames — Frische-Check (Mikro aus → Linie nicht
+   *  einfrieren, sondern ausblenden). */
+  lastFrameAt: number;
+}
 
 /** Clock-sync recalibration cadence while BR-active (spec: ~10 s). */
 const CLOCK_CALIBRATION_MS = 10_000;
@@ -133,6 +152,11 @@ export function useMobileBrScoring({
   const lastScoredPosRef = useRef(-1);
   const onPitchRef = useRef(false);
   const lastPushedScoreRef = useRef(-1);
+
+  // ── R122: mutable visual store (per-note hit fill + pitch trail) ──
+  // Mutated by the frame handler at rAF cadence; read by BrNoteStream via
+  // getNoteVisuals() during its own 66-ms ticker — no React state churn.
+  const visualsRef = useRef<BrNoteVisuals>({ fill: null, trail: [], lastFrameAt: 0 });
 
   // ── Display state (throttled ~5 Hz) ──
   const [score, setScore] = useState(0);
@@ -206,6 +230,8 @@ export function useMobileBrScoring({
       anchorRef.current = null;
       roundKeyRef.current = null;
       roundNumRef.current = null;
+      visualsRef.current.fill = null;
+      visualsRef.current.trail = [];
       setRoundNotes([]);
       resetAccumulation();
       return;
@@ -255,6 +281,9 @@ export function useMobileBrScoring({
         roundKeyRef.current = data.roundKey;
         notesRef.current = notes;
         setRoundNotes(notes);
+        // R122: fresh per-note fill buffer + pitch trail for the round.
+        visualsRef.current.fill = new Float32Array(notes.length);
+        visualsRef.current.trail = [];
         const sc = data.scoring as { pointsPerMs?: number; goldenPointsPerMs?: number; tolerance?: number } | null;
         scoringRef.current = sc && typeof sc.pointsPerMs === 'number' && sc.pointsPerMs > 0
           ? {
@@ -318,14 +347,24 @@ export function useMobileBrScoring({
     }
     // Walk back over overlapping notes (chords) and pick the closest pitch.
     let activeNote: BrNoteTuple | null = null;
+    let activeNoteIdx = -1;
     let bestDist = Infinity;
     for (let i = Math.max(0, lo - OVERLAP_SCAN); i < lo; i++) {
       const n = notes[i];
       if (songPos >= n[0] && songPos < n[0] + n[1]) {
         const dist = frame.note != null ? Math.abs(frame.note - n[2]) : 0;
-        if (dist < bestDist) { bestDist = dist; activeNote = n; }
+        if (dist < bestDist) { bestDist = dist; activeNote = n; activeNoteIdx = i; }
       }
     }
+
+    // R122: Gesangslinien-Sample JEDESMAL aufzeichnen (auch zwischen Noten /
+    // bei Stille — midi null → Linienunterbrechung), VOR dem
+    // Zwischen-Noten-Early-Return. Ringpuffer nach Größe (96 Samples ≈
+    // 1,5–3 s; der Stream zeichnet nur die letzten 750 ms).
+    const visuals = visualsRef.current;
+    visuals.lastFrameAt = Date.now();
+    visuals.trail.push({ t: songPos, midi: frame.note ?? null });
+    if (visuals.trail.length > 96) visuals.trail.splice(0, visuals.trail.length - 96);
 
     if (!activeNote) {
       onPitchRef.current = false;
@@ -359,6 +398,11 @@ export function useMobileBrScoring({
     if (lastScoredPosRef.current >= 0 && dt > 0) {
       const rate = activeNote[3] === 1 ? scoring.goldenPointsPerMs : scoring.pointsPerMs;
       scoreRef.current += rate * dt * accuracy;
+      // R122: Treffer-Dauer für die Einfärbung der Note im Mini-Stream
+      // (jeder Treffer-Anteil füllt — BR-Desktop-Flat-Semantik).
+      if (visuals.fill && activeNoteIdx >= 0 && activeNoteIdx < visuals.fill.length) {
+        visuals.fill[activeNoteIdx] += dt;
+      }
     }
     lastScoredPosRef.current = songPos;
     hitFramesRef.current++;
@@ -433,5 +477,9 @@ export function useMobileBrScoring({
     return anchor.currentAudioMs + (desktopNow - anchor.currentClock);
   }, []);
 
-  return { score, hitRate, onPitch, active, roundNotes, getSongPos };
+  // R122: live visual state (per-note hit fill + pitch trail) — stable
+  // getter; the stream reads it during its own ticker render.
+  const getNoteVisuals = useCallback((): BrNoteVisuals => visualsRef.current, []);
+
+  return { score, hitRate, onPitch, active, roundNotes, getSongPos, getNoteVisuals };
 }

@@ -3,7 +3,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { GameState, MobileView, PitchData } from '../mobile-types';
 import { useTranslation } from '@/lib/i18n/translations';
-import type { BrNoteTuple } from '@/hooks/use-mobile-br-scoring';
+import type { BrNoteTuple, BrNoteVisuals } from '@/hooks/use-mobile-br-scoring';
+import { useVoiceVote } from '@/hooks/use-voice-vote';
 import { BrNoteStream } from './br-note-stream';
 
 // ===================== Props =====================
@@ -26,6 +27,9 @@ interface MirrorBrGameLiteProps {
   brNotes?: BrNoteTuple[];
   /** 6.4: stable callback → desktop-timeline song position (ms) or null. */
   brGetSongPos?: () => number | null;
+  /** R122: stable callback → live visual state (per-note hit fill + pitch
+   *  trail) for the mini note stream. */
+  brGetNoteVisuals?: () => BrNoteVisuals;
   onNavigate: (v: MobileView) => void;
   onSendDesktopCommand: (screen: string) => void;
   // Remote control takeover
@@ -65,7 +69,7 @@ function midiToNoteLabel(note: number | null | undefined): string {
  */
 export function MirrorBrGameLite({
   gameState, profileId, profileName, currentPitch, isMicListening, brScoring,
-  brNotes, brGetSongPos,
+  brNotes, brGetSongPos, brGetNoteVisuals,
   onSendDesktopCommand, isRemoteLocked, remoteLockedBy, onAcquireRemote,
 }: MirrorBrGameLiteProps) {
   const { t } = useTranslation();
@@ -126,89 +130,20 @@ export function MirrorBrGameLite({
   }, [onSendDesktopCommand]);
 
   // ── Sprach-Abstimmung (Voice Vote, ASR): Zahl ansagen statt tippen ──
-  // Die Aufnahme läuft fix 2,5 s — genug für „zwei“ — und wird dann an
-  // /api/voice-vote (z-ai-web-dev-sdk ASR, Server-seitig) gesendet. Da eine
-  // BR-Stimme UNWIDERRUFLICH ist (submitVote: erste Stimme gewinnt), zeigt
-  // die Erkennung erst einen BESTÄTIGUNGS-Schritt (Song-Karte + Abgeben/
-  // Nochmal) — ein verhörter Vote lässt sich so verwerfen.
-  type VoiceVoteState =
-    | { phase: 'idle' }
-    | { phase: 'recording' }
-    | { phase: 'evaluating' }
-    | { phase: 'confirm'; text: string; number: number }
-    | { phase: 'ok'; number: number }
-    | { phase: 'error'; message: string };
-  const [voiceVote, setVoiceVote] = useState<VoiceVoteState>({ phase: 'idle' });
-  const voiceVoteBusy = voiceVote.phase === 'recording' || voiceVote.phase === 'evaluating';
-
-  const blobToBase64 = (blob: Blob): Promise<string> =>
-    new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(blob);
-    });
-
+  // Wiederverwendbarer Hook (use-voice-vote): Aufnahme fix 2,5 s →
+  // /api/voice-vote (z-ai-web-dev-sdk ASR, Server-seitig) → Bestätigungs-
+  // schritt (BR-Stimmen sind UNWIDERRUFLICH — submitVote: erste Stimme
+  // gewinnt), dann br_vote:<index>:<profileId> über den Command-Weg.
   const castVoiceVote = useCallback((number: number) => {
     if (!profileId) return;
-    haptic();
-    setVoiceVote({ phase: 'ok', number });
     onSendDesktopCommand(`br_vote:${number - 1}:${profileId}`);
   }, [profileId, onSendDesktopCommand]);
 
-  const startVoiceVote = useCallback(async () => {
-    if (!profileId || voiceVoteBusy) return;
-    haptic();
-    setVoiceVote({ phase: 'recording' });
-    try {
-      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-        throw new Error('no_media');
-      }
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const chunks: Blob[] = [];
-      const mime = typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported?.('audio/webm;codecs=opus')
-        ? 'audio/webm;codecs=opus'
-        : undefined;
-      const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-      recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
-      recorder.onstop = () => {
-        stream.getTracks().forEach(tr => tr.stop());
-        setVoiceVote({ phase: 'evaluating' });
-        void (async () => {
-          try {
-            const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
-            const base64 = await blobToBase64(blob);
-            const res = await fetch('/api/voice-vote', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ audio: base64, maxOptions: brVoteOptions.length || 3 }),
-            });
-            if (!res.ok) throw new Error('http');
-            const data = await res.json() as { ok: boolean; text?: string; number?: number; error?: string };
-            if (data.ok && typeof data.number === 'number') {
-              // Confirm step: the vote is IRREVOCABLE — show what was heard
-              // + the chosen song before casting.
-              setVoiceVote({ phase: 'confirm', text: data.text ?? '', number: data.number });
-            } else {
-              setVoiceVote({
-                phase: 'error',
-                message: data.error === 'no_number' || data.error === 'empty_transcript'
-                  ? (t('mobile.voiceVoteNotFound') || 'No number detected — clearly say 1, 2 or 3')
-                  : (t('mobile.voiceVoteError') || 'Speech recognition failed'),
-              });
-            }
-          } catch {
-            setVoiceVote({ phase: 'error', message: t('mobile.voiceVoteError') || 'Speech recognition failed' });
-          }
-        })();
-      };
-      recorder.start();
-      // Fixe 2,5 s Aufnahme — bewusst KEIN Stop-Button (Party-Tauglichkeit).
-      setTimeout(() => { if (recorder.state !== 'inactive') recorder.stop(); }, 2500);
-    } catch {
-      setVoiceVote({ phase: 'error', message: t('mobile.voiceVoteError') || 'Speech recognition failed' });
-    }
-  }, [profileId, voiceVoteBusy, brVoteOptions.length, t]);
+  const voiceVote = useVoiceVote({
+    maxOptions: () => brVoteOptions.length || 3,
+    onCast: castVoiceVote,
+  });
+  const voiceVoteBusy = voiceVote.busy;
 
   // ── Haptic when the round starts (status flips to 'playing') ──
   const prevPlayingRef = useRef(false);
@@ -354,27 +289,27 @@ export function MirrorBrGameLite({
 
               {/* Sprach-Vote (ASR): Zahl ansagen statt tippen — nutzt das
                   freie Mikro (während des Votings singt niemand). */}
-              {voiceVote.phase === 'confirm' ? (
+              {voiceVote.ui.phase === 'confirm' ? (
                 <div
                   className="flex flex-col gap-2 rounded-xl border border-emerald-400/40 bg-emerald-500/10 px-3 py-2.5"
                   data-testid="br-mirror-voice-confirm"
                 >
                   <p className="text-[10px] text-white/60 truncate">
-                    🎙 {(t('mobile.voiceVoteRecognized') || 'Heard: "{text}"').replace('{text}', voiceVote.text)}
+                    🎙 {(t('mobile.voiceVoteRecognized') || 'Heard: "{text}"').replace('{text}', voiceVote.ui.text)}
                   </p>
                   <p className="text-sm font-semibold text-emerald-200 truncate">
-                    {voiceVote.number}. {brVoteOptions[voiceVote.number - 1]?.songName}
+                    {voiceVote.ui.number}. {brVoteOptions[voiceVote.ui.number - 1]?.songName}
                   </p>
                   <div className="flex gap-2">
                     <button
-                      onClick={() => castVoiceVote(voiceVote.number)}
+                      onClick={() => voiceVote.confirm()}
                       className="flex-1 rounded-lg py-2 text-xs font-bold bg-emerald-500/25 border border-emerald-400/50 text-emerald-200 active:scale-[0.98] transition-all"
                       data-testid="br-mirror-voice-confirm-btn"
                     >
                       ✓ {t('mobile.voiceVoteConfirm') || 'Cast vote'}
                     </button>
                     <button
-                      onClick={() => { haptic(); setVoiceVote({ phase: 'idle' }); }}
+                      onClick={() => voiceVote.reset()}
                       className="flex-1 rounded-lg py-2 text-xs font-semibold bg-white/5 border border-white/15 text-white/60 active:scale-[0.98] transition-all"
                     >
                       ↻ {t('mobile.voiceVoteRetry') || 'Try again'}
@@ -383,34 +318,34 @@ export function MirrorBrGameLite({
                 </div>
               ) : (
                 <button
-                  onClick={() => { void startVoiceVote(); }}
+                  onClick={() => voiceVote.start()}
                   disabled={voiceVoteBusy}
                   className={`flex items-center justify-center gap-2 w-full rounded-xl px-3 py-2.5 border transition-all active:scale-[0.98] ${
-                    voiceVote.phase === 'recording'
+                    voiceVote.ui.phase === 'recording'
                       ? 'bg-red-500/20 border-red-400/50 text-red-200 animate-pulse'
                       : 'bg-white/5 border-white/15 text-white/70 active:bg-white/10'
                   } ${voiceVoteBusy ? 'opacity-70' : ''}`}
                   data-testid="br-mirror-voice-vote"
                   aria-label={t('mobile.voiceVoteButton') || 'Voice vote'}
                 >
-                  <span className="text-base">{voiceVote.phase === 'recording' ? '⏺' : '🎙'}</span>
+                  <span className="text-base">{voiceVote.ui.phase === 'recording' ? '⏺' : '🎙'}</span>
                   <span className="text-xs font-semibold">
-                    {voiceVote.phase === 'recording'
+                    {voiceVote.ui.phase === 'recording'
                       ? (t('mobile.voiceVoteListening') || 'Listening… Say 1, 2 or 3')
-                      : voiceVote.phase === 'evaluating'
+                      : voiceVote.ui.phase === 'evaluating'
                         ? '…'
                         : (t('mobile.voiceVoteButton') || 'Voice vote')}
                   </span>
                 </button>
               )}
-              {voiceVote.phase === 'ok' && (
+              {voiceVote.ui.phase === 'ok' && (
                 <p className="text-[10px] text-emerald-300/80 truncate" data-testid="br-mirror-voice-result">
-                  ✓ {brVoteOptions[voiceVote.number - 1]?.songName}
+                  ✓ {brVoteOptions[voiceVote.ui.number - 1]?.songName}
                 </p>
               )}
-              {voiceVote.phase === 'error' && (
+              {voiceVote.ui.phase === 'error' && (
                 <p className="text-[10px] text-red-300/80" data-testid="br-mirror-voice-error">
-                  {voiceVote.message}
+                  {voiceVote.ui.message}
                 </p>
               )}
             </div>
@@ -489,10 +424,11 @@ export function MirrorBrGameLite({
                 style={{ width: `${Math.min(100, Math.max(2, volume * 100))}%` }}
               />
             </div>
-            {/* 6.4: own mini note stream (User-Report: the old barometer showed
-                hits but never WHERE you missed). Real notes fly right→left
-                against the sing line; the pitch dot sits at the sung note,
-                the delta badge answers too-high/too-low in semitones. */}
+            {/* R122: own mini note stream — Desktop-Sprache: Getroffene Noten
+                füllen cyan (Goldnoten golden), während die Sing-Linie sie
+                passiert; verfehlte Noten werden Geister; die GESANGSLINIE
+                läuft als dünne Linie mit (ohne Punkt/Delta-Indikator).
+                Fill + Linie kommen aus dem Scoring-Frame-Pfad (rAF-Präzision). */}
             {scoringActive && brNotes && brNotes.length > 0 && brGetSongPos && (
               <div className="mt-3">
                 <BrNoteStream
@@ -500,6 +436,7 @@ export function MirrorBrGameLite({
                   getSongPos={brGetSongPos}
                   currentPitch={currentPitch ?? null}
                   active={scoringActive}
+                  getNoteVisuals={brGetNoteVisuals}
                 />
               </div>
             )}

@@ -1067,6 +1067,7 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
             brScoring={brScoring}
             brNotes={brScoring.roundNotes}
             brGetSongPos={brScoring.getSongPos}
+            brGetNoteVisuals={brScoring.getNoteVisuals}
             queue={data.queue}
             slotsRemaining={data.slotsRemaining}
             onRemoveFromQueue={data.removeFromQueue}
@@ -1226,8 +1227,14 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
       ) : null}
 
       {/* ====== TOURNAMENT VOTE OVERLAY ====== */}
+      {/* R122 (User-Report): Das Voting-Overlay lag auf gleicher Höhe wie die
+          Mic-Status-Karte (Gesangsanzeiger/Screen-stay-alive) und wurde von
+          ihr VERDECKT (z-50 unter z-[55]). Wenn die Karte sichtbar ist
+          (shouldSingNow), rückt das Voting darüber — beide Overlays liegen
+          jetzt gestapelt statt übereinander. */}
       {isConnected && profile && gameState.isPlaying && gameState.gameMode === 'duel' && gameState.tournamentMatchId && !votedMatchIds.has(gameState.tournamentMatchId) && (
         <MobileTournamentVote
+          raised={shouldSingNow}
           onVote={(side) => {
             if (!clientId || !gameState.tournamentMatchId) return;
             setVotedMatchIds(prev => new Set(prev).add(gameState.tournamentMatchId!));

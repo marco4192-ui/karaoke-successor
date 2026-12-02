@@ -10,13 +10,28 @@ import { useTranslation } from '@/lib/i18n/translations';
 
 export interface MobileTournamentVoteProps {
   onVote: (playerSide: 1 | 2) => void;
+  /** R122: true, solange die Mic-Status-Karte (Gesangsanzeiger/Screen-stay-
+   *  alive, fixed bottom 4.75rem, z-[55]) sichtbar ist — das Voting rückt
+   *  dann ÜBER die Karte statt hinter ihr zu verschwinden. */
+  raised?: boolean;
 }
 
-export function MobileTournamentVote({ onVote }: MobileTournamentVoteProps) {
+export function MobileTournamentVote({ onVote, raised }: MobileTournamentVoteProps) {
   const { t } = useTranslation();
 
   return (
-    <div className="fixed bottom-16 left-4 right-4 z-50 bg-zinc-900/95 backdrop-blur-sm border border-rose-500/30 rounded-2xl p-4 shadow-2xl">
+    <div
+      className="fixed left-4 right-4 z-50 bg-zinc-900/95 backdrop-blur-sm border border-rose-500/30 rounded-2xl p-4 shadow-2xl"
+      style={{
+        // Basis wie die Mic-Status-Karte (bottom 4.75rem + Safe-Area — die
+        // alte bottom-16-Klasse ignorierte die iOS-Safe-Area). Raised: über
+        // der Karte (Kartenhöhe ~90-110px inkl. Badges + Luft → 12 rem).
+        bottom: raised
+          ? 'calc(12rem + env(safe-area-inset-bottom))'
+          : 'calc(4.75rem + env(safe-area-inset-bottom))',
+        transition: 'bottom 250ms ease',
+      }}
+    >
       <div className="text-center mb-3">
         <span className="text-2xl">❤️</span>
         <p className="text-sm font-bold text-white mt-1">{t('mobile.tournamentVoteTitle')}</p>
