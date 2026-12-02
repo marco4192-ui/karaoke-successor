@@ -277,8 +277,15 @@ export function MirrorBrGameLite({
                   className="flex items-center justify-between gap-2 w-full rounded-xl px-3 py-2.5 bg-amber-500/15 border border-amber-400/40 text-amber-100 active:scale-[0.98] active:bg-amber-500/25 transition-all"
                   data-testid={`br-mirror-vote-${i}`}
                 >
-                  <span className="flex items-center gap-1.5 min-w-0 text-left">
-                    <span className="text-[10px] font-bold text-amber-300/80 shrink-0 w-3">{i + 1}</span>
+                  <span className="flex items-center gap-2 min-w-0 text-left">
+                    {/* R123: deutliche Nummern-Kennzeichnung — die gesprochene
+                        Zahl zeigt auf dieses Badge (leserichtungunabhängig). */}
+                    <span
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-amber-300/50 bg-amber-400/25 text-sm font-black text-amber-100"
+                      aria-hidden="true"
+                    >
+                      {i + 1}
+                    </span>
                     <span className="text-sm font-medium truncate">{opt.songName}</span>
                   </span>
                   <span className="text-[10px] text-amber-200/70 shrink-0">
