@@ -37,12 +37,16 @@ export function localDateISO(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-/** Format a metric value for display (percent types get one decimal + %). */
+/** Format a metric value for display (percent types get one decimal + %).
+ *  R85: `value` is coerced via Number() first — online daily entries can
+ *  carry the metric as a STRING (server DECIMAL columns), and a raw
+ *  `value.toFixed(1)` would crash the render. */
 export function formatDailyValue(metricKey: string, value: number): string {
+  const n = Number(value) || 0;
   if (metricKey === 'accuracy' || metricKey === 'tickAccuracy') {
-    return `${Number.isInteger(value) ? value : value.toFixed(1)}%`;
+    return `${Number.isInteger(n) ? n : n.toFixed(1)}%`;
   }
-  return Number.isInteger(value) ? value.toLocaleString() : value.toLocaleString(undefined, { maximumFractionDigits: 1 });
+  return Number.isInteger(n) ? n.toLocaleString() : n.toLocaleString(undefined, { maximumFractionDigits: 1 });
 }
 
 /** Localized label for a challenge-mode completion metric. R81: the old

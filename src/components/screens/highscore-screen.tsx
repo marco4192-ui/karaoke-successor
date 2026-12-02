@@ -228,13 +228,17 @@ function SongBoardRow({
   const isOnline = row.kind === 'global';
 
   // Normalize BEFORE any callback — keeps the union narrowed.
+  // R85: score/accuracy are coerced via Number() — belt-and-suspenders for
+  // entries that bypassed the service normalization (e.g. data cached in an
+  // earlier session, or legacy stored local entries). A string here would
+  // crash the whole board render with "toFixed is not a function".
   const playerName = isOnline ? (row.best.display_name || 'Unknown') : row.best.playerName;
   const playerColor = isOnline ? row.best.color : row.best.playerColor;
   const playerAvatar = isOnline ? undefined : row.best.playerAvatar;
   const difficulty = isOnline ? row.best.difficulty : row.difficulty;
-  const accuracy = row.best.accuracy;
-  const score = row.best.score;
-  const maxCombo = isOnline ? null : row.best.maxCombo;
+  const accuracy = Number(row.best.accuracy) || 0;
+  const score = Number(row.best.score) || 0;
+  const maxCombo = isOnline ? null : Number(row.best.maxCombo ?? 0);
   const gameType = isOnline ? row.gameType : 's';
   const verified = isOnline && row.best.verified;
   const countryCode = isOnline ? row.best.country_code : null;

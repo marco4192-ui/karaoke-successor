@@ -71,12 +71,15 @@ function typeName(nameKey: string, nameParams: Record<string, string> | undefine
   return name === nameKey ? fallback : name;
 }
 
-/** Format a metric value for display (percent types get % — Desktop-Muster). */
+/** Format a metric value for display (percent types get % — Desktop-Muster).
+ *  R85: value is coerced via Number() — server DECIMAL columns can arrive
+ *  as strings and a raw .toFixed(1) would crash the render. */
 function formatDailyValue(metricKey: string, value: number): string {
+  const n = Number(value) || 0;
   if (metricKey === 'accuracy' || metricKey === 'tickAccuracy') {
-    return `${Number.isInteger(value) ? value : value.toFixed(1)}%`;
+    return `${Number.isInteger(n) ? n : n.toFixed(1)}%`;
   }
-  return Number.isInteger(value) ? value.toLocaleString() : value.toLocaleString(undefined, { maximumFractionDigits: 1 });
+  return Number.isInteger(n) ? n.toLocaleString() : n.toLocaleString(undefined, { maximumFractionDigits: 1 });
 }
 
 // ===================== Component =====================

@@ -25,6 +25,57 @@ import type { PlayerProfile, Song, Difficulty, GameMode, HighscoreEntry } from '
 
 export const API_BASE = process.env.NEXT_PUBLIC_LEADERBOARD_URL || 'https://hosting236176.ae88b.netcup.net/leaderboard-api';
 
+// ── Runtime normalization of server responses (R85) ─────
+
+/**
+ * R85: the leaderboard server (PHP + MySQL on shared hosting) returns
+ * several numeric columns as JSON STRINGS — DECIMAL columns (accuracy,
+ * metric_value, avg_accuracy…) ALWAYS, INT columns depending on the driver
+ * settings. The static types here claim `number`, so UI code calls
+ * `.toFixed()` / `.toLocaleString()` on values that are strings at runtime
+ * → "u.toFixed is not a function" crashes the whole Online-Leaderboard
+ * render (reported on the Highscore Global tab).
+ *
+ * Fix at the ROOT: every READ path below normalizes its entries once, at
+ * this service boundary. All consumers (Highscore boards + session cache,
+ * SongHighscoreModal, rival comparison, online stats card, daily Top3)
+ * then operate on guaranteed finite numbers — no per-component guards
+ * needed for fresh data, and the board-cache stores clean entries too.
+ */
+function toNum(value: unknown, fallback = 0): number {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : fallback;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : fallback;
+  }
+  return fallback;
+}
+
+/** Coerce one OnlineScoreEntry's numeric fields ("1234" → 1234). */
+function normalizeScoreEntry(raw: OnlineScoreEntry): OnlineScoreEntry {
+  return {
+    ...raw,
+    rank: toNum(raw.rank),
+    score: toNum(raw.score),
+    max_score: toNum(raw.max_score),
+    accuracy: toNum(raw.accuracy),
+    max_combo: toNum(raw.max_combo),
+  };
+}
+
+/** Coerce one GlobalLeaderboardEntry's numeric fields. */
+function normalizeGlobalEntry(raw: GlobalLeaderboardEntry): GlobalLeaderboardEntry {
+  return {
+    ...raw,
+    rank: toNum(raw.rank),
+    total_score: toNum(raw.total_score),
+    best_score: toNum(raw.best_score),
+    songs_played: toNum(raw.songs_played),
+    games_played: toNum(raw.games_played),
+    avg_accuracy: toNum(raw.avg_accuracy),
+  };
+}
+
 // ── Internal helpers ────────────────────────────────────
 
 /** R72/A: fresh replay nonce (32 hex chars from crypto randomness). One
@@ -293,7 +344,8 @@ async function fetchSongLeaderboard(
   const result = await request<{ leaderboard: OnlineScoreEntry[] }>(
     `/leaderboard/song/${hashInPath}?game_type=${gameType}&limit=${limit}&difficulty=${difficulty}`
   );
-  return result.leaderboard;
+  // R85: normalize numeric fields (server may deliver them as strings).
+  return (result.leaderboard ?? []).map(normalizeScoreEntry);
 }
 
 /** Fetch global leaderboard (entries only — legacy signature). */
@@ -303,7 +355,8 @@ async function fetchGlobalLeaderboard(
   const result = await request<{ leaderboard: GlobalLeaderboardEntry[] }>(
     `/leaderboard/global?limit=${limit}&offset=${offset}`
   );
-  return result.leaderboard;
+  // R85: normalize numeric fields (server may deliver them as strings).
+  return (result.leaderboard ?? []).map(normalizeGlobalEntry);
 }
 
 /** R72: full global board — time window, alternative sort, total player
@@ -323,18 +376,43 @@ async function fetchGlobalBoard(opts?: {
   if (opts?.window) params.set('window', opts.window);
   if (opts?.sort) params.set('sort', opts.sort);
   if (opts?.uid) params.set('uid', opts.uid);
-  return request<GlobalLeaderboardResponse>(`/leaderboard/global?${params.toString()}`);
+  const raw = await request<GlobalLeaderboardResponse>(`/leaderboard/global?${params.toString()}`);
+  // R85: normalize numeric fields (server may deliver them as strings) —
+  // leaderboard entries, total_players and the own-rank block alike.
+  return {
+    ...raw,
+    total_players: toNum(raw.total_players),
+    leaderboard: (raw.leaderboard ?? []).map(normalizeGlobalEntry),
+    you: raw.you
+      ? { rank: toNum(raw.you.rank), total: toNum(raw.you.total), percentile_top: raw.you.percentile_top == null ? null : toNum(raw.you.percentile_top) }
+      : null,
+  };
 }
 
 /** R72/C: song-#1 ("crown") count for a profile (visible profiles only). */
 async function fetchCrowns(uid: string): Promise<CrownsResponse> {
-  return request<CrownsResponse>(`/leaderboard/crowns?uid=${encodeURIComponent(uid)}`);
+  const raw = await request<CrownsResponse>(`/leaderboard/crowns?uid=${encodeURIComponent(uid)}`);
+  // R85: normalize numeric fields (server may deliver them as strings).
+  return {
+    ...raw,
+    crowns: toNum(raw.crowns),
+    songs: (raw.songs ?? []).map(s => ({ ...s, score: toNum(s.score) })),
+  };
 }
 
 /** R72: public profile data (no sync_code in the response) — online stats
  *  card (BR wins, cached all-time totals). */
 async function fetchPublicProfile(uid: string): Promise<OnlineProfile> {
-  return request<OnlineProfile>(`/profiles/${encodeURIComponent(uid)}`);
+  const raw = await request<OnlineProfile>(`/profiles/${encodeURIComponent(uid)}`);
+  // R85: normalize numeric fields (server may deliver them as strings).
+  return {
+    ...raw,
+    total_score: toNum(raw.total_score),
+    best_score: toNum(raw.best_score),
+    songs_played: toNum(raw.songs_played),
+    games_played: toNum(raw.games_played),
+    avg_accuracy: toNum(raw.avg_accuracy),
+  };
 }
 
 /** R72/C: the most recent online rounds of a profile (play log, newest
@@ -343,7 +421,12 @@ async function fetchRecentPlays(uid: string, limit = 20): Promise<OnlinePlayEntr
   const result = await request<{ plays: OnlinePlayEntry[]}>(
     `/profiles/${encodeURIComponent(uid)}/plays?limit=${limit}`
   );
-  return result.plays;
+  // R85: normalize numeric fields (server may deliver them as strings).
+  return (result.plays ?? []).map(p => ({
+    ...p,
+    score: toNum(p.score),
+    accuracy: toNum(p.accuracy),
+  }));
 }
 
 /** Result of a batch fetch — `perDifficulty` echoes the server's
@@ -377,7 +460,15 @@ async function fetchBatchScores(
   const result = await request<{ scores: BatchScoresResponse; per_difficulty?: boolean }>(
     `/scores/batch?hashes=${joined}&game_type=${gameType}&limit=${limit}&difficulty=${difficulty}${perDiffParam}`
   );
-  return { scores: result.scores ?? {}, perDifficulty: result.per_difficulty === true };
+  // R85: normalize every song's entries (server may deliver numeric fields
+  // as strings — this feeds the Highscore Global tab, whose rows render
+  // accuracy.toFixed(1) and would crash otherwise). The session board-cache
+  // stores the normalized result, so chip switching and re-visits stay safe.
+  const scores: BatchScoresResponse = {};
+  for (const [hash, entries] of Object.entries(result.scores ?? {})) {
+    scores[hash] = (entries ?? []).map(normalizeScoreEntry);
+  }
+  return { scores, perDifficulty: result.per_difficulty === true };
 }
 
 // ── Daily challenge leaderboard (online board) ───────────
@@ -430,7 +521,13 @@ async function fetchDailyLeaderboard(date?: string): Promise<OnlineDailyEntry[]>
   const result = await request<{ leaderboard: OnlineDailyEntry[] }>(
     `/daily?date=${encodeURIComponent(d)}&limit=100`
   );
-  return result.leaderboard;
+  // R85: normalize numeric fields (server may deliver them as strings —
+  // the Top3 formatting calls metric_value.toFixed(1)).
+  return (result.leaderboard ?? []).map(e => ({
+    ...e,
+    rank: toNum(e.rank),
+    metric_value: toNum(e.metric_value),
+  }));
 }
 
 

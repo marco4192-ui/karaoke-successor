@@ -324,11 +324,11 @@ export function SongHighscoreModal({
                       <VerifiedBadge verified={!!entry.verified} />
                       <OutlierFlagBadge flags={entry.ac_flags} />
                     </div>
-                    <div className="text-xs text-white/40">{entry.accuracy?.toFixed(1)}% • {entry.max_combo}x {t('songHighscoreModal.combo')} • {entry.difficulty}</div>
+                    <div className="text-xs text-white/40">{Number(entry.accuracy ?? 0).toFixed(1)}% • {Number(entry.max_combo ?? 0)}x {t('songHighscoreModal.combo')} • {entry.difficulty}</div>
                   </div>
 
                   <div className="text-right flex-shrink-0">
-                    <div className="font-bold text-cyan-400">{entry.score.toLocaleString()}</div>
+                    <div className="font-bold text-cyan-400">{Number(entry.score ?? 0).toLocaleString()}</div>
                     <div className="text-xs text-white/40">{t('songHighscoreModal.pts')}</div>
                   </div>
 
@@ -385,7 +385,7 @@ export function SongHighscoreModal({
                           </div>
                           <span className="flex-1 min-w-0 font-medium text-white truncate">{entry.display_name || 'Unknown'}</span>
                           <div className="text-right shrink-0">
-                            <div className="font-bold text-cyan-400">{entry.score.toLocaleString()}</div>
+                            <div className="font-bold text-cyan-400">{Number(entry.score ?? 0).toLocaleString()}</div>
                             <div className="text-xs text-white/40">{t('songHighscoreModal.pts')}</div>
                           </div>
                         </div>
