@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { GameState, MobileView, PitchData } from '../mobile-types';
 import { useTranslation } from '@/lib/i18n/translations';
 import type { BrNoteTuple, BrNoteVisuals } from '@/hooks/use-mobile-br-scoring';
-import { useVoiceVote } from '@/hooks/use-voice-vote';
 import { BrNoteStream } from './br-note-stream';
 
 // ===================== Props =====================
@@ -129,68 +128,9 @@ export function MirrorBrGameLite({
     onSendDesktopCommand('companion_end_early');
   }, [onSendDesktopCommand]);
 
-  // ── Sprach-Abstimmung (Voice Vote, ASR): Zahl ansagen statt tippen ──
-  // Wiederverwendbarer Hook (use-voice-vote): Aufnahme fix 2,5 s →
-  // /api/voice-vote (z-ai-web-dev-sdk ASR, Server-seitig) → Bestätigungs-
-  // schritt (BR-Stimmen sind UNWIDERRUFLICH — submitVote: erste Stimme
-  // gewinnt), dann br_vote:<index>:<profileId> über den Command-Weg.
-  const castVoiceVote = useCallback((number: number) => {
-    if (!profileId) return;
-    onSendDesktopCommand(`br_vote:${number - 1}:${profileId}`);
-  }, [profileId, onSendDesktopCommand]);
-
-  const voiceVote = useVoiceVote({
-    maxOptions: () => brVoteOptions.length || 3,
-    onCast: castVoiceVote,
-  });
-  const voiceVoteBusy = voiceVote.busy;
-
-  // ── R124-2 (User-Report 2: „Companion wurde gar nicht gefragt“) ──
-  // Auto-Prompt: sobald die Abstimmungs-Phase mit eigenen Optionen an-
-  // steht und dieser Spieler noch nicht gewählt hat, zeigt das Handy
-  // VON SICH AUS einen Countdown (3 → 2 → 1) und startet danach die
-  // Sprach-Eingabe (Aufnahme + ASR + Bestätigung) — genau wie die
-  // Desktop-Mikrofone ihre Session selbst starten. Ein Signatur-Key
-  // (Runde + Optionen) verhindert Mehrfach-Starts; die Bestätigungs-
-  // Stufe bleibt als Sicherheitsnetz (Stimmen sind unwiderruflich).
-  // Wer die Auto-Aufnahme verpasst, tippt die Song-Karte oder den
-  // 🎙-Knopf.
-  const autoVoteSig = isVoting && brVoteOptions.length > 0 && profileId && myVoteIndex < 0 && me && !me.eliminated
-    ? `${br?.roundNumber ?? 0}#${brVoteOptions.map(o => o.songName).join('|')}`
-    : null;
-  const autoVoteSigRef = useRef<string | null>(null);
-  const voiceVoteAutoRef = useRef(voiceVote);
-  voiceVoteAutoRef.current = voiceVote;
-  // Countdown-Wert (3 → 2 → 1); null = keine Auto-Abstimmung aktiv.
-  const [autoVoteCountdown, setAutoVoteCountdown] = useState<number | null>(null);
-
-  // Neue Voting-Phase + noch nicht gewählt → Countdown anstoßen.
-  useEffect(() => {
-    if (!autoVoteSig || autoVoteSigRef.current === autoVoteSig) return;
-    autoVoteSigRef.current = autoVoteSig; // schon gefragt merken
-    haptic([80, 60, 80]);
-    setAutoVoteCountdown(3);
-  }, [autoVoteSig]);
-
-  // Countdown-Ticker → bei 0 die Aufnahme starten.
-  useEffect(() => {
-    if (autoVoteCountdown == null) return;
-    if (autoVoteCountdown <= 0) {
-      setAutoVoteCountdown(null);
-      const vv = voiceVoteAutoRef.current;
-      if (!vv.busy && vv.ui.phase === 'idle') vv.start();
-      return;
-    }
-    const t = setTimeout(() => {
-      setAutoVoteCountdown(c => (c == null ? null : c - 1));
-    }, 800);
-    return () => clearTimeout(t);
-  }, [autoVoteCountdown]);
-
-  // Voting-Phase endet (abgestimmt/Phase gewechselt) → Countdown abbrechen.
-  useEffect(() => {
-    if (!isVoting) setAutoVoteCountdown(null);
-  }, [isVoting]);
+  // ── R125: die Sprachabstimmung (R122–R124) ist WIEDER ENTFERNT — die
+  // ASR-Qualität überzeugte in der Praxis nicht (Nutzer-Entscheid).
+  // Abgestimmt wird ausschließlich per Song-Karte (br_vote:<index>:<id>).
 
   // ── Haptic when the round starts (status flips to 'playing') ──
   const prevPlayingRef = useRef(false);
@@ -317,21 +257,6 @@ export function MirrorBrGameLite({
             </div>
           ) : profileId ? (
             <div className="flex flex-col gap-2">
-              {/* R124-2: Auto-Prompt-Countdown — das Handy fragt VON SICH
-                  AUS nach der Stimme (wie die Desktop-Mikrofone). */}
-              {autoVoteCountdown != null && autoVoteCountdown > 0 && (
-                <div className="rounded-xl border border-amber-400/50 bg-amber-500/15 px-3 py-3 text-center" data-testid="br-mirror-voice-countdown">
-                  <p className="text-xs font-semibold text-amber-200">
-                    🎙 {t('mobile.voiceVoteAutoPrompt') || 'Voice voting starts for you now!'}
-                  </p>
-                  <p className="mt-1 text-4xl font-black text-amber-300 animate-pulse" aria-live="assertive">
-                    {autoVoteCountdown}
-                  </p>
-                  <p className="mt-1 text-[10px] text-white/50">
-                    {t('mobile.voiceVoteAutoPromptHint') || 'Then say the number of your song loud and clear.'}
-                  </p>
-                </div>
-              )}
               {brVoteOptions.map((opt, i) => (
                 <button
                   key={i}
@@ -340,8 +265,9 @@ export function MirrorBrGameLite({
                   data-testid={`br-mirror-vote-${i}`}
                 >
                   <span className="flex items-center gap-2 min-w-0 text-left">
-                    {/* R123: deutliche Nummern-Kennzeichnung — die gesprochene
-                        Zahl zeigt auf dieses Badge (leserichtungunabhängig). */}
+                    {/* Nummern-Badge — kurze, leserichtungsfreie Song-Referenz
+                        (R123 eingeführt für die Sprachabstimmung, als
+                        Orientierungs-Hilfe behalten). */}
                     <span
                       className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-amber-300/50 bg-amber-400/25 text-sm font-black text-amber-100"
                       aria-hidden="true"
@@ -362,68 +288,6 @@ export function MirrorBrGameLite({
                   </span>
                 </button>
               ))}
-
-              {/* Sprach-Vote (ASR): Zahl ansagen statt tippen — nutzt das
-                  freie Mikro (während des Votings singt niemand). */}
-              {voiceVote.ui.phase === 'confirm' ? (
-                <div
-                  className="flex flex-col gap-2 rounded-xl border border-emerald-400/40 bg-emerald-500/10 px-3 py-2.5"
-                  data-testid="br-mirror-voice-confirm"
-                >
-                  <p className="text-[10px] text-white/60 truncate">
-                    🎙 {(t('mobile.voiceVoteRecognized') || 'Heard: "{text}"').replace('{text}', voiceVote.ui.text)}
-                  </p>
-                  <p className="text-sm font-semibold text-emerald-200 truncate">
-                    {voiceVote.ui.number}. {brVoteOptions[voiceVote.ui.number - 1]?.songName}{brVoteOptions[voiceVote.ui.number - 1]?.songArtist ? ` — ${brVoteOptions[voiceVote.ui.number - 1].songArtist}` : ''}
-                  </p>
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => voiceVote.confirm()}
-                      className="flex-1 rounded-lg py-2 text-xs font-bold bg-emerald-500/25 border border-emerald-400/50 text-emerald-200 active:scale-[0.98] transition-all"
-                      data-testid="br-mirror-voice-confirm-btn"
-                    >
-                      ✓ {t('mobile.voiceVoteConfirm') || 'Cast vote'}
-                    </button>
-                    <button
-                      onClick={() => voiceVote.reset()}
-                      className="flex-1 rounded-lg py-2 text-xs font-semibold bg-white/5 border border-white/15 text-white/60 active:scale-[0.98] transition-all"
-                    >
-                      ↻ {t('mobile.voiceVoteRetry') || 'Try again'}
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  onClick={() => voiceVote.start()}
-                  disabled={voiceVoteBusy}
-                  className={`flex items-center justify-center gap-2 w-full rounded-xl px-3 py-2.5 border transition-all active:scale-[0.98] ${
-                    voiceVote.ui.phase === 'recording'
-                      ? 'bg-red-500/20 border-red-400/50 text-red-200 animate-pulse'
-                      : 'bg-white/5 border-white/15 text-white/70 active:bg-white/10'
-                  } ${voiceVoteBusy ? 'opacity-70' : ''}`}
-                  data-testid="br-mirror-voice-vote"
-                  aria-label={t('mobile.voiceVoteButton') || 'Voice vote'}
-                >
-                  <span className="text-base">{voiceVote.ui.phase === 'recording' ? '⏺' : '🎙'}</span>
-                  <span className="text-xs font-semibold">
-                    {voiceVote.ui.phase === 'recording'
-                      ? (t('mobile.voiceVoteListening') || 'Listening… Say 1, 2 or 3')
-                      : voiceVote.ui.phase === 'evaluating'
-                        ? '…'
-                        : (t('mobile.voiceVoteButton') || 'Voice vote')}
-                  </span>
-                </button>
-              )}
-              {voiceVote.ui.phase === 'ok' && (
-                <p className="text-[10px] text-emerald-300/80 truncate" data-testid="br-mirror-voice-result">
-                  ✓ {brVoteOptions[voiceVote.ui.number - 1]?.songName}{brVoteOptions[voiceVote.ui.number - 1]?.songArtist ? ` — ${brVoteOptions[voiceVote.ui.number - 1].songArtist}` : ''}
-                </p>
-              )}
-              {voiceVote.ui.phase === 'error' && (
-                <p className="text-[10px] text-red-300/80" data-testid="br-mirror-voice-error">
-                  {voiceVote.ui.message}
-                </p>
-              )}
             </div>
           ) : null}
         </div>

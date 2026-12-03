@@ -430,18 +430,6 @@ export const mobileTranslations = {
   brVoteDone: "Your vote is in!",
   brVoteEliminated: "Eliminated — no vote this round.",
   brVotes: "votes",
-  // ── Voice vote (ASR) ──
-  voiceVoteButton: "Voice vote",
-  voiceVoteListening: "Listening… Say 1, 2 or 3",
-  voiceVoteRecognized: 'Heard: "{text}"',
-  voiceVoteConfirm: "Cast vote",
-  voiceVoteRetry: "Try again",
-  voiceVoteNotFound: "No number detected — clearly say 1, 2 or 3",
-  voiceVoteError: "Speech recognition failed",
-  voiceVoteHint: "Say your number instead of tapping",
-  // R124-2: auto prompt — the phone asks for the voice on its own
-  voiceVoteAutoPrompt: "Voice voting — your turn now!",
-  voiceVoteAutoPromptHint: "Then say the number of your song loud and clear.",
   brGameCountdown: "Starting…",
   brGameEliminated: "out",
   brGameSnippet: "Snippet {n}/{m}",

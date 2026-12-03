@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GameState } from '@/components/screens/mobile/mobile-types';
+import { PitchStabilizer } from '@/lib/audio/pitch-smoothing';
 
 // ===================== 6.2 — PHONE-SIDE BR SCORING =====================
 //
@@ -21,6 +22,43 @@ import type { GameState } from '@/components/screens/mobile/mobile-types';
 // The pushed score is ABSOLUTE (idempotent against dropped/duplicated
 // packets) and tagged with the roundKey — the desktop rejects anything that
 // doesn't match the current round.
+//
+// R125 — SCORING PARITY (user report: main-app mics rated the same singing
+// noticeably higher than companions): the phone's evaluator is now an EXACT
+// mirror of the desktop's mic-scoring loop (use-battle-royale-game.ts), tick
+// by tick, gate by gate:
+//
+//   DESKTOP loop                          PHONE (this hook)
+//   ──────────────────────────────────    ─────────────────────────────────
+//   tick fires on the first rAF with      tick fires on the first frame with
+//   ≥ 50 ms since the last tick, at       ≥ 50 ms since the last tick, at
+//   that frame's audio time (ONE per      that frame's songPos (ONE per
+//   rAF, never a burst)                    frame, never a burst)
+//   stabilized note (PitchStabilizer)      same PitchStabilizer, same frame
+//                                        count per difficulty (2/2/4)
+//   pitch hold: last valid note, age      same hold: lastValidRef, volume
+//   ≤ 350 ms AND volume ≥ 0.04            ≥ 0.04, age ≤ 350 ms, anchored at
+//                                        the tick (never re-anchored by a
+//                                        bridged tick)
+//   null pitch (no hold) → tick skipped   same (no tick evaluation)
+//   closest active note (chords)          same overlap scan, closest pitch
+//   evaluateTick: octave-wrapped diff      same relativeDiff + tolerance
+//   hit → max(1, round(acc × ppt))         same floor + rounding, golden
+//                                        pool via goldenPointsPerMs × 50
+//
+// What this REPLACES (the pre-R125 phone path): per-frame dt-accumulation
+// (rate × dt × accuracy) with a 200 ms credit bridge. That bridge credited
+// wrong-pitch and silent time whenever a hit frame followed within 200 ms
+// (the R124-5 clamp only stopped pre-note credit), while capping true
+// detector dropout bridging at 200 ms — the desktop holds 350 ms at the
+// STABILIZED pitch and floors every hit tick at 1 point. The old path also
+// scored RAW (unstabilized) notes, so detector jitter cost accuracy the
+// desktop never pays. Net effect of the old asymmetries: whichever side's
+// detector flickered less (in the user's test: the desktop mics)
+// systematically scored higher for identical singing. The tick rewrite
+// removes every evaluator asymmetry — what remains different is purely
+// hardware/transport (phone close-range gate vs desktop noise gate,
+// clock-sync vs audio.currentTime, mic quality).
 
 /** Post-gate pitch frame as tapped from use-mobile-pitch-detection (6.2). */
 export interface BrPitchFrame {
@@ -45,21 +83,21 @@ interface UseMobileBrScoringParams {
 interface UseMobileBrScoringReturn {
   /** Round points accumulated locally (display; the desktop score is authoritative). */
   score: number;
-  /** Hit frames / frames-with-active-note of the current round (0–1). */
+  /** Hit ticks / evaluated ticks of the current round (0–1). */
   hitRate: number;
-  /** True while the latest scored frame matched the active note. */
+  /** True while the latest evaluated tick matched the active note. */
   onPitch: boolean;
   /** Whether local scoring currently runs for THIS phone. */
   active: boolean;
   /** 6.4: the loaded round notes ([startMs, durationMs, pitch, golden?]) —
-   * feeds the phone-side mini note stream (empty until the fetch lands). */
+   *  feeds the phone-side mini note stream (empty until the fetch lands). */
   roundNotes: BrNoteTuple[];
   /** 6.4: stable callback — the DESKTOP-timeline song position in ms (or
-   * null while unanchored). The note-stream component polls this with its
-   * own rAF cadence instead of a per-frame React state. */
+   *  null while unanchored). The note-stream component polls this with its
+   *  own rAF cadence instead of a per-frame React state. */
   getSongPos: () => number | null;
   /** R122: stable callback → live visual state (per-note hit fill + pitch
-   * trail) for the mini note stream — same frame path as the scoring. */
+   *  trail) for the mini note stream — same frame path as the scoring. */
   getNoteVisuals: () => BrNoteVisuals;
 }
 
@@ -89,16 +127,32 @@ const PUSH_INTERVAL_MS = 200;
 /** HTTP fallback cadence while the socket is down (spec: ~1 s). */
 const HTTP_PUSH_INTERVAL_MS = 1000;
 /** Retry cadence for the brnotes fetch when the server lags the desktop's
- * roundKey push (the br-round-notes POST is still in flight) or the fetch
- * itself failed — without it the phone would score a WHOLE round against
- * the previous round's notes. */
+ *  roundKey push (the br-round-notes POST is still in flight) or the fetch
+ *  itself failed — without it the phone would score a WHOLE round against
+ *  the previous round's notes. */
 const NOTES_RETRY_MS = 500;
 /** Bounded retry window: 20 × 500 ms = 10 s covers a slow POST + the 2 s
- * master-sync granularity; after that the server state wins (best-effort). */
+ *  master-sync granularity; after that the server state wins (best-effort). */
 const MAX_NOTES_ATTEMPTS = 20;
-/** Max credited gap between two scored frames (spec: clamp dt ≤ 200 ms —
- *  mirrors the desktop's pitch-hold bridge semantics). */
-const MAX_DT_MS = 200;
+/** R125: virtual scoring tick cadence — identical to the desktop BR loop's
+ *  TICK_INTERVAL (50 ms). A tick fires on the first frame that arrives
+ *  ≥ 50 ms after the last fired tick, evaluated AT that frame's position —
+ *  the exact rule of the desktop's rAF loop (lastTickTime = the firing
+ *  frame's timestamp; at most ONE tick per frame; never a catch-up burst). */
+const TICK_MS = 50;
+/** R125: pitch-hold window — identical to the desktop's PITCH_HOLD_MS. A
+ *  null-pitch frame (detector dropout, gated frame) keeps the last VALID
+ *  note scoring for up to 350 ms while the signal stays audible. */
+const PITCH_HOLD_MS = 350;
+/** R125: pitch-hold volume floor — identical to the desktop's
+ *  PITCH_HOLD_MIN_VOLUME (both sides use the same min(1, rms·5) scale). */
+const PITCH_HOLD_MIN_VOLUME = 0.04;
+/** R125: backwards-jump reset — a songPos that jumps BACK more than this
+ *  below the last fired tick (round/snippet change → new timeline) fires
+ *  the next tick immediately, mirroring the desktop's stale-lastTickTime
+ *  immediate fire after a round transition. Small re-anchor corrections
+ *  (±30 ms) self-heal: the next tick simply waits until 50 ms elapse. */
+const BACK_JUMP_RESET_MS = 300;
 /** UI state sync cadence (score card + hit indicator re-render). */
 const UI_SYNC_MS = 200;
 /** How far the active-note scan walks back over overlapping notes (chords). */
@@ -110,6 +164,16 @@ function relativeDiff(a: number, b: number): number {
   let diff = Math.abs(a - b) % 12;
   if (diff > 6) diff = 12 - diff;
   return diff;
+}
+
+/**
+ * R125: stabilizer frame count per difficulty — mirrors the desktop
+ * detector's DIFFICULTY_PITCH_CONFIGS.pitchStabilityFrames (easy 2, medium
+ * 2, hard 4). The scoring payload carries the difficulty's pitch tolerance
+ * (easy 3 / medium 2 / hard 1 semitones) — mapped back here.
+ */
+function stabilityFramesForTolerance(tolerance: number): number {
+  return tolerance <= 1 ? 4 : 2;
 }
 
 /** Latest song-position anchor (round start or the fresher 2 s re-anchor). */
@@ -147,11 +211,21 @@ export function useMobileBrScoring({
    *  within the round; a roundNumber change resets it. */
   const roundNumRef = useRef<number | null>(null);
   const scoreRef = useRef(0);
-  const hitFramesRef = useRef(0);
-  const totalFramesRef = useRef(0);
-  const lastScoredPosRef = useRef(-1);
+  const evaluatedTicksRef = useRef(0);
+  const hitTicksRef = useRef(0);
   const onPitchRef = useRef(false);
   const lastPushedScoreRef = useRef(-1);
+  // ── R125: desktop-parity tick state ──
+  /** Position (desktop timeline) of the last FIRED tick — null until the
+   *  first scored frame. The next tick fires on the first frame ≥ 50 ms
+   *  after this position (the desktop's lastTickTime rule). */
+  const lastTickPosRef = useRef<number | null>(null);
+  /** Last VALID (stabilized) sung note + position — the hold-bridge source,
+   *  exactly like the desktop's lastValidPitchRef. */
+  const lastValidRef = useRef<{ note: number; at: number } | null>(null);
+  /** PitchStabilizer over raw frames — the desktop detector applies the
+   *  same smoothing before its note is scored. */
+  const stabilizerRef = useRef<PitchStabilizer | null>(null);
 
   // ── R122: mutable visual store (per-note hit fill + pitch trail) ──
   // Mutated by the frame handler at rAF cadence; read by BrNoteStream via
@@ -183,11 +257,14 @@ export function useMobileBrScoring({
   // rejoining phone doesn't carry a stale local total into a fresh round). ──
   const resetAccumulation = useCallback(() => {
     scoreRef.current = 0;
-    hitFramesRef.current = 0;
-    totalFramesRef.current = 0;
-    lastScoredPosRef.current = -1;
+    evaluatedTicksRef.current = 0;
+    hitTicksRef.current = 0;
     onPitchRef.current = false;
     lastPushedScoreRef.current = -1;
+    // R125: fresh tick state + hold for the new round.
+    lastTickPosRef.current = null;
+    lastValidRef.current = null;
+    stabilizerRef.current?.reset();
     setScore(0);
     setHitRate(0);
     setOnPitch(false);
@@ -281,6 +358,10 @@ export function useMobileBrScoring({
         roundKeyRef.current = data.roundKey;
         notesRef.current = notes;
         setRoundNotes(notes);
+        // R125: fresh tick state for the new timeline (snippet changes reset
+        // the audio position; the backwards-jump guard in the frame handler
+        // would catch it too, but starting clean is deterministic).
+        lastTickPosRef.current = null;
         // R122: fresh per-note fill buffer + pitch trail for the round.
         visualsRef.current.fill = new Float32Array(notes.length);
         visualsRef.current.trail = [];
@@ -327,6 +408,14 @@ export function useMobileBrScoring({
   // ── Frame handler: installed into the sink ref, called at rAF cadence ──
   // Runs INSIDE use-mobile-pitch-detection's detection loop — no second
   // AudioContext, no duplicated YIN work.
+  //
+  // R125: frames fire virtual 50 ms scoring ticks with the DESKTOP loop's
+  // exact rule (first frame ≥ 50 ms after the last tick, evaluated at that
+  // frame's position): stabilized pitch (else 350 ms hold while audible),
+  // closest active note at the tick, octave-wrapped tolerance check, and
+  // max(1, round(accuracy × pointsPerTick)) on a hit. No credit is ever
+  // bridged across ticks — the pre-R125 dt-accumulation (including its
+  // 200 ms bracket credit over wrong-pitch/silent frames) is gone.
   const handleFrame = useCallback((frame: BrPitchFrame) => {
     if (!activeRef.current) return;
     const notes = notesRef.current;
@@ -338,83 +427,112 @@ export function useMobileBrScoring({
     const desktopNow = Date.now() + clockOffsetRef.current;
     const songPos = anchor.currentAudioMs + (desktopNow - anchor.currentClock);
 
-    // Binary search: rightmost note with startMs <= songPos.
-    let lo = 0;
-    let hi = notes.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (notes[mid][0] <= songPos) lo = mid + 1; else hi = mid;
-    }
-    // Walk back over overlapping notes (chords) and pick the closest pitch.
-    let activeNote: BrNoteTuple | null = null;
-    let activeNoteIdx = -1;
-    let bestDist = Infinity;
-    for (let i = Math.max(0, lo - OVERLAP_SCAN); i < lo; i++) {
-      const n = notes[i];
-      if (songPos >= n[0] && songPos < n[0] + n[1]) {
-        const dist = frame.note != null ? Math.abs(frame.note - n[2]) : 0;
-        if (dist < bestDist) { bestDist = dist; activeNote = n; activeNoteIdx = i; }
-      }
-    }
-
     // R122: Gesangslinien-Sample JEDESMAL aufzeichnen (auch zwischen Noten /
-    // bei Stille — midi null → Linienunterbrechung), VOR dem
-    // Zwischen-Noten-Early-Return. Ringpuffer nach Größe (96 Samples ≈
-    // 1,5–3 s; der Stream zeichnet nur die letzten 750 ms).
+    // bei Stille — midi null → Linienunterbrechung). Ringpuffer nach Größe
+    // (96 Samples ≈ 1,5–3 s; der Stream zeichnet nur die letzten 750 ms).
     const visuals = visualsRef.current;
     visuals.lastFrameAt = Date.now();
     visuals.trail.push({ t: songPos, midi: frame.note ?? null });
     if (visuals.trail.length > 96) visuals.trail.splice(0, visuals.trail.length - 96);
 
-    if (!activeNote) {
-      onPitchRef.current = false;
-      // Between notes: nothing to score, nothing to count.
-      return;
+    // ── Stabilized scoring pitch — the desktop detector feeds the SAME
+    // smoothing (PitchStabilizer: N consecutive frames within 1 semitone,
+    // else the last stable pitch) into its scoring loop. Raw frames keep
+    // jitter that the desktop side never scores. ──
+    let sung: number | null = null;
+    if (frame.note != null) {
+      const stab = stabilizerRef.current
+        ?? (stabilizerRef.current = new PitchStabilizer(stabilityFramesForTolerance(scoring.tolerance)));
+      const stable = stab.process(frame.note);
+      sung = stable ?? frame.note; // not-enough-frames-yet → raw (desktop does the same)
+    } else {
+      // Null frame resets the stabilizer history (detector/gate dropout) —
+      // the desktop detector resets on no-pitch too.
+      stabilizerRef.current?.reset();
     }
 
-    totalFramesRef.current++;
+    // ── Virtual tick firing — the desktop's exact rule: at most ONE tick per
+    // frame, fired when ≥ 50 ms have elapsed since the last fired tick,
+    // EVALUATED AT THIS FRAME'S POSITION (the desktop reads
+    // currentAudioTime at the firing rAF and the newest detector frame —
+    // both belong to that same frame). No catch-up bursts: a paused or
+    // jumped timeline simply re-anchors at the next firing frame. ──
+    const lastTickPos = lastTickPosRef.current;
+    const fireTick =
+      lastTickPos == null ||
+      songPos >= lastTickPos + TICK_MS ||
+      songPos < lastTickPos - BACK_JUMP_RESET_MS;
 
-    // Gate: the pitch hook already nulls gated frames (close-range gate,
-    // YIN miss) — note != null IS the gate.
-    if (frame.note == null) {
-      onPitchRef.current = false;
-      return;
-    }
+    if (fireTick) {
+      lastTickPosRef.current = songPos;
+      // Effective sung pitch at the tick: this frame's stabilized value,
+      // else the 350 ms hold (only while audible — real silence breaks it).
+      let tickPitch = sung;
+      if (tickPitch == null) {
+        const lastValid = lastValidRef.current;
+        const age = lastValid ? songPos - lastValid.at : -1;
+        if (lastValid && frame.volume >= PITCH_HOLD_MIN_VOLUME && age >= 0 && age <= PITCH_HOLD_MS) {
+          tickPitch = lastValid.note; // bridge the dropout (desktop parity)
+        }
+      }
+      if (tickPitch != null) {
+        // Binary search: rightmost note with startMs <= tick time.
+        let lo = 0;
+        let hi = notes.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >>> 1;
+          if (notes[mid][0] <= songPos) lo = mid + 1; else hi = mid;
+        }
+        // Walk back over overlapping notes (chords) and pick the closest pitch.
+        let activeNote: BrNoteTuple | null = null;
+        let activeNoteIdx = -1;
+        let bestDist = Infinity;
+        for (let i = Math.max(0, lo - OVERLAP_SCAN); i < lo; i++) {
+          const n = notes[i];
+          if (songPos >= n[0] && songPos < n[0] + n[1]) {
+            const dist = Math.abs(tickPitch - n[2]);
+            if (dist < bestDist) { bestDist = dist; activeNote = n; activeNoteIdx = i; }
+          }
+        }
 
-    // Hit: within the desktop's difficulty tolerance (±1 semitone on hard —
-    // the spec's example gate), octave-wrapped like evaluateTick.
-    const diff = relativeDiff(frame.note, activeNote[2]);
-    if (diff > scoring.tolerance) {
-      onPitchRef.current = false;
-      return;
-    }
-
-    // Score: pointsPerMs × dt × accuracy — mirrors the desktop's per-tick
-    // max(1, round(accuracy × pointsPerTick)) at its 50 ms cadence.
-    const accuracy = 1 - diff / scoring.tolerance;
-    // R124-5 (User-Report: Companion 400–500 Punkte großzügiger): dt
-    // durfte bisher VOR den aktiven Notenstart zurückreichen — nach jeder
-    // Gesangslücke (Notenpausen, verpasste Phrasen) schenkte der erste
-    // Treffer-Rahmen bis zu 200 ms Gratis-Punkte (Desktop: zwischen Noten
-    // wird gar nicht getickt). Klemme die Gutschrift daher auf den Start
-    // der AKTIVEN Note: gebrückt werden nur Detector-Aussetzer INNERHALB
-    // der Note (≤ MAX_DT_MS — wie der 350-ms-Pitch-Hold des Desktops).
-    const creditStart = Math.max(lastScoredPosRef.current, activeNote[0]);
-    let dt = songPos - creditStart;
-    if (dt < 0) dt = 0; // re-anchor jumped the position backwards
-    if (dt > MAX_DT_MS) dt = MAX_DT_MS;
-    if (lastScoredPosRef.current >= 0 && dt > 0) {
-      const rate = activeNote[3] === 1 ? scoring.goldenPointsPerMs : scoring.pointsPerMs;
-      scoreRef.current += rate * dt * accuracy;
-      // R122: Treffer-Dauer für die Einfärbung der Note im Mini-Stream
-      // (jeder Treffer-Anteil füllt — BR-Desktop-Flat-Semantik).
-      if (visuals.fill && activeNoteIdx >= 0 && activeNoteIdx < visuals.fill.length) {
-        visuals.fill[activeNoteIdx] += dt;
+        if (activeNote) {
+          // Fresh raw pitch on an active-note tick anchors the hold AT THE
+          // TICK position — the desktop sets lastValidPitchRef (note, at:
+          // currentAudioTime) inside its active-notes tick block, even when
+          // the evaluation then misses. Bridged ticks never re-anchor.
+          if (sung != null) {
+            lastValidRef.current = { note: sung, at: songPos };
+          }
+          evaluatedTicksRef.current++;
+          // Octave-wrapped diff against the difficulty tolerance — the same
+          // gate the desktop's evaluateTick applies.
+          const diff = relativeDiff(tickPitch, activeNote[2]);
+          if (diff > scoring.tolerance) {
+            onPitchRef.current = false;
+          } else {
+            const accuracy = 1 - diff / scoring.tolerance;
+            // Desktop tick points: max(1, round(accuracy × pointsPerTick)),
+            // golden notes from the golden pool. pointsPerMs × TICK_MS
+            // reconstructs pointsPerTick exactly.
+            const ppt = (activeNote[3] === 1 ? scoring.goldenPointsPerMs : scoring.pointsPerMs) * TICK_MS;
+            const points = Math.max(1, Math.round(accuracy * ppt));
+            scoreRef.current += points;
+            hitTicksRef.current++;
+            onPitchRef.current = true;
+            // R122: Treffer-Dauer für die Einfärbung der Note im Mini-Stream
+            // (ein Treffer-Tick füllt 50 ms — BR-Desktop-Flat-Semantik:
+            // dort füllt ebenso jeder Treffer-Tick die Note).
+            if (visuals.fill && activeNoteIdx >= 0 && activeNoteIdx < visuals.fill.length) {
+              visuals.fill[activeNoteIdx] += TICK_MS;
+            }
+          }
+        } else {
+          // Between notes: nothing to score (desktop skips those ticks too —
+          // its whole player loop sits inside `if (activeNotes.length > 0)`).
+          onPitchRef.current = false;
+        }
       }
     }
-    lastScoredPosRef.current = songPos;
-    hitFramesRef.current++;
-    onPitchRef.current = true;
   }, []);
 
   useEffect(() => {
@@ -435,8 +553,8 @@ export function useMobileBrScoring({
       if (!roundKey) return;
 
       const currentScore = scoreRef.current;
-      const total = totalFramesRef.current;
-      const currentHitRate = total > 0 ? hitFramesRef.current / total : 0;
+      const total = evaluatedTicksRef.current;
+      const currentHitRate = total > 0 ? hitTicksRef.current / total : 0;
 
       // Push when the score moved since the last push.
       if (currentScore !== lastPushedScoreRef.current) {

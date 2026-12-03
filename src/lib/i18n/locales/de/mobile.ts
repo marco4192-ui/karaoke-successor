@@ -427,18 +427,6 @@ export const mobileTranslations = {
   brVoteDone: "Deine Stimme zählt!",
   brVoteEliminated: "Ausgeschieden — diese Runde ohne Stimmrecht.",
   brVotes: "Stimmen",
-  // ── Sprach-Abstimmung (Voice Vote, ASR) ──
-  voiceVoteButton: "Sprach-Vote",
-  voiceVoteListening: "Zu hören… Sag 1, 2 oder 3",
-  voiceVoteRecognized: 'Erkannt: "{text}"',
-  voiceVoteConfirm: "Stimme abgeben",
-  voiceVoteRetry: "Nochmal sagen",
-  voiceVoteNotFound: "Keine Zahl erkannt — sag deutlich 1, 2 oder 3",
-  voiceVoteError: "Spracherkennung fehlgeschlagen",
-  voiceVoteHint: "Zahl ansagen statt tippen",
-  // R124-2: Auto-Prompt — das Handy fragt von selbst nach der Stimme
-  voiceVoteAutoPrompt: "Sprachabstimmung — du bist jetzt dran!",
-  voiceVoteAutoPromptHint: "Danach die Zahl deines Songs laut und deutlich sagen.",
   brGameCountdown: "Gleich geht's los…",
   brGameEliminated: "raus",
   brGameSnippet: "Ausschnitt {n}/{m}",
