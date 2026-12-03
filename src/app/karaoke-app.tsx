@@ -38,6 +38,7 @@ import { IMMERSIVE_SCREENS } from '@/types/screens';
 import type { GameState } from '@/components/screens/mobile/mobile-types';
 import { getMedleySyncSnapshot } from '@/lib/game/medley-sync';
 import { getBrRoundTimingSync } from '@/lib/game/br-round-sync';
+import { getBrStreamColor } from '@/lib/game/br-stream-colors';
 
 // Extracted hooks
 import { useScreenNavigation, computePartyModeActive } from '@/hooks/use-screen-navigation';
@@ -929,10 +930,14 @@ export default function AfterTenKaraoke() {
               songArtist: brSongArtist,
               snippetIndex: brGame.currentSnippetIndex,
               snippetCount: brGame.medleySnippetList.length,
-              players: brGame.players.map(p => ({
+              players: brGame.players.map((p, idx) => ({
                 id: p.id,
                 name: p.name,
                 color: p.color || '#EF4444',
+                // R124-4: fester Stream-Farbcode (Desktop-Notenstreifen,
+                // Phone-Mini-Stream, Spieler-Badge-Punkt) — Katalog-Index
+                // im Roster, bleibt über die ganze Partie stabil.
+                streamColor: getBrStreamColor(idx),
                 score: p.score,
                 eliminated: p.eliminated,
                 playerType: p.playerType === 'companion' ? 'companion' : 'microphone',
@@ -946,9 +951,12 @@ export default function AfterTenKaraoke() {
               } : {}),
               // Voting phase (6.2): push options + live votes so companion
               // apps can vote from their phone — including round 2+ votes.
+              // R124-6: songArtist mitliefern — ohne Interpret sind
+              // gleichnamige Titel auf dem Handy nicht identifizierbar.
               voteOptions: brGame.status === 'voting' && brGame.voteOptions
                 ? brGame.voteOptions.map(o => ({
                   songName: o.songName,
+                  songArtist: o.songArtist,
                   votes: o.votes,
                   votedPlayerIds: o.votedPlayerIds,
                 }))

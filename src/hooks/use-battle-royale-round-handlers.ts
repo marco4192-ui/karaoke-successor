@@ -360,7 +360,8 @@ export function useBattleRoyaleRoundHandlers({
         voteSongs = getRandomSongs(3);
       }
       if (voteSongs.length >= 2) {
-        const options = voteSongs.map(s => ({ songId: s.id, songName: s.title }));
+        // R124-6: Interpret mitgeben — identifiziert gleichnamige Titel.
+        const options = voteSongs.map(s => ({ songId: s.id, songName: s.title, songArtist: s.artist }));
         const updatedGame = startVotingPhase(currentGame, options);
         onUpdateGameRef.current(updatedGame);
         return;

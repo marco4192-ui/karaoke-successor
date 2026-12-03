@@ -1,0 +1,10 @@
+[
+  { "key": "battleRoyale.micVoteAnnounceAll", "en": "Players, cast your votes for the next song!", "de": "Spieler, gebt eure Stimmen für den nächsten Song ab!" },
+  { "key": "battleRoyale.micVoteAnnounceAllHint", "en": "Sequentially — everyone gets called once.", "de": "Nacheinander — jeder wird genau einmal aufgerufen." },
+  { "key": "battleRoyale.micVoteFirst", "en": "First", "de": "Zuerst" },
+  { "key": "battleRoyale.micVoteNow", "en": "Now", "de": "Jetzt" },
+  { "key": "battleRoyale.micVoteCompanionTurn", "en": "Companion's turn", "de": "Companion an der Reihe" },
+  { "key": "battleRoyale.micVoteCompanionHint", "en": "say your number in the app!", "de": "Sag deine Zahl in der App!" },
+  { "key": "mobile.voiceVoteAutoPrompt", "en": "Voice voting — your turn now!", "de": "Sprachabstimmung — du bist jetzt dran!" },
+  { "key": "mobile.voiceVoteAutoPromptHint", "en": "Then say the number of your song loud and clear.", "de": "Danach die Zahl deines Songs laut und deutlich sagen." }
+]

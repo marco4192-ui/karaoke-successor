@@ -309,13 +309,14 @@ export function addToRecentPlays(game: BattleRoyaleGame, songId: string): string
 /** Enter voting phase with 3 song options */
 export function startVotingPhase(
   game: BattleRoyaleGame,
-  options: Array<{ songId: string; songName: string }>
+  options: Array<{ songId: string; songName: string; songArtist?: string }>
 ): BattleRoyaleGame {
   if (game.settings.songSelection !== 'vote') return game;
 
   const voteOptions: SongVoteOption[] = options.map(opt => ({
     songId: opt.songId,
     songName: opt.songName,
+    songArtist: opt.songArtist,
     votes: 0,
     votedPlayerIds: [],
   }));

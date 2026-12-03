@@ -3,25 +3,41 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from '@/lib/i18n/translations';
 import type { Language } from '@/lib/i18n/locales';
+import { resolveMicDeviceId } from '@/lib/audio/mic-device-resolver';
 
 // ===================== MIC VOICE VOTE (Desktop / reguläre Mics) =====================
 //
 // Nutzer-Idee (R123): Die Sprachabstimmung soll in Battle Royale nicht nur
 // über die Companion-App laufen, sondern auch über die REGULÄREN Mikrofone
 // am Desktop. Dort gibt es keinen Knopf — deshalb startet die Abstimmung
-// direkt mit einer kurzen Ansage („Sprachabstimmung startet in 3, 2, 1 —
-// Sag deine Zahl!“) und nimmt dann auf:
+// direkt mit einer kurzen Ansage („Sprachabstimmung startet in 3, 2, 1“).
 //
+// R124 (User-Report 3 — Ansage-Endlosschleife): der Ablauf ist jetzt
+// EIN Durchlauf, niemand wird doppelt aufgerufen:
+//
+//   • Gesamt-Ansage: „Spieler, gebt eure Stimmen für den nächsten Song ab!“
 //   • PARALLEL-Runde: Spieler mit eindeutig zuordenbarem Mikro (eigenes
 //     Gerät oder eigener Stereo-Kanal) sagen ihre Zahl GLEICHZEITIG —
 //     jede Aufnahme ist eindeutig einem Spieler zugeordnet.
 //   • SEQUENZIELLE Runde: Spieler, die sich ein Mikro TEILEN (z. B. alle
-//     auf dem Standard-Mikro), werden nacheinander mit Namen aufgerufen
-//     („{Name} — sag deine Zahl!“) — die Zuordnung kommt über den Aufruf.
-//     Fehlschläge der Parallel-Runde bekommen hier genau einen Retry.
+//     auf dem Standard-Mikro), werden EINMAL nacheinander aufgerufen
+//     („Zuerst {Name}“ [2-1] → Aufnahme, „Jetzt {Name}“ [2-1] → …).
+//     Kein Retry mit erneuter Namens-Ansage — Fehlschläge landen im
+//     Ergebnis und der Wiederholen-Knopf startet die Session neu.
+//   • COMPANION-Aufruf: Companion-Spieler werden mit Namen aufgerufen
+//     („{Name} — sag deine Zahl in der App!“) — das HANDY nimmt selbst
+//     auf (Auto-Prompt in der Companion-App, R124-2), der Desktop nur
+//     kündigt den Moment an.
+//
+// R124-1 (User-Report 1 — Stimme „nicht aufgenommen“): interne Mic-Manager-
+// IDs werden VOR dem Öffnen via resolveMicDeviceId zu echten Browser-
+// Device-IDs aufgelöst (derselbe Weg wie der Pitch-Detektor). Ohne die
+// Auflösung fiel getUserMedia({exact}) auf den Overconstrained-Fallback
+// zurück und die Aufnahme lief auf dem SYSTEM-DEFAULT-Mikro statt dem
+// zugewiesenen Spieler-Mikro.
 //
 // Die Stimme wird DIREKT abgegeben (kein Confirm-Schritt wie in der
-// Companion-App — dort existiert der Knopf, hier nicht; das ist bewusst).
+// Companion-App — dort existiert der Knopf, hier nicht; bewusst so).
 //
 // Genau wie use-voice-vote KEIN persistenter State — reine Funktion
 // Audio → Zahl. Die Session läuft komplett in diesem Hook.
@@ -33,6 +49,8 @@ export interface MicVoiceVotePlayer {
   microphoneId?: string;
   /** Stereo channel (0=left, 1=right) for stereo-split mics. */
   stereoChannel?: number;
+  /** true = companion player: no desktop recording, just a roll-call turn. */
+  isCompanion?: boolean;
 }
 
 export interface MicVoiceVoteResult {
@@ -45,11 +63,15 @@ export interface MicVoiceVoteResult {
 }
 
 export interface MicVoiceVoteUi {
-  phase: 'idle' | 'intro' | 'listen' | 'evaluating' | 'done';
+  phase: 'idle' | 'intro' | 'announce' | 'listen' | 'evaluating' | 'done';
   /** Intro countdown value (3 → 2 → 1). */
   count: number;
   /** Sequential target — null during the parallel round. */
   player: { id: string; name: string } | null;
+  /** true for a companion roll-call turn (phone records, not the desktop). */
+  companionTurn: boolean;
+  /** Ordinal wording hint for the sequential turn ("Zuerst" vs "Jetzt"). */
+  turnIndex: number;
   /** true once the recorder is actually rolling (red dot). */
   armed: boolean;
   /** Mic-level failure text (session could not run at all). */
@@ -57,21 +79,28 @@ export interface MicVoiceVoteUi {
 }
 
 const IDLE: MicVoiceVoteUi = {
-  phase: 'idle', count: 0, player: null, armed: false, message: '',
+  phase: 'idle', count: 0, player: null, companionTurn: false, turnIndex: 0, armed: false, message: '',
 };
 
 /** Per countdown number (3 → 2 → 1), snappy for the party flow. */
 const INTRO_STEP_MS = 900;
+/** Master announcement ("Spieler, gebt eure Stimmen …") display window. */
+const ANNOUNCE_MS = 2600;
 /** Parallel round: prompt → recorder start (room needs a beat to read/hear it). */
 const PARALLEL_PREP_MS = 800;
 /** Parallel recording window — everyone says ONE number at the same time. */
 const PARALLEL_RECORD_MS = 3200;
-/** Sequential: name prompt → recorder start. */
-const PLAYER_PREP_MS = 1000;
+/** Sequential: name prompt → quick countdown → recorder start. */
+const PLAYER_PREP_MS = 900;
+/** Quick per-player countdown steps (2 → 1) between name call and recording. */
+const PLAYER_COUNTDOWN_STEPS = [2, 1];
+const PLAYER_COUNTDOWN_STEP_MS = 700;
 /** Sequential recording window (companion uses 2.5 s — same ballpark). */
 const PLAYER_RECORD_MS = 2600;
 /** Short gap after a sequential cast so the result flash is readable. */
 const RESULT_GAP_MS = 600;
+/** Companion roll-call window — the phone runs its own prompt meanwhile. */
+const COMPANION_TURN_MS = 4200;
 /** Client-side ASR timeout — a hung request must not freeze the voting phase. */
 const ASR_TIMEOUT_MS = 15000;
 
@@ -326,7 +355,7 @@ export function useMicVoiceVote({ maxOptions, onCast, shouldSkip }: UseMicVoiceV
     const token = sessionRef.current;
     abortHard();
     setResults([]);
-    setUi({ phase: 'intro', count: 3, player: null, armed: false, message: '' });
+    setUi({ phase: 'intro', count: 3, player: null, companionTurn: false, turnIndex: 0, armed: false, message: '' });
 
     void (async () => {
       const maxOpts = Math.max(1, Math.floor(typeof maxOptions === 'function' ? maxOptions() : maxOptions));
@@ -336,14 +365,34 @@ export function useMicVoiceVote({ maxOptions, onCast, shouldSkip }: UseMicVoiceV
       const alive = () => sessionRef.current === token;
       const skip = (p: MicVoiceVotePlayer) => shouldSkipRef.current?.(p.id) ?? false;
 
+      // R124-1: internal mic-manager ids ("mic-<ts>-…") are NOT browser
+      // deviceIds — resolveMicDeviceId maps them to the real device (the
+      // pitch detector does the same). Without this, getUserMedia({exact})
+      // threw OverconstrainedError and the fallback silently opened the
+      // SYSTEM DEFAULT mic — the vote was recorded on the wrong device and
+      // the spoken number never landed in the transcript (user report 1).
+      // The SAME resolved key also groups players per PHYSICAL device (two
+      // internal ids on one mic must run sequentially, not parallel).
+      const resolved = (p: MicVoiceVotePlayer): MicVoiceVotePlayer => ({
+        ...p,
+        microphoneId: resolveMicDeviceId(p.microphoneId) ?? undefined,
+      });
+
+      // ── Split: desktop-mic players vs companion players ──
+      // Companions record on their OWN phone — the desktop only calls their
+      // name (roll-call) while the phone auto-runs its voice prompt (R124-2).
+      const queue = players.filter(p => !skip(p));
+      const micQueue = queue.filter(p => !p.isCompanion).map(resolved);
+      const companionQueue = queue.filter(p => p.isCompanion);
+
       // ── Gruppierung: wer ist eindeutig zuordenbar? ──
-      // Geräte-Gruppe = gleicher microphoneId (undefined = Standard-Mikro).
+      // Geräte-Gruppe = gleicher (aufgelöster) microphoneId (undefined =
+      // Standard-Mikro).
       //   • 1 Spieler pro Gerät                          → parallel (roher Stream)
       //   • alle mit UNTERSCHIEDLICHEN Stereo-Kanälen    → parallel (Kanal-Split)
       //   • alles andere (z. B. 2× ohne Kanal)           → sequenziell (Namens-Aufruf)
-      const queue = players.filter(p => !skip(p));
       const byDevice = new Map<string, MicVoiceVotePlayer[]>();
-      for (const p of queue) {
+      for (const p of micQueue) {
         const key = p.microphoneId ?? '__default__';
         const arr = byDevice.get(key) ?? [];
         arr.push(p);
@@ -362,18 +411,26 @@ export function useMicVoiceVote({ maxOptions, onCast, shouldSkip }: UseMicVoiceV
         }
       }
 
-      // ── Ansage: „Sprachabstimmung startet in 3, 2, 1“ ──
+      // ── Countdown + Gesamt-Ansage (User-Wunsch 3: EINE Ansage statt
+      //    Endlos-Wiederholung): „Sprachabstimmung startet in 3, 2, 1“ →
+      //    „Spieler, gebt eure Stimmen für den nächsten Song ab!“ ──
       for (const count of [3, 2, 1]) {
         setUi(prev => ({ ...prev, phase: 'intro', count }));
         speak(String(count));
         await sleep(INTRO_STEP_MS);
         if (!alive()) return;
       }
+      const announceText = tRef.current('battleRoyale.micVoteAnnounceAll')
+        || 'Players, cast your votes for the next song!';
+      setUi(prev => ({ ...prev, phase: 'announce', count: 0, player: null, companionTurn: false }));
+      speak(announceText);
+      await sleep(ANNOUNCE_MS);
+      if (!alive()) return;
 
       // ── Parallel-Runde (nur eindeutig zuordenbare Spieler) ──
       const retryQueue: MicVoiceVotePlayer[] = [...sequentialPlayers];
       if (parallelPlayers.length > 0) {
-        setUi({ phase: 'listen', count: 0, player: null, armed: false, message: '' });
+        setUi(prev => ({ ...prev, phase: 'listen', count: 0, player: null, companionTurn: false, armed: false }));
         speak(spokenSay);
         await sleep(PARALLEL_PREP_MS);
         if (!alive()) return;
@@ -419,7 +476,7 @@ export function useMicVoiceVote({ maxOptions, onCast, shouldSkip }: UseMicVoiceV
           return true;
         });
 
-        setUi({ phase: 'evaluating', count: 0, player: null, armed: false, message: '' });
+        setUi(prev => ({ ...prev, phase: 'evaluating', armed: false }));
         const asrJobs: Promise<void>[] = [];
         for (const p of parallelPlayers) {
           const blob = blobs.get(p.id);
@@ -440,26 +497,38 @@ export function useMicVoiceVote({ maxOptions, onCast, shouldSkip }: UseMicVoiceV
         if (!alive()) return;
       }
 
-      // ── Sequenzielle Runde: Namens-Aufruf + genau ein Retry ──
-      const attempts = new Map<string, number>();
-      let i = 0;
-      while (i < retryQueue.length) {
+      // ── Sequenzielle Runde: EIN Aufruf pro Spieler (User-Wunsch 3) ──
+      // „Zuerst {Name}“ [2-1] → Aufnahme → „Jetzt {Name}“ [2-1] → …
+      // KEIN zweiter Versuch mit erneuter Ansage — wer nicht verstanden
+      // wurde, steht im Ergebnis als „keine Zahl erkannt“ und kann über den
+      // Wiederholen-Knopf (Session-Restart) oder Karten-Klick abstimmen.
+      // Die früheren 2 Versuche pro Spieler mit wiederholtem Namens-Aufruf
+      // wirkten wie eine Endlosschleife (User-Report 3).
+      const votedInSession = new Set<string>();
+      for (let i = 0; i < retryQueue.length; i++) {
         const p = retryQueue[i];
         if (!alive()) return;
-        if (skip(p)) { i++; continue; } // inzwischen woanders abgestimmt
-        const attempt = attempts.get(p.id) ?? 0;
-        if (attempt >= 2) {
-          pushResult({ playerId: p.id, name: p.name, number: 0, ok: false, text: '' });
-          i++;
-          continue;
-        }
-        attempts.set(p.id, attempt + 1);
+        if (skip(p) || votedInSession.has(p.id)) continue; // inzwischen woanders abgestimmt
+        votedInSession.add(p.id);
+        const isFirst = i === 0;
+        const lead = isFirst
+          ? (tRef.current('battleRoyale.micVoteFirst') || 'First')
+          : (tRef.current('battleRoyale.micVoteNow') || 'Now');
 
-        setUi({ phase: 'listen', count: 0, player: { id: p.id, name: p.name }, armed: false, message: '' });
-        speak(`${p.name} — ${spokenSay}`);
+        setUi(prev => ({ ...prev, phase: 'listen', count: 0, player: { id: p.id, name: p.name }, companionTurn: false, turnIndex: i, armed: false }));
+        speak(`${lead} ${p.name} — ${spokenSay}`);
         await sleep(PLAYER_PREP_MS);
         if (!alive()) return;
-        setUi(prev => ({ ...prev, armed: true }));
+
+        // Kurzer Countdown (2 → 1) zwischen Aufruf und Aufnahme — gibt dem
+        // Spieler ein klares Signal, WANN die Zahl gesagt wird.
+        for (const count of PLAYER_COUNTDOWN_STEPS) {
+          setUi(prev => ({ ...prev, count }));
+          speak(String(count));
+          await sleep(PLAYER_COUNTDOWN_STEP_MS);
+          if (!alive()) return;
+        }
+        setUi(prev => ({ ...prev, count: 0, armed: true }));
 
         const blob = await recordPlayer(token, p);
         if (!alive()) return;
@@ -470,24 +539,32 @@ export function useMicVoiceVote({ maxOptions, onCast, shouldSkip }: UseMicVoiceV
           if (res.ok) {
             onCastRef.current(p.id, res.number);
             pushResult({ playerId: p.id, name: p.name, number: res.number, ok: true, text: res.text });
-            i++;
             await sleep(RESULT_GAP_MS);
             if (!alive()) return;
-          } else if (attempt >= 1) {
+          } else {
             pushResult({ playerId: p.id, name: p.name, number: 0, ok: false, text: res.text });
-            i++;
           }
-          // attempt 0 failed → stay on the same player (one retry)
         } else {
-          // Mic couldn't be opened at all — count as a used attempt.
-          if (attempt >= 1) {
-            pushResult({ playerId: p.id, name: p.name, number: 0, ok: false, text: '' });
-            i++;
-          }
+          // Mikro konnte gar nicht geöffnet werden — als Fehler melden.
+          pushResult({ playerId: p.id, name: p.name, number: 0, ok: false, text: '' });
         }
       }
 
-      setUi({ phase: 'done', count: 0, player: null, armed: false, message: '' });
+      // ── Companion-Aufruf (R124-2): das Handy nimmt selbst auf — der
+      // Desktop ruft nur den Namen auf, während das Phone seine eigene
+      // Sprach-Eingabe (Auto-Prompt) zeigt. Wer schon abgestimmt hat,
+      // wird übersprungen. ──
+      for (const p of companionQueue) {
+        if (!alive()) return;
+        if (skip(p)) continue;
+        setUi(prev => ({ ...prev, phase: 'listen', count: 0, player: { id: p.id, name: p.name }, companionTurn: true, armed: false }));
+        const hint = tRef.current('battleRoyale.micVoteCompanionHint') || 'say your number in the app!';
+        speak(`${p.name} — ${hint}`);
+        await sleep(COMPANION_TURN_MS);
+        if (!alive()) return;
+      }
+
+      setUi(prev => ({ ...prev, phase: 'done', count: 0, player: null, companionTurn: false, armed: false }));
     })();
   }, [abortHard, asrNumber, maxOptions, pushResult, recordPlayer, recordStream, speak]);
 

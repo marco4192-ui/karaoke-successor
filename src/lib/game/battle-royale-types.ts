@@ -34,6 +34,9 @@ export interface MedleySnippet {
 export interface SongVoteOption {
   songId: string;
   songName: string;
+  /** R124-6: Interpret — ohne Artist sind gleichnamige Titel in der
+   * Abstimmung nicht eindeutig identifizierbar (User-Report 6). */
+  songArtist?: string;
   votes: number;
   votedPlayerIds: string[];
 }

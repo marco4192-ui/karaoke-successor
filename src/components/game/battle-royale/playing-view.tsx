@@ -16,6 +16,7 @@ import {
   getCurrentMedleySnippet,
   TieBreakState,
 } from '@/lib/game/battle-royale';
+import { getBrStreamColor } from '@/lib/game/br-stream-colors';
 import { LyricLineDisplay } from '@/components/game/lyric-line-display';
 import { loadWebcamConfig } from '@/components/game/webcam-background';
 import { usePartyStore } from '@/lib/game/party-store';
@@ -394,12 +395,18 @@ export function PlayingView({
   // the map IDENTITY stays stable (NoteHighway/NoteBlock memo-safe).
   const micPlayers = activePlayers.filter(p => p.playerType === 'microphone');
   const micPlayerCount = micPlayers.length;
+  // R124-4: FESTER Stream-Farbcode (Katalog-Index im Roster) statt Profil-
+  // Farbe — zwei Spieler mit gleichem Profil-Ton hatten identische
+  // Notenstreifen (User-Report 4). Farbe bleibt über Eliminierungen
+  // stabil, weil der Roster-Katalog fix ist.
+  const streamColorOf = (playerId: string): string =>
+    getBrStreamColor(game.players.findIndex(p => p.id === playerId));
   // Strips mode activates at ≥2 mic players; a single mic player keeps the
-  // classic single-player pipeline (own color + own performance samples).
+  // classic single-player pipeline (stream color + own performance samples).
   const playerStrips = micPlayerCount >= 2
     ? micPlayers.map(p => ({
         id: p.id,
-        color: p.color,
+        color: streamColorOf(p.id),
         performance: brNotePerformance?.get(p.id) ?? EMPTY_PLAYER_PERF,
       }))
     : undefined;
@@ -766,7 +773,15 @@ export function PlayingView({
                           : 'bg-gradient-to-br from-white/10 to-white/5 border border-white/10'
                   }
                 `}
-                style={{ minWidth: '100px', flex: '1 1 120px', maxWidth: '180px' }}
+                style={{
+                  minWidth: '100px',
+                  flex: '1 1 120px',
+                  maxWidth: '180px',
+                  // R124-4: Stream-Farb-Markierung — farbiger linker Rand am
+                  // Spieler-Badge in derselben Farbe wie der Notenstream
+                  // (User-Report 4: „passender Punkt oder Hintergrund“).
+                  borderLeft: `3px solid ${streamColorOf(player.id)}`,
+                }}
               >
                 {/* Avatar */}
                 <div className="relative flex-shrink-0">
@@ -806,11 +821,18 @@ export function PlayingView({
 
                 {/* Name + Score column */}
                 <div className="flex flex-col min-w-0 flex-1">
-                  {/* Name */}
-                  <div className={`text-[10px] font-medium truncate ${
+                  {/* Name — R124-4: Stream-Farb-Punkt vor dem Namen, in
+                      derselben Farbe wie der eigene Notenstream (Desktop-
+                      Streifen bzw. Handy-Mini-Stream). */}
+                  <div className={`text-[10px] font-medium truncate flex items-center gap-1 ${
                     inShowdown ? 'text-amber-200' : eliminated ? 'text-white/30' : 'text-white/80'
                   }`}>
-                    {player.name}
+                    <span
+                      className="inline-block h-2 w-2 rounded-full shrink-0"
+                      style={{ backgroundColor: streamColorOf(player.id) }}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{player.name}</span>
                   </div>
 
                   {/* Score (R19: round points — every round starts at 0) */}
@@ -893,7 +915,7 @@ export function PlayingView({
             // Neutral chrome color (grid/sing line/glow) — with ≥2 strips the
             // per-player colors live on the strips themselves; a single mic
             // player gets their own color on the whole stream.
-            playerColor={micPlayerCount === 1 ? (micPlayers[0]?.color ?? '#22d3ee') : '#22d3ee'}
+            playerColor={micPlayerCount === 1 ? streamColorOf(micPlayers[0].id) : '#22d3ee'}
             notePerformance={micPlayerCount === 1 ? (brNotePerformance?.get(micPlayers[0].id) ?? EMPTY_PLAYER_PERF) : undefined}
             playerStrips={playerStrips}
             playerNames={playerNames}

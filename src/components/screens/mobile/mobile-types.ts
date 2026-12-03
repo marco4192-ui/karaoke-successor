@@ -234,6 +234,10 @@ export interface BrGameMirrorPlayer {
   id: string;
   name: string;
   color: string;
+  /** R124-4: fester Stream-Farbcode (Desktop-Notenstreifen + Spieler-
+   * Badge-Punkt + Phone-Mini-Stream) — aus demselben 4er-Katalog wie am
+   * Desktop, bleibt über die Partie stabil. */
+  streamColor?: string;
   score: number;
   eliminated: boolean;
   playerType: 'microphone' | 'companion';
@@ -255,6 +259,9 @@ export interface BrGameData {
    *  submit their pick via the `br_vote` command (round 2+ votes included). */
   voteOptions?: Array<{
     songName: string;
+    /** R124-6: Interpret — ohne Artist sind gleichnamige Titel nicht
+     *  identifizierbar (User-Report 6). */
+    songArtist?: string;
     votes: number;
     votedPlayerIds: string[];
   }>;

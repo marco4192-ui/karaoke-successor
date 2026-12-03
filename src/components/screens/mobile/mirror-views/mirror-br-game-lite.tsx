@@ -145,6 +145,53 @@ export function MirrorBrGameLite({
   });
   const voiceVoteBusy = voiceVote.busy;
 
+  // ── R124-2 (User-Report 2: „Companion wurde gar nicht gefragt“) ──
+  // Auto-Prompt: sobald die Abstimmungs-Phase mit eigenen Optionen an-
+  // steht und dieser Spieler noch nicht gewählt hat, zeigt das Handy
+  // VON SICH AUS einen Countdown (3 → 2 → 1) und startet danach die
+  // Sprach-Eingabe (Aufnahme + ASR + Bestätigung) — genau wie die
+  // Desktop-Mikrofone ihre Session selbst starten. Ein Signatur-Key
+  // (Runde + Optionen) verhindert Mehrfach-Starts; die Bestätigungs-
+  // Stufe bleibt als Sicherheitsnetz (Stimmen sind unwiderruflich).
+  // Wer die Auto-Aufnahme verpasst, tippt die Song-Karte oder den
+  // 🎙-Knopf.
+  const autoVoteSig = isVoting && brVoteOptions.length > 0 && profileId && myVoteIndex < 0 && me && !me.eliminated
+    ? `${br?.roundNumber ?? 0}#${brVoteOptions.map(o => o.songName).join('|')}`
+    : null;
+  const autoVoteSigRef = useRef<string | null>(null);
+  const voiceVoteAutoRef = useRef(voiceVote);
+  voiceVoteAutoRef.current = voiceVote;
+  // Countdown-Wert (3 → 2 → 1); null = keine Auto-Abstimmung aktiv.
+  const [autoVoteCountdown, setAutoVoteCountdown] = useState<number | null>(null);
+
+  // Neue Voting-Phase + noch nicht gewählt → Countdown anstoßen.
+  useEffect(() => {
+    if (!autoVoteSig || autoVoteSigRef.current === autoVoteSig) return;
+    autoVoteSigRef.current = autoVoteSig; // schon gefragt merken
+    haptic([80, 60, 80]);
+    setAutoVoteCountdown(3);
+  }, [autoVoteSig]);
+
+  // Countdown-Ticker → bei 0 die Aufnahme starten.
+  useEffect(() => {
+    if (autoVoteCountdown == null) return;
+    if (autoVoteCountdown <= 0) {
+      setAutoVoteCountdown(null);
+      const vv = voiceVoteAutoRef.current;
+      if (!vv.busy && vv.ui.phase === 'idle') vv.start();
+      return;
+    }
+    const t = setTimeout(() => {
+      setAutoVoteCountdown(c => (c == null ? null : c - 1));
+    }, 800);
+    return () => clearTimeout(t);
+  }, [autoVoteCountdown]);
+
+  // Voting-Phase endet (abgestimmt/Phase gewechselt) → Countdown abbrechen.
+  useEffect(() => {
+    if (!isVoting) setAutoVoteCountdown(null);
+  }, [isVoting]);
+
   // ── Haptic when the round starts (status flips to 'playing') ──
   const prevPlayingRef = useRef(false);
   useEffect(() => {
@@ -265,11 +312,26 @@ export function MirrorBrGameLite({
                 ✓ {t('mobile.brVoteDone') || 'Your vote is in!'}
               </p>
               <p className="text-xs text-white/50 truncate mt-0.5">
-                {brVoteOptions[myVoteIndex]?.songName}
+                {brVoteOptions[myVoteIndex]?.songName}{brVoteOptions[myVoteIndex]?.songArtist ? ` — ${brVoteOptions[myVoteIndex].songArtist}` : ''}
               </p>
             </div>
           ) : profileId ? (
             <div className="flex flex-col gap-2">
+              {/* R124-2: Auto-Prompt-Countdown — das Handy fragt VON SICH
+                  AUS nach der Stimme (wie die Desktop-Mikrofone). */}
+              {autoVoteCountdown != null && autoVoteCountdown > 0 && (
+                <div className="rounded-xl border border-amber-400/50 bg-amber-500/15 px-3 py-3 text-center" data-testid="br-mirror-voice-countdown">
+                  <p className="text-xs font-semibold text-amber-200">
+                    🎙 {t('mobile.voiceVoteAutoPrompt') || 'Voice voting starts for you now!'}
+                  </p>
+                  <p className="mt-1 text-4xl font-black text-amber-300 animate-pulse" aria-live="assertive">
+                    {autoVoteCountdown}
+                  </p>
+                  <p className="mt-1 text-[10px] text-white/50">
+                    {t('mobile.voiceVoteAutoPromptHint') || 'Then say the number of your song loud and clear.'}
+                  </p>
+                </div>
+              )}
               {brVoteOptions.map((opt, i) => (
                 <button
                   key={i}
@@ -286,7 +348,14 @@ export function MirrorBrGameLite({
                     >
                       {i + 1}
                     </span>
-                    <span className="text-sm font-medium truncate">{opt.songName}</span>
+                    {/* R124-6: Interpret unter dem Titel — identifiziert den
+                        Song eindeutig (User-Report 6). */}
+                    <span className="min-w-0 flex flex-col">
+                      <span className="text-sm font-medium truncate">{opt.songName}</span>
+                      {opt.songArtist && (
+                        <span className="text-[10px] text-amber-200/60 truncate">{opt.songArtist}</span>
+                      )}
+                    </span>
                   </span>
                   <span className="text-[10px] text-amber-200/70 shrink-0">
                     {opt.votes} {t('mobile.brVotes') || 'votes'}
@@ -305,7 +374,7 @@ export function MirrorBrGameLite({
                     🎙 {(t('mobile.voiceVoteRecognized') || 'Heard: "{text}"').replace('{text}', voiceVote.ui.text)}
                   </p>
                   <p className="text-sm font-semibold text-emerald-200 truncate">
-                    {voiceVote.ui.number}. {brVoteOptions[voiceVote.ui.number - 1]?.songName}
+                    {voiceVote.ui.number}. {brVoteOptions[voiceVote.ui.number - 1]?.songName}{brVoteOptions[voiceVote.ui.number - 1]?.songArtist ? ` — ${brVoteOptions[voiceVote.ui.number - 1].songArtist}` : ''}
                   </p>
                   <div className="flex gap-2">
                     <button
@@ -347,7 +416,7 @@ export function MirrorBrGameLite({
               )}
               {voiceVote.ui.phase === 'ok' && (
                 <p className="text-[10px] text-emerald-300/80 truncate" data-testid="br-mirror-voice-result">
-                  ✓ {brVoteOptions[voiceVote.ui.number - 1]?.songName}
+                  ✓ {brVoteOptions[voiceVote.ui.number - 1]?.songName}{brVoteOptions[voiceVote.ui.number - 1]?.songArtist ? ` — ${brVoteOptions[voiceVote.ui.number - 1].songArtist}` : ''}
                 </p>
               )}
               {voiceVote.ui.phase === 'error' && (
@@ -444,6 +513,7 @@ export function MirrorBrGameLite({
                   currentPitch={currentPitch ?? null}
                   active={scoringActive}
                   getNoteVisuals={brGetNoteVisuals}
+                  playerColor={me?.streamColor}
                 />
               </div>
             )}

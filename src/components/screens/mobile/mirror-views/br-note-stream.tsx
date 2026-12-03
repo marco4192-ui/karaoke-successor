@@ -50,12 +50,12 @@ const MIN_SPAN = 12;
 /** Ticker cadence for the position poll (ms) — smooth on phones, cheap. */
 const TICK_MS = 66;
 
-/** Hit fill colour — the BR desktop note highway's flat cyan. */
-const HIT_FILL = '#22d3ee';
+/** Default hit fill colour — the BR desktop note highway's flat cyan. */
+const DEFAULT_HIT_FILL = '#22d3ee';
 /** Golden note fill (desktop parity: gold notes seal in gold). */
 const GOLD_FILL = '#fbbf24';
-/** Gesangslinie stroke — the phone's own pitch trail. */
-const TRAIL_STROKE = '#34d399';
+/** Default Gesangslinie stroke — the phone's own pitch trail. */
+const DEFAULT_TRAIL_STROKE = '#34d399';
 /** Trail is hidden when the last detection frame is older (mic off). */
 const TRAIL_FRESH_MS = 500;
 /** Gap between trail samples that breaks the line (ms). */
@@ -76,9 +76,17 @@ export interface BrNoteStreamProps {
   active: boolean;
   /** R122: live visual state from the scoring frame path (fill + trail). */
   getNoteVisuals?: () => BrNoteVisuals;
+  /** R124-4: feste Spieler-Stream-Farbe (derselbe Katalog wie der Desktop-
+   * Notenstreifen + Spieler-Badge) — färbt Treffer-Füllung UND Gesangslinie,
+   * damit das Handy-Feedback eindeutig zum Spieler gehört. */
+  playerColor?: string;
 }
 
-export function BrNoteStream({ notes, getSongPos, currentPitch, active, getNoteVisuals }: BrNoteStreamProps) {
+export function BrNoteStream({ notes, getSongPos, currentPitch, active, getNoteVisuals, playerColor }: BrNoteStreamProps) {
+  // R124-4: Hit-Fill + Gesangslinie in der festen Spieler-Farbe (Fallback:
+  // Desktop-Cyan / Emerald-Trail wie bisher).
+  const HIT_FILL = playerColor || DEFAULT_HIT_FILL;
+  const TRAIL_STROKE = playerColor || DEFAULT_TRAIL_STROKE;
   const [songPos, setSongPos] = useState<number | null>(null);
 
   // ── Position ticker (~15 Hz): the stream advances smoothly without any

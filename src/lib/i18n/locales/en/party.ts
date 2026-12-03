@@ -303,6 +303,14 @@ export const partyTranslations = {
     micVoteRetrySession: 'Retry voice voting',
     micVoteDone: 'Voice voting finished',
     micVoteNotHeard: 'no number heard',
+    // R124: one master announcement instead of endless repetition; each
+    // player is called exactly ONCE.
+    micVoteAnnounceAll: 'Players, cast your votes for the next song!',
+    micVoteAnnounceAllHint: 'Sequentially — everyone gets called once.',
+    micVoteFirst: 'First',
+    micVoteNow: 'Now',
+    micVoteCompanionTurn: "Companion's turn",
+    micVoteCompanionHint: 'say your number in the app!',
     songSelectionLabel: 'Song Selection',
     songSelectionRandom: 'Random',
     songSelectionVote: 'Vote',

@@ -291,6 +291,13 @@ battleRoyale: {
   micVoteRetrySession: 'Sprachabstimmung wiederholen',
   micVoteDone: 'Sprachabstimmung beendet',
   micVoteNotHeard: 'keine Zahl erkannt',
+  // R124: eine Gesamt-Ansage statt Endlos-Wiederholung; jeder genau EINMAL
+  micVoteAnnounceAll: 'Spieler, gebt eure Stimmen für den nächsten Song ab!',
+  micVoteAnnounceAllHint: 'Nacheinander — jeder wird genau einmal aufgerufen.',
+  micVoteFirst: 'Zuerst',
+  micVoteNow: 'Jetzt',
+  micVoteCompanionTurn: 'Companion an der Reihe',
+  micVoteCompanionHint: 'Sag deine Zahl in der App!',
   songSelectionLabel: 'Song-Auswahl',
   songSelectionRandom: 'Zufall',
   songSelectionVote: 'Abstimmung',

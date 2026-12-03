@@ -439,6 +439,9 @@ export const mobileTranslations = {
   voiceVoteNotFound: "No number detected — clearly say 1, 2 or 3",
   voiceVoteError: "Speech recognition failed",
   voiceVoteHint: "Say your number instead of tapping",
+  // R124-2: auto prompt — the phone asks for the voice on its own
+  voiceVoteAutoPrompt: "Voice voting — your turn now!",
+  voiceVoteAutoPromptHint: "Then say the number of your song loud and clear.",
   brGameCountdown: "Starting…",
   brGameEliminated: "out",
   brGameSnippet: "Snippet {n}/{m}",

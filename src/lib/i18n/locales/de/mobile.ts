@@ -436,6 +436,9 @@ export const mobileTranslations = {
   voiceVoteNotFound: "Keine Zahl erkannt — sag deutlich 1, 2 oder 3",
   voiceVoteError: "Spracherkennung fehlgeschlagen",
   voiceVoteHint: "Zahl ansagen statt tippen",
+  // R124-2: Auto-Prompt — das Handy fragt von selbst nach der Stimme
+  voiceVoteAutoPrompt: "Sprachabstimmung — du bist jetzt dran!",
+  voiceVoteAutoPromptHint: "Danach die Zahl deines Songs laut und deutlich sagen.",
   brGameCountdown: "Gleich geht's los…",
   brGameEliminated: "raus",
   brGameSnippet: "Ausschnitt {n}/{m}",

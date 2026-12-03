@@ -47,12 +47,23 @@ export function VotingView({
   const totalVoters = activePlayers.length;
   const allVoted = totalVoters > 0 && votedIds.size >= totalVoters;
 
-  // ── R123: Sprachabstimmung über die regulären Mikrofone ──
-  const micPlayers = activePlayers.filter(p => p.playerType === 'microphone' && !votedIds.has(p.id));
+  // ── R123/R124: Sprachabstimmung über die regulären Mikrofone ──
+  // Die Session bekommt ALLE unbestimmten Spieler: Mikrofon-Spieler
+  // werden vom Desktop aufgenommen, Companion-Spieler bekommen einen
+  // Namens-Aufruf, während ihr Handy die eigene Aufnahme startet (R124-2).
+  const unvotedPlayers = activePlayers
+    .filter(p => !votedIds.has(p.id))
+    .map(p => ({
+      id: p.id,
+      name: p.name,
+      microphoneId: p.microphoneId,
+      stereoChannel: p.stereoChannel,
+      isCompanion: p.playerType === 'companion',
+    }));
   const votedIdsRef = useRef(votedIds);
   votedIdsRef.current = votedIds;
-  const micPlayersRef = useRef(micPlayers);
-  micPlayersRef.current = micPlayers;
+  const unvotedPlayersRef = useRef(unvotedPlayers);
+  unvotedPlayersRef.current = unvotedPlayers;
 
   const micVote = useMicVoiceVote({
     maxOptions: voteOptions.length || 3,
@@ -63,13 +74,13 @@ export function VotingView({
   micVoteRef.current = micVote;
   const micSessionActive = micVote.active;
 
-  // Auto-start once per voting phase when mic players are present — the
-  // mics have no button, so the session simply starts itself (announce →
+  // Auto-start once per voting phase when players are present — the mics
+  // have no button, so the session simply starts itself (announce →
   // countdown → "say your number"). Strict-mode-safe: the cleanup clears
   // the pending timer, so a remount simply re-schedules.
   useEffect(() => {
     const timer = setTimeout(() => {
-      const queue = micPlayersRef.current;
+      const queue = unvotedPlayersRef.current;
       if (queue.length > 0 && !micVoteRef.current.active) {
         micVoteRef.current.start(queue);
       }
@@ -135,6 +146,10 @@ export function VotingView({
   }
 
   const micResultOk = micVote.results.filter(r => r.ok).length;
+  // R124-6: Song-Titel MIT Interpret — ohne Artist sind gleichnamige Titel
+  // nicht identifizierbar (User-Report 6).
+  const optionLabel = (option: SongVoteOption): string =>
+    option.songArtist ? `${option.songName} — ${option.songArtist}` : option.songName;
 
   return (
     <div className="max-w-5xl mx-auto text-center">
@@ -190,7 +205,12 @@ export function VotingView({
                 <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border-2 border-white/40 bg-black/50 text-3xl font-black text-white shadow-lg" aria-hidden="true">
                   {index + 1}
                 </div>
-                <div className="text-lg font-bold mb-2 truncate">{option.songName}</div>
+                <div className="text-lg font-bold mb-1 truncate">{option.songName}</div>
+                {/* R124-6: Interpret direkt unter dem Titel — identifiziert
+                    den Song eindeutig (User-Report 6). */}
+                <div className="text-sm text-white/50 mb-2 truncate" aria-label={option.songArtist ?? ''}>
+                  {option.songArtist || ' '}
+                </div>
                 <div className="flex items-center justify-center gap-2">
                   <span className="text-3xl">{option.votes}</span>
                   <span className="text-white/60 text-sm">{t('battleRoyale.votes')}</span>
@@ -230,6 +250,17 @@ export function VotingView({
             </div>
           )}
 
+          {micVote.ui.phase === 'announce' && (
+            <div className="text-center" data-testid="br-mic-voice-announce">
+              <p className="text-2xl font-black text-amber-300" aria-live="assertive">
+                🗣 {t('battleRoyale.micVoteAnnounceAll') || 'Players, cast your votes for the next song!'}
+              </p>
+              <p className="mt-1 text-xs text-white/60">
+                {t('battleRoyale.micVoteAnnounceAllHint') || 'Sequentially — everyone gets called once.'}
+              </p>
+            </div>
+          )}
+
           {micVote.ui.phase === 'listen' && micVote.ui.player === null && (
             <div className="text-center" data-testid="br-mic-voice-parallel">
               <p className={`text-3xl font-black tracking-wide ${micVote.ui.armed ? 'text-red-400 animate-pulse' : 'text-amber-300'}`}>
@@ -241,12 +272,29 @@ export function VotingView({
             </div>
           )}
 
-          {micVote.ui.phase === 'listen' && micVote.ui.player !== null && (
+          {micVote.ui.phase === 'listen' && micVote.ui.player !== null && micVote.ui.companionTurn && (
+            <div className="text-center" data-testid="br-mic-voice-companion">
+              <p className="text-sm text-white/60">📱 {t('battleRoyale.micVoteCompanionTurn')}</p>
+              <p className="mt-1 text-3xl font-black text-white">
+                {t('battleRoyale.micVoteNow')} {micVote.ui.player.name}
+              </p>
+              <p className="mt-1 text-sm text-emerald-300 font-semibold animate-pulse">
+                {t('battleRoyale.micVoteCompanionHint') || 'say your number in the app!'}
+              </p>
+            </div>
+          )}
+
+          {micVote.ui.phase === 'listen' && micVote.ui.player !== null && !micVote.ui.companionTurn && (
             <div className="text-center" data-testid="br-mic-voice-player">
               <p className="text-sm text-white/60">{t('battleRoyale.micVoteSpokenSay')}!</p>
               <p className={`mt-1 text-4xl font-black ${micVote.ui.armed ? 'text-red-400 animate-pulse' : 'text-white'}`}>
-                {micVote.ui.armed ? '⏺' : '🎤'} {micVote.ui.player.name}
+                {micVote.ui.armed ? '⏺' : '🎤'} {micVote.ui.turnIndex === 0 ? t('battleRoyale.micVoteFirst') || 'First' : t('battleRoyale.micVoteNow') || 'Now'} {micVote.ui.player.name}
               </p>
+              {micVote.ui.count > 0 && !micVote.ui.armed && (
+                <p className="mt-1 text-5xl font-black text-amber-300 animate-pulse" aria-live="assertive">
+                  {micVote.ui.count}
+                </p>
+              )}
             </div>
           )}
 
@@ -263,9 +311,9 @@ export function VotingView({
               <p className="text-sm font-semibold text-amber-200">
                 ✓ {t('battleRoyale.micVoteDone')} — {micResultOk}/{micVote.results.length}
               </p>
-              {micPlayers.length > 0 && (
+              {unvotedPlayers.length > 0 && (
                 <Button
-                  onClick={() => micVote.start(micPlayers)}
+                  onClick={() => micVote.start(unvotedPlayers)}
                   variant="outline"
                   size="sm"
                   className="mt-2 border-amber-400/40 text-amber-200 hover:bg-amber-500/20"
@@ -288,7 +336,7 @@ export function VotingView({
                       <span className="text-white/80 font-semibold truncate">{r.name}</span>
                       <span className="text-amber-300 font-bold">→ {r.number}</span>
                       <span className="text-white/40 truncate">
-                        {voteOptions[r.number - 1]?.songName}
+                        {optionLabel(voteOptions[r.number - 1] ?? { songId: '', songName: '', votes: 0, votedPlayerIds: [] })}
                       </span>
                     </>
                   ) : (

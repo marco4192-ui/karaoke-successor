@@ -392,7 +392,15 @@ export function useMobileBrScoring({
     // Score: pointsPerMs × dt × accuracy — mirrors the desktop's per-tick
     // max(1, round(accuracy × pointsPerTick)) at its 50 ms cadence.
     const accuracy = 1 - diff / scoring.tolerance;
-    let dt = songPos - lastScoredPosRef.current;
+    // R124-5 (User-Report: Companion 400–500 Punkte großzügiger): dt
+    // durfte bisher VOR den aktiven Notenstart zurückreichen — nach jeder
+    // Gesangslücke (Notenpausen, verpasste Phrasen) schenkte der erste
+    // Treffer-Rahmen bis zu 200 ms Gratis-Punkte (Desktop: zwischen Noten
+    // wird gar nicht getickt). Klemme die Gutschrift daher auf den Start
+    // der AKTIVEN Note: gebrückt werden nur Detector-Aussetzer INNERHALB
+    // der Note (≤ MAX_DT_MS — wie der 350-ms-Pitch-Hold des Desktops).
+    const creditStart = Math.max(lastScoredPosRef.current, activeNote[0]);
+    let dt = songPos - creditStart;
     if (dt < 0) dt = 0; // re-anchor jumped the position backwards
     if (dt > MAX_DT_MS) dt = MAX_DT_MS;
     if (lastScoredPosRef.current >= 0 && dt > 0) {
