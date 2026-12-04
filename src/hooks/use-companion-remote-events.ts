@@ -126,7 +126,10 @@ export function useCompanionRemoteEvents({
         'ptm-start-button',
       ].map(id => document.querySelector<HTMLButtonElement>(`[data-testid="${id}"]:not([disabled])`));
       const introBtn = introButtons.find(Boolean);
-      if (introBtn) { introBtn!.click(); return; }
+      // if-narrowing suffices — the former `!` was redundant (querySelector
+      // results are `HTMLButtonElement | null`, find(Boolean) adds undefined,
+      // both eliminated by the guard).
+      if (introBtn) { introBtn.click(); return; }
 
       // Fallback: first visible "Start"/"Spiel starten" button
       const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('button'));

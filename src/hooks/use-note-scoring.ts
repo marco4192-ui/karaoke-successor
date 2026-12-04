@@ -196,9 +196,15 @@ export function useNoteScoring(options: UseNoteScoringOptions): UseNoteScoringRe
           lastVisualSungPitchRef.current = sungPitchRaw;
         }
 
-        const tick = evaluateTick(sungPitch!, activeNote.pitch, difficulty, visualNoteKind(activeNote));
-        accuracy = tick.accuracy;
-        hit = tick.isHit;
+        // sungPitch is non-null here (hasPitch requires sungPitchRaw
+        // non-null; the vibrato branch assigns the checked-non-null
+        // lastAccepted) — explicit narrowing instead of the former `!`
+        // (same pattern as use-ptm-scoring's fix).
+        if (sungPitch !== null) {
+          const tick = evaluateTick(sungPitch, activeNote.pitch, difficulty, visualNoteKind(activeNote));
+          accuracy = tick.accuracy;
+          hit = tick.isHit;
+        }
       } else {
         // No pitch detected — record as miss with null sungPitch
         sungPitch = null;
@@ -355,7 +361,7 @@ export function useNoteScoring(options: UseNoteScoringOptions): UseNoteScoringRe
       const searchStartRef = _playerIndex === 1 ? lastProcessedNoteP2Ref : lastProcessedNoteRef;
 
       const result = runScoringPass(
-        currentTime, pitch.note!, notesToCheck, scoringMeta, beatDurationMs, difficulty,
+        currentTime, pitch.note, notesToCheck, scoringMeta, beatDurationMs, difficulty,
         noteProgressMap.current, searchStartRef, noteIdPrefix,
         hasPerfectOnly, hasGoldenOnly, comboState, blindState,
       );
@@ -480,7 +486,7 @@ export function useNoteScoring(options: UseNoteScoringOptions): UseNoteScoringRe
         : undefined;
 
       const result = runScoringPass(
-        currentTime, pitch.note!, notesToCheck, scoringMeta, beatDurationMs, difficulty,
+        currentTime, pitch.note, notesToCheck, scoringMeta, beatDurationMs, difficulty,
         noteProgressRef.current, lastProcessedNoteRef, 'note',
         hasPerfectOnly, hasGoldenOnly, p1ComboStateRef.current, blindState,
         // R69: real per-note proof chain — P1 is the player whose result is

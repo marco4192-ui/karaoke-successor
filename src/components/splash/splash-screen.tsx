@@ -104,14 +104,17 @@ export function SplashScreen({ onEnter }: SplashScreenProps) {
       // Autoplay blocked — the first interaction (click/keypress) starts
       // the music. Not an error: the Start button click itself is a
       // gesture, so the very first user action always brings sound back.
-      resume = () => {
-        window.removeEventListener('pointerdown', resume!);
-        window.removeEventListener('keydown', resume!);
+      // Self-removing const handler (its own reference is stable inside the
+      // body — replaces the former resume! self-assertions).
+      const handler = () => {
+        window.removeEventListener('pointerdown', handler);
+        window.removeEventListener('keydown', handler);
         if (leavingRef.current || mutedRef.current) return;
         audio.play().then(() => setAudioStarted(true)).catch(() => {/* stay silent */});
       };
-      window.addEventListener('pointerdown', resume);
-      window.addEventListener('keydown', resume);
+      resume = handler;
+      window.addEventListener('pointerdown', handler);
+      window.addEventListener('keydown', handler);
     });
 
     return () => {

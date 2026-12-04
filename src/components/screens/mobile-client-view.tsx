@@ -433,7 +433,11 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
     // identisch zur Desktop-Anlage (character-screen.tsx handleCreate):
     // Profil ist sofort nutzbar, Konto + Sync-Code werden asynchron
     // nachgereicht; authEmail/syncCode landen erst nach Erfolg im Profil.
-    if (!hostProfile && accountOptions?.auth && accountOptions.storageMode === 'online') {
+    // Const alias: `auth` narrowing survives into the async closure below
+    // (former accountOptions.auth! assertions — same pattern as the
+    // character-screen fix).
+    const auth = accountOptions?.auth;
+    if (!hostProfile && auth && accountOptions?.storageMode === 'online') {
       pushToast(t('profileAuth.registrationPending'), 'info');
       const pendingProfile = newProfile;
       void (async () => {
@@ -441,8 +445,8 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
           const { leaderboardService } = await import('@/lib/api/leaderboard-service');
           const result = await leaderboardService.registerAccount({
             profile: mobileProfileToPlayerProfile(pendingProfile),
-            email: accountOptions.auth!.email,
-            password: accountOptions.auth!.password,
+            email: auth.email,
+            password: auth.password,
           });
           if (result.ok) {
             // Aktualisiere das GESPEICHERTE Profil (nicht die stale
@@ -452,7 +456,7 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
               const updated: MobileProfile = {
                 ...stored,
                 ...(result.sync_code ? { syncCode: result.sync_code } : {}),
-                authEmail: accountOptions.auth!.email,
+                authEmail: auth.email,
               };
               setProfile(updated);
               setJson(StorageKeys.MOBILE_PROFILE, updated);
@@ -1241,11 +1245,15 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
         <MobileTournamentVote
           raised={shouldSingNow}
           onVote={(side) => {
-            if (!clientId || !gameState.tournamentMatchId) return;
-            setVotedMatchIds(prev => new Set(prev).add(gameState.tournamentMatchId!));
+            // Const alias — narrowing survives into the setState updater
+            // (former tournamentMatchId! assertion; the outer JSX condition
+            // and this guard guarantee the invariant).
+            const matchId = gameState.tournamentMatchId;
+            if (!clientId || !matchId) return;
+            setVotedMatchIds(prev => new Set(prev).add(matchId));
             fetch('/api/mobile', {
               method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ type: 'tournament_crowd_vote', payload: { matchId: gameState.tournamentMatchId, playerSide: side }, clientId }),
+              body: JSON.stringify({ type: 'tournament_crowd_vote', payload: { matchId, playerSide: side }, clientId }),
             // eslint-disable-next-line no-console
             }).catch(() => { console.warn(`Failed to cast tournament vote for P${side}`); });
           }}

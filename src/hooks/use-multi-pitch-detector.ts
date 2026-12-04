@@ -190,8 +190,14 @@ export function useMultiPitchDetector(options: UseMultiPitchDetectorOptions): Us
           // a real deviceId referring to the same physical device share one
           // stream / AudioContext.
           const key = deviceKey(resolveMicDeviceId(p.deviceId || undefined));
-          if (!deviceGroups.has(key)) deviceGroups.set(key, []);
-          deviceGroups.get(key)!.push(p);
+          // get-or-create without the former .get(key)! assertion —
+          // behaviorally identical (set() ran in the same branch).
+          let group = deviceGroups.get(key);
+          if (!group) {
+            group = [];
+            deviceGroups.set(key, group);
+          }
+          group.push(p);
         }
       }
 
@@ -228,7 +234,12 @@ export function useMultiPitchDetector(options: UseMultiPitchDetectorOptions): Us
 
       // Mobile players are non-blocking (no device contention)
       for (const playerConfig of mobilePlayers) {
-        manager.addMobilePlayer(playerConfig.playerId, playerConfig.mobileClientId!);
+        // Invariant: entries were pushed only when mobileClientId was
+        // truthy — the guard replaces the former ! (dead branch, keeps
+        // results.push aligned with the old success accounting).
+        const clientId = playerConfig.mobileClientId;
+        if (!clientId) continue;
+        manager.addMobilePlayer(playerConfig.playerId, clientId);
         results.push(true);
       }
 

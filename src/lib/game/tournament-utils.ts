@@ -78,7 +78,12 @@ export function resolveTie(
   mode: TournamentSettings['tiebreakMode'],
   stats?: { accuracy1?: number; accuracy2?: number; maxCombo1?: number; maxCombo2?: number }
 ): TournamentPlayer {
-  if (!match.player1 || !match.player2) return match.player1 ?? match.player2!;
+  if (!match.player1 || !match.player2) {
+    // Degenerate match (a player missing): the present one wins. Both-null
+    // cannot occur in a built bracket — the cast documents that invariant
+    // (runtime-identical to the former `match.player2!`).
+    return (match.player1 ?? match.player2) as TournamentPlayer;
+  }
 
   switch (mode) {
     case 'accuracy': {

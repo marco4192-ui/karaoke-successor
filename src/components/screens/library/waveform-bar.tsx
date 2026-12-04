@@ -73,6 +73,9 @@ export function WaveformBar({ audio, isActive }: { audio: HTMLAudioElement | nul
       }
 
       const bufferLength = analyser.frequencyBinCount;
+      // Const alias — `let analyser` narrowing does not survive into the
+      // rAF-closure (former analyser! assertion inside draw).
+      const analyserNode = analyser;
       const dataArray = new Uint8Array(bufferLength);
       const barCount = Math.min(bufferLength, 24);
       const barGap = 2;
@@ -80,7 +83,7 @@ export function WaveformBar({ audio, isActive }: { audio: HTMLAudioElement | nul
       const barWidth = Math.max(1, (rect.width - totalGap) / barCount);
 
       const draw = () => {
-        analyser!.getByteFrequencyData(dataArray);
+        analyserNode.getByteFrequencyData(dataArray);
         ctx.clearRect(0, 0, rect.width, rect.height);
 
         for (let i = 0; i < barCount; i++) {

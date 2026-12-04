@@ -411,7 +411,9 @@ app.prepare().then(async () => {
     delete req.headers['x-karaoke-tcp-addr'];
     req.headers['x-karaoke-tcp-addr'] = req.socket.remoteAddress ?? '';
 
-    const parsedUrl = parse(req.url!, true);
+    // req.url is only undefined for raw/malformed HTTP — '/' keeps the
+    // listener alive instead of throwing on undefined (former `!`).
+    const parsedUrl = parse(req.url ?? '/', true);
     handle(req, res, parsedUrl);
   };
 

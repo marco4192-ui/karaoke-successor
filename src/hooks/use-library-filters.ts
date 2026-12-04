@@ -104,8 +104,11 @@ export function useLibraryFilters({ loadedSongs, searchQuery, settings, startMod
     // Language filter - shared rules: a multilingual song ("German/English")
     // matches EVERY listed language; "Others" matches languages below the
     // 5-song own-entry threshold.
-    if (settings.filterLanguage && settings.filterLanguage !== 'all') {
-      songs = songs.filter(s => songMatchesLanguageFilter(s, settings.filterLanguage!, bigLanguages));
+    // Const alias — narrowing survives into the filter callback (former
+    // settings.filterLanguage! assertion).
+    const languageFilter = settings.filterLanguage;
+    if (languageFilter && languageFilter !== 'all') {
+      songs = songs.filter(s => songMatchesLanguageFilter(s, languageFilter, bigLanguages));
     }
     
     // Year filter

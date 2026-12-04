@@ -133,8 +133,11 @@ export function DailyChallengeScreen({ onPlayChallenge }: { onPlayChallenge: (_s
     const songs = getAllSongs();
     const slotType = dailySlots[playSlot]?.type ?? 'score';
     const def = getDailyType(slotType);
-    if (def.category && songs.length > 0) {
-      const matching = songs.filter(s => matchesDailyCategory(def.category!, songToContext(s), language));
+    // Const alias — def.category narrowing survives into the filter
+    // callback (former def.category! assertion).
+    const category = def.category;
+    if (category && songs.length > 0) {
+      const matching = songs.filter(s => matchesDailyCategory(category, songToContext(s), language));
       if (matching.length >= 3) return shuffleArray(matching).slice(0, 3);
       if (matching.length > 0) return matching;
       // No matching song in the library — offer random songs (challenge can't complete, but show hint)
@@ -149,8 +152,10 @@ export function DailyChallengeScreen({ onPlayChallenge }: { onPlayChallenge: (_s
     const songs = getAllSongs();
     const slotType = dailySlots[playSlot]?.type ?? 'score';
     const def = getDailyType(slotType);
-    if (!def.category) return false;
-    return !songs.some(s => matchesDailyCategory(def.category!, songToContext(s), language));
+    // Const alias — same narrowing-in-callback reason as songChoices above.
+    const category = def.category;
+    if (!category) return false;
+    return !songs.some(s => matchesDailyCategory(category, songToContext(s), language));
   }, [playSlot, language, dailySlots]);
 
   // Live-updating challenge description for the played slot

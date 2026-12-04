@@ -168,7 +168,9 @@ export function claimQuestReward(questId: string, playerId?: string): { xp: numb
   // Optionally create a badge
   let badge: DailyBadge | undefined;
   if (quest.reward.badgeId) {
-    badge = {
+    // Narrowed const — `let badge` narrowing does not survive into the
+    // some() callback (former badge! assertion).
+    const newBadge: DailyBadge = {
       id: quest.reward.badgeId,
       name: quest.name,
       nameKey: quest.nameKey,
@@ -177,9 +179,10 @@ export function claimQuestReward(questId: string, playerId?: string): { xp: numb
       descriptionKey: quest.descriptionKey,
       unlockedAt: Date.now(),
     };
+    badge = newBadge;
 
-    if (!stats.badges.some(b => b.id === badge!.id)) {
-      stats.badges.push(badge);
+    if (!stats.badges.some(b => b.id === newBadge.id)) {
+      stats.badges.push(newBadge);
       savePlayerDailyStats(stats, playerId);
     }
   }

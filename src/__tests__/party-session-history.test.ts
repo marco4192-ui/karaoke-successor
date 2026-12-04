@@ -31,8 +31,10 @@ describe('party-session-history', () => {
       rounds: 3,
     });
     expect(record).not.toBeNull();
-    expect(record!.id).toBeTruthy();
-    expect(record!.finishedAt).toBeGreaterThan(0);
+    // Optional chaining keeps the assertions failing (not crashing) if the
+    // not.toBeNull() guard above ever regresses — former `record!`s.
+    expect(record?.id).toBeTruthy();
+    expect(record?.finishedAt).toBeGreaterThan(0);
     expect(getPartySessions()).toHaveLength(1);
   });
 
@@ -193,7 +195,7 @@ describe('party-session-history', () => {
       ];
       const insights = getPartyInsights(sessions);
       expect(insights.bestScore).not.toBeNull();
-      expect(insights.bestScore!.score).toBe(0);
+      expect(insights.bestScore?.score).toBe(0);
     });
 
     it('separates rating sums (RMS) from karaoke point scores', () => {

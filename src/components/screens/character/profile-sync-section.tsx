@@ -326,7 +326,7 @@ export function ProfileSyncSection({ profile }: { profile: PlayerProfile }) {
       )}
 
       {profile.authEmail && (
-        <AccountPasswordSection profile={profile} />
+        <AccountPasswordSection profile={profile} email={profile.authEmail} />
       )}
     </div>
   );
@@ -335,9 +335,10 @@ export function ProfileSyncSection({ profile }: { profile: PlayerProfile }) {
 /** Change-password UI for profiles linked to an online account, plus the
  *  R69 account-relink rescue (forgot password + no recovery code, but the
  *  sync code is still at hand). */
-function AccountPasswordSection({ profile }: { profile: PlayerProfile }) {
+function AccountPasswordSection({ profile, email }: { profile: PlayerProfile; email: string }) {
+  // email arrives as a required prop — the parent gates this section on
+  // profile.authEmail (replaces the former authEmail! assertion).
   const { t } = useTranslation();
-  const email = profile.authEmail!;
   const [open, setOpen] = useState(false);
   const [relinkOpen, setRelinkOpen] = useState(false);
   const [currentPw, setCurrentPw] = useState('');

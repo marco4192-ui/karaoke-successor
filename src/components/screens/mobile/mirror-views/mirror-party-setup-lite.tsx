@@ -462,9 +462,12 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
           if (!res.ok) return;
           const d = await res.json() as { clients?: Array<{ connected?: boolean; profile?: { id?: string } | null }> };
           if (cancelled) return;
+          // map-then-filter with a type predicate — same result as the
+          // former filter+map with the profile!.id cast (ids of connected
+          // clients that carry a non-empty profile id).
           const ids = (d.clients ?? [])
-            .filter(c => c.connected && c.profile?.id)
-            .map(c => c.profile!.id as string);
+            .map(c => (c.connected ? c.profile?.id : undefined))
+            .filter((id): id is string => !!id);
           setLiveConnectedIds(prev => (prev.length === ids.length && prev.every(id => ids.includes(id)) ? prev : ids));
         } catch { /* keep last known state */ }
       };
