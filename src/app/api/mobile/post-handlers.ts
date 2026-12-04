@@ -233,8 +233,6 @@ export async function handlePostRequest(request: NextRequest): Promise<Response>
         });
 
       case 'gamestate': {
-        // eslint-disable-next-line no-console
-        console.log('[E2E-DEBUG] gamestate POST senderId=', senderId, 'clientId=', clientId, 'writer=', JSON.stringify(mutableState.gamestateWriter ?? null));
         // PC updates game state for mobile clients to see
         // Auth: require admin PIN or current remote control holder
         if (!requireAuthOrRemoteHolder(request, clientId)) {

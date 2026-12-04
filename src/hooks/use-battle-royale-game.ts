@@ -1088,8 +1088,21 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
         }
       };
     }
+  // R125-2: game.currentRound is a DEP — startRound deliberately sets round
+  // 2+ DIRECTLY to status 'playing' (eliminations must not interrupt the
+  // game, battle-royale.ts startRound: `game.rounds.length >= 1 ?
+  // 'playing' : 'countdown'`), so the status NEVER leaves 'playing' across
+  // the round transition. With a REPEATED song (tiny library — the
+  // no-repeat fallback can re-pick it) neither status nor currentSong
+  // changes → this effect never re-ran → round 2+ sat at 0:00 with paused
+  // audio (handleRoundEnd pauses + clears the src) until the round timer
+  // expired on a 0-0 tie. The effect body is designed per-round anyway:
+  // the mediaKey anchor guard (`${currentRound}:${songId}`) stamps one
+  // roundKey per round and postBrRoundNotes pushes the phone notes per
+  // round — both NEED this re-run. Different-song rounds re-ran via the
+  // currentSong dep all along; the same-song round was the uncovered path.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [game.status, mediaLoaded, currentSong]);
+  }, [game.status, mediaLoaded, currentSong, game.currentRound]);
 
   // ── Pre-fetch next song during last 5 seconds of round ──
   const prefetchedMediaRef = useRef<{ audioUrl?: string; videoUrl?: string } | null>(null);
