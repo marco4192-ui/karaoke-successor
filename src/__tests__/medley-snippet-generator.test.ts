@@ -125,10 +125,15 @@ describe('Medley Snippet Generator', () => {
 
       // beatDuration = 15000/120 = 125ms
       // startTime = 10 * 125 = 1250
-      // endTime = min(30 * 125, 180000) = 3750
+      // 2025 revision (siehe Generator-Header): #MEDLEYENDBEAT überschreibt
+      // die Snippet-Dauer NICHT mehr — die Position dient nur als bevorzugtes
+      // Phrase-Snap-Ziel. 30-s-Zielende = 1250 + 30000 = 31250; die Zeilen-
+      // enden der Mock-Lyrics (20000/40000) liegen außerhalb des ±3.5-s-
+      // Snap-Fensters [27750, 34750] und MEDLEYENDBEAT (3750) ebenso → das
+      // Snippet behält seine exakte Ziellänge.
       expect(result[0].startTime).toBe(1250);
-      expect(result[0].endTime).toBe(3750);
-      expect(result[0].duration).toBe(2500);
+      expect(result[0].endTime).toBe(31250);
+      expect(result[0].duration).toBe(30000);
     });
 
     it('uses only MEDLEYSTARTBEAT when end is not defined', () => {
@@ -146,9 +151,12 @@ describe('Medley Snippet Generator', () => {
 
       // beatDuration = 15000/120 = 125ms
       // startTime = 10 * 125 = 1250
-      // endTime = 1250 + 20000 = 21250
+      // 2025 revision: das Zielende 1250 + 20000 = 21250 wird — da Lyrics
+      // vorhanden sind — auf die nächste Zeilengrenze gesnappt, wenn sie im
+      // ±3.5-s-Fenster [17750, 24750] liegt. Die erste Zeile endet bei
+      // 20000 (innerhalb) → sauberer Wort-greifen-freier Übergang.
       expect(result[0].startTime).toBe(1250);
-      expect(result[0].endTime).toBe(21250);
+      expect(result[0].endTime).toBe(20000);
     });
 
     it('snippets do not exceed song duration', () => {
