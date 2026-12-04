@@ -288,6 +288,7 @@ tournament: {
   mirrorNoOpenDuels: '지금은 시작할 대결이 없습니다…',
   mirrorVotingActive: '큰 화면에서 노래 투표가 진행 중…',
   mirrorChampionHint: '챔피언이 탄생했습니다!',
+  mirrorChampionWaiting: '호스트가 큰 화면에 최종 결과를 표시하고 있습니다.'
 },
 rateMySong: {
   duelBanner: '듀얼 — 누가 이길까?',

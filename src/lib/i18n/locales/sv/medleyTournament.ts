@@ -288,6 +288,7 @@ tournament: {
   mirrorNoOpenDuels: 'Inga öppna dueller just nu…',
   mirrorVotingActive: 'Röstningen pågår på storskärmen…',
   mirrorChampionHint: 'Vi har en vinnare!',
+  mirrorChampionWaiting: 'Värden visar de slutliga resultaten på storbildsskärmen.'
 },
 rateMySong: {
   duelBanner: 'Duell — vem vinner?',

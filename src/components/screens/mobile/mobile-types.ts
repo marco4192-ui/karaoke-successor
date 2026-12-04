@@ -411,6 +411,10 @@ export interface GameState {
     tournamentType: 'single' | 'double';
     status: 'in_progress' | 'completed';
     championName: string | null;
+    /** #7: true while the desktop shows the final RESULTS screen (not just
+     *  the completed bracket) — gates the phone champion view's exit
+     *  actions, which mirror the results-screen buttons. */
+    resultsVisible: boolean;
     /** True while the desktop shows the 3-song voting overlay for a duel */
     votingActive: boolean;
     openMatches: Array<{

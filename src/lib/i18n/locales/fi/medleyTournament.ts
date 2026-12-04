@@ -288,6 +288,7 @@ tournament: {
   mirrorNoOpenDuels: 'Ei avoimia kaksintaisteluja juuri nyt…',
   mirrorVotingActive: 'Kappaleäänestys käynnissä isolla näytöllä…',
   mirrorChampionHint: 'Meillä on mestari!',
+  mirrorChampionWaiting: 'Isäntä näyttää lopputulokset isolla näytöllä.'
 },
 rateMySong: {
   duelBanner: 'Kaksintaistelu — kuka voittaa?',

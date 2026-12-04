@@ -163,43 +163,51 @@ export function MirrorTournamentBracketLite({ gameState, onSendDesktopCommand }:
           <p className="text-lg font-bold text-amber-300 text-center">{data?.championName}</p>
           <p className="text-xs text-white/50 text-center">{t('tournament.mirrorChampionHint')}</p>
 
-          {/* Item 11: exit actions — mirror the desktop results-screen buttons.
-              Main Menu needs a second tap (confirm); New Tournament sends the
-              party_new_tournament command which the desktop handles while the
-              final results are on screen. */}
-          <div className="flex gap-2.5 w-full mt-2">
-            <button
-              type="button"
-              onClick={() => {
-                haptic();
-                if (confirmExit) {
-                  setConfirmExit(false);
-                  // Same full-reset → home path as the desktop button
-                  onSendDesktopCommand('party_leave_confirm');
-                } else {
-                  setConfirmExit(true);
+          {/* Item 11: exit actions — mirror the desktop RESULTS-screen buttons.
+              Only shown while the desktop actually displays the results
+              (resultsVisible): the commands are only honored then, and a
+              button that taps dead while only the bracket is up would look
+              broken. Before that, the passive hint below tells the user the
+              host continues on the big screen. */}
+          {data?.resultsVisible ? (
+            <div className="flex gap-2.5 w-full mt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  haptic();
+                  if (confirmExit) {
+                    setConfirmExit(false);
+                    // Same full-reset → home path as the desktop button
+                    onSendDesktopCommand('party_leave_confirm');
+                  } else {
+                    setConfirmExit(true);
+                  }
+                }}
+                className={
+                  'flex-1 rounded-xl px-3 py-2.5 text-sm font-bold transition-all active:scale-[0.97] border ' +
+                  (confirmExit
+                    ? 'bg-red-500/20 border-red-500/40 text-red-300 active:bg-red-500/30'
+                    : 'bg-white/10 border-white/20 text-white/70 active:bg-white/20')
                 }
-              }}
-              className={
-                'flex-1 rounded-xl px-3 py-2.5 text-sm font-bold transition-all active:scale-[0.97] border ' +
-                (confirmExit
-                  ? 'bg-red-500/20 border-red-500/40 text-red-300 active:bg-red-500/30'
-                  : 'bg-white/10 border-white/20 text-white/70 active:bg-white/20')
-              }
-            >
-              {confirmExit ? t('dialogs.endParty') : <>🏠 {t('tournament.backToMainMenu')}</>}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                haptic();
-                onSendDesktopCommand('party_new_tournament');
-              }}
-              className="flex-1 rounded-xl px-3 py-2.5 text-sm font-bold transition-all active:scale-[0.97] bg-gradient-to-r from-amber-500 to-yellow-500 text-white shadow-lg shadow-amber-500/25"
-            >
-              🏆 {t('tournament.newTournament')}
-            </button>
-          </div>
+              >
+                {confirmExit ? t('dialogs.endParty') : <>🏠 {t('tournament.backToMainMenu')}</>}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  haptic();
+                  onSendDesktopCommand('party_new_tournament');
+                }}
+                className="flex-1 rounded-xl px-3 py-2.5 text-sm font-bold transition-all active:scale-[0.97] bg-gradient-to-r from-amber-500 to-yellow-500 text-white shadow-lg shadow-amber-500/25"
+              >
+                🏆 {t('tournament.newTournament')}
+              </button>
+            </div>
+          ) : (
+            <p className="text-xs text-white/35 text-center mt-1">
+              {t('tournament.mirrorChampionWaiting')}
+            </p>
+          )}
         </div>
       )}
 

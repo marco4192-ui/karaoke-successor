@@ -114,7 +114,11 @@ export function PartyGameScreens({ screen, setScreen }: PartyGameScreensProps) {
   const [isPreparingNextSong, setIsPreparingNextSong] = useState(false);
 
   // #7 Tournament results screen
-  const [showTournamentResults, setShowTournamentResults] = useState(false);
+  // (party-store field, not local state: the 2s companion sync pushes it as
+  // tournamentBracketData.resultsVisible so the phone champion mirror can
+  // gate its exit actions on the desktop actually showing the results)
+  const showTournamentResults = party.tournamentResultsVisible;
+  const setShowTournamentResults = party.setTournamentResultsVisible;
 
   // #8 Tournament song voting state
   const [tournamentVotingActive, setTournamentVotingActive] = useState(false);

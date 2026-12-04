@@ -24,6 +24,12 @@ const PARTICIPATION_COMMANDS = new Set([
   // startet ein Turnier-Duell aus der (ohnehin companion-getriebenen)
   // Bracket-Liste.
   'n', 'party_start',
+  // Item 11 (E2E-Fix) — 'party_new_tournament' aus der Champion-Ansicht des
+  // Companion-Mirrors: die Exit-Actions spiegeln die Desktop-Results-Buttons
+  // und liegen bei ALLEN Companion-Spielern vor (nicht nur beim Controller).
+  // Ohne diesen Eintrag 403-blockiert → der Button war still tot. Das
+  // Desktop-Gating (nur während die Results sichtbar sind) bleibt bestehen.
+  'party_new_tournament',
 ]);
 
 const PARTICIPATION_PREFIXES = [

@@ -1230,8 +1230,14 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
           Mic-Status-Karte (Gesangsanzeiger/Screen-stay-alive) und wurde von
           ihr VERDECKT (z-50 unter z-[55]). Wenn die Karte sichtbar ist
           (shouldSingNow), rückt das Voting darüber — beide Overlays liegen
-          jetzt gestapelt statt übereinander. */}
-      {isConnected && profile && gameState.isPlaying && gameState.gameMode === 'duel' && gameState.tournamentMatchId && !votedMatchIds.has(gameState.tournamentMatchId) && (
+          jetzt gestapelt statt übereinander.
+          E2E-Fix (#10 Semantik „Zuschauer-Voting"): Die DUELL-TEILNEHMER
+          sehen das Overlay nicht — sie singen selbst (ihre Vote-Optionen
+          wären außerdem Selbst-/Gegner-Stimmen in der eigenen Begegnung).
+          Die Spielerliste des laufenden Duells (players) identifiziert sie. */}
+      {isConnected && profile && gameState.isPlaying && gameState.gameMode === 'duel' && gameState.tournamentMatchId
+        && !(gameState.players ?? []).some(p => p.id === profile.id)
+        && !votedMatchIds.has(gameState.tournamentMatchId) && (
         <MobileTournamentVote
           raised={shouldSingNow}
           onVote={(side) => {

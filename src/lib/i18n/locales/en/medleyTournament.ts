@@ -314,6 +314,7 @@ export const medleyTournamentTranslations = {
     mirrorNoOpenDuels: 'No open duels right now…',
     mirrorVotingActive: 'Song voting is running on the desktop…',
     mirrorChampionHint: 'We have a champion!',
+    mirrorChampionWaiting: 'The host shows the final results on the big screen.',
   },
 
   rateMySong: {

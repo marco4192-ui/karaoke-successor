@@ -62,6 +62,12 @@ export interface PartyStore {
   tournamentCrowdVotes: CrowdVoteMatch[];
   addTournamentCrowdVote: (_vote: CrowdVoteMatch) => void;
   resetTournamentCrowdVotes: () => void;
+  /** #7 Final-results screen visible on the desktop (bracket → "View
+   *  Results"). Companion mirror reads it via the 2s sync to gate its
+   *  champion exit actions — they mirror the RESULTS screen buttons, so
+   *  they must not appear (and tap dead) while only the bracket is up. */
+  tournamentResultsVisible: boolean;
+  setTournamentResultsVisible: (_visible: boolean) => void;
 
   // Battle Royale
   battleRoyaleGame: BattleRoyaleGame | null;
@@ -207,6 +213,8 @@ export const usePartyStore = create<PartyStore>((set, get) => ({
   tournamentCrowdVotes: [] as CrowdVoteMatch[],
   addTournamentCrowdVote: (vote) => set((s) => ({ tournamentCrowdVotes: [...s.tournamentCrowdVotes, vote] })),
   resetTournamentCrowdVotes: () => set({ tournamentCrowdVotes: [] }),
+  tournamentResultsVisible: false,
+  setTournamentResultsVisible: (tournamentResultsVisible) => set({ tournamentResultsVisible }),
 
   // Battle Royale
   battleRoyaleGame: null,
@@ -346,6 +354,7 @@ export const usePartyStore = create<PartyStore>((set, get) => ({
     tournamentVotingMatch: null,
     tournamentVotedSong: null,
     tournamentCrowdVotes: [],
+    tournamentResultsVisible: false,
     battleRoyaleGame: null,
     passTheMicPlayers: [],
     passTheMicSong: null,

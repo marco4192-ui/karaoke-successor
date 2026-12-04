@@ -65,6 +65,11 @@ export function MobileOfflineIndicator() {
     <div
       role="alert"
       aria-live="polite"
+      // E2E/a11y-Fix: der Banner bleibt für Screen-Reader (und den
+      // Accessibility-Tree) sichtbar, solange er nur per translate-y off-screen
+      // geschoben ist. aria-hidden koppelt die Sichtbarkeit an den echten
+      // Zustand — offline: ankündigbar, online: vollständig entfernt.
+      aria-hidden={!isOffline}
       className={`
         fixed top-0 left-0 right-0 z-50
         pointer-events-none

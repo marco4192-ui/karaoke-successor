@@ -288,6 +288,7 @@ tournament: {
   mirrorNoOpenDuels: 'Сейчас нет открытых дуэлей…',
   mirrorVotingActive: 'На большом экране идёт голосование за песню…',
   mirrorChampionHint: 'У нас есть чемпион!',
+  mirrorChampionWaiting: 'Хост показывает итоговые результаты на большом экране.'
 },
 rateMySong: {
   duelBanner: 'Дуэль — кто победит?',

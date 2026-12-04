@@ -288,6 +288,7 @@ tournament: {
   mirrorNoOpenDuels: '目前没有待开赛的对决…',
   mirrorVotingActive: '大屏幕上正在进行歌曲投票…',
   mirrorChampionHint: '我们有了冠军！',
+  mirrorChampionWaiting: '主持人正在大屏幕上展示最终结果。'
 },
 rateMySong: {
   duelBanner: '对决——谁会赢？',

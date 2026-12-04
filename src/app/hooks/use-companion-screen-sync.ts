@@ -350,6 +350,10 @@ export function useCompanionScreenSync(params: {
               tournamentType: b.settings.tournamentType,
               status: b.status === 'completed' ? 'completed' : 'in_progress',
               championName: b.champion?.name ?? null,
+              // #7 (E2E-Fix): the champion mirror's exit actions mirror the
+              // RESULTS screen buttons — gate them on the desktop actually
+              // showing them (bracket + "View Results" first).
+              resultsVisible: !!partyNow.tournamentResultsVisible,
               votingActive: !!partyNow.tournamentVotingMatch,
               openMatches,
             };
