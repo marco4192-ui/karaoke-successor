@@ -338,6 +338,9 @@ export const libraryTranslations = {
     videoOptional: 'Valgfritt — f.eks. Karaoke Mugen-videoen.',
   },
   editor: {
+    noVideo: 'Ingen video',
+    noCover: 'Inget omslag',
+    noBackground: 'Ingen bakgrunn',
     loadingCoversDesc: 'Importerer omslag…',
     enterSelectMode: 'Velg sanger',
     studioTitle: 'Metadata-studio',

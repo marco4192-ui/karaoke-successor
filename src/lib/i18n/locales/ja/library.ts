@@ -338,6 +338,9 @@ export const libraryTranslations = {
     videoOptional: '任意 — 例：Karaoke Mugenの動画。',
   },
   editor: {
+    noVideo: '動画なし',
+    noCover: 'カバーなし',
+    noBackground: '背景なし',
     loadingCoversDesc: 'カバーを取得中…',
     enterSelectMode: '曲を選択',
     studioTitle: 'メタデータ スタジオ',

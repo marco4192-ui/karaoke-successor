@@ -6,9 +6,9 @@ import { useTranslation } from '@/lib/i18n/translations';
 
 // ===================== i18n-Hilfsfunktion =====================
 // R33-Konvention: lokale tOr-Wrapper — t(key) === key bedeutet "nicht
-// übersetzt" → deutschen Fallback nutzen. Neue Keys landen zusätzlich in
-// src/lib/i18n/pending-keys/ (Koordinator übernimmt sie später in
-// die Sprachdateien).
+// übersetzt" → deutschen Fallback nutzen. Neue Keys werden direkt in ALLE
+// 16 Sprachdateien eingetragen (EN ist der Fallback) — der i18n-Paritäts-
+// Test in src/__tests__/i18n.test.ts überwacht die Abdeckung.
 function tOr(t: (key: string) => string, key: string, fallback: string): string {
   return t(key) === key ? fallback : t(key);
 }

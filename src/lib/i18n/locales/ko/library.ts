@@ -338,6 +338,9 @@ export const libraryTranslations = {
     videoOptional: '선택 사항 — 예: Karaoke Mugen 영상.',
   },
   editor: {
+    noVideo: '영상 없음',
+    noCover: '커버 없음',
+    noBackground: '배경 없음',
     loadingCoversDesc: '커버 불러오는 중…',
     enterSelectMode: '곡 선택',
     studioTitle: '메타데이터 스튜디오',

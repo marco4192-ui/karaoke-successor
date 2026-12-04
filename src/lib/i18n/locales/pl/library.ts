@@ -338,6 +338,9 @@ export const libraryTranslations = {
     videoOptional: 'Opcjonalnie — np. wideo z Karaoke Mugen.',
   },
   editor: {
+    noVideo: 'Brak wideo',
+    noCover: 'Brak okładki',
+    noBackground: 'Brak tła',
     loadingCoversDesc: 'Importowanie okładek…',
     enterSelectMode: 'Wybierz utwory',
     studioTitle: 'Studio metadanych',

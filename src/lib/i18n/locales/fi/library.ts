@@ -338,6 +338,9 @@ export const libraryTranslations = {
     videoOptional: 'Valinnainen — esim. Karaoke Mugen -video.',
   },
   editor: {
+    noVideo: 'Ei videota',
+    noCover: 'Ei kantta',
+    noBackground: 'Ei taustaa',
     loadingCoversDesc: 'Tuodaan kansikuvia…',
     enterSelectMode: 'Valitse kappaleet',
     studioTitle: 'Metatietostudio',

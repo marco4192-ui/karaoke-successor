@@ -338,6 +338,9 @@ export const libraryTranslations = {
     videoOptional: '可选——例如 Karaoke Mugen 的视频。',
   },
   editor: {
+    noVideo: '无视频',
+    noCover: '无封面',
+    noBackground: '无背景',
     loadingCoversDesc: '正在导入封面…',
     enterSelectMode: '选择歌曲',
     studioTitle: '元数据工作室',

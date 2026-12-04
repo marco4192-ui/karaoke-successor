@@ -338,6 +338,9 @@ export const libraryTranslations = {
     videoOptional: 'Valgfrit — f.eks. Karaoke Mugen-videoen.',
   },
   editor: {
+    noVideo: 'Ingen video',
+    noCover: 'Intet omslag',
+    noBackground: 'Ingen baggrund',
     loadingCoversDesc: 'Importerer covers…',
     enterSelectMode: 'Vælg sange',
     studioTitle: 'Metadata-studio',

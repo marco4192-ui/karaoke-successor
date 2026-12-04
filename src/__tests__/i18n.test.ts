@@ -237,4 +237,24 @@ describe('i18n translation system', () => {
       }
     });
   });
+
+  // R127: Paritätsguard — die 38-Key-Lücke (Pitch-Shift-HUD, Turnier-Device-
+  // Setup, Rate-my-Song-Duell/Duett, Editor-Media-Labels) zeigte, dass
+  // Feature-Wellen versehentlich nur EN+DE liefern können. Dieser Test lässt
+  // die Suite fehlschlagen, sobald IRGENDEINE Sprache vom EN-Key-Set abweicht
+  // (fehlende Keys UND unbekannte Keys).
+  describe('translation parity — every language tracks the EN key set', () => {
+    const languages: Language[] = ['de', 'es', 'fr', 'it', 'pt', 'ja', 'ko', 'zh', 'ru', 'nl', 'pl', 'sv', 'no', 'da', 'fi'];
+    const enKeys = Object.keys(translations.en);
+
+    it.each(languages)('%s covers every EN key', (lang) => {
+      const missing = enKeys.filter(k => !(k in translations[lang]));
+      expect(missing, `${lang} is missing EN keys`).toEqual([]);
+    });
+
+    it.each(languages)('%s defines no keys unknown to EN', (lang) => {
+      const orphans = Object.keys(translations[lang]).filter(k => !(k in translations.en));
+      expect(orphans, `${lang} defines keys unknown to EN`).toEqual([]);
+    });
+  });
 });

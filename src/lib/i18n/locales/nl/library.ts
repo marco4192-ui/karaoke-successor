@@ -338,6 +338,9 @@ export const libraryTranslations = {
     videoOptional: 'Optioneel — bijv. de Karaoke Mugen-video.',
   },
   editor: {
+    noVideo: 'Geen video',
+    noCover: 'Geen hoes',
+    noBackground: 'Geen achtergrond',
     loadingCoversDesc: 'Covers importeren…',
     enterSelectMode: 'Nummers selecteren',
     studioTitle: 'Metadata-studio',
