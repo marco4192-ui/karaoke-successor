@@ -1,18 +1,11 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef, useLayoutEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useGameStore } from '@/lib/game/store';
 import { usePartyStore } from '@/lib/game/party-store';
 import type { GameSetupResult, SelectedPlayer } from '@/components/game/unified-party-setup.types';
-import { startAppDataSync } from '@/lib/game/appdata-sync';
-import { startTaxonomyAppDataSync } from '@/lib/game/taxonomy-appdata-sync';
 import { CHALLENGE_GAME_MODE_MAP } from '@/lib/game/player-progression';
 import { StorageKeys, getItem, removeItem } from '@/lib/storage';
-import {
-  getVerifiedConnectedAudioInputs,
-  isSavedMicDeviceLive,
-  scheduleStaleMicPrune,
-} from '@/lib/audio/mic-device-resolver';
 import { useGlobalKeyboardShortcuts } from '@/hooks/use-keyboard-shortcuts';
 import { useCompanionStatePush } from '@/hooks/use-companion-state-push';
 import { useCompanionRemoteEvents } from '@/hooks/use-companion-remote-events';
@@ -24,27 +17,30 @@ import { useGlobalRemoteControl } from '@/hooks/use-global-remote-control';
 import { useMobileClient } from '@/hooks/use-mobile-client';
 import { getAllSongs } from '@/lib/game/song-library';
 import { generatePtmSegments } from '@/lib/game/ptm-segments';
-import { recordMatchResult, getPlayableMatches } from '@/lib/game/tournament';
-import { finishCompetitiveRound } from '@/lib/game/competitive-words-blind';
 import { useTranslation } from '@/lib/i18n/translations';
 import { useViralCharts } from '@/hooks/use-viral-charts';
-import { postGameState } from '@/lib/desktop-instance';
-import { toast } from '@/hooks/use-toast';
 
 // Screen type & constants (canonical source)
 import type { Screen } from '@/types/screens';
 import { IMMERSIVE_SCREENS } from '@/types/screens';
-// Mobile-mirror game-state shape (for the recent-parties sync payload)
-import type { GameState } from '@/components/screens/mobile/mobile-types';
-import { getMedleySyncSnapshot } from '@/lib/game/medley-sync';
-import { getBrRoundTimingSync } from '@/lib/game/br-round-sync';
-import { getBrStreamColor } from '@/lib/game/br-stream-colors';
 
 // Extracted hooks
 import { useScreenNavigation, computePartyModeActive } from '@/hooks/use-screen-navigation';
 import { useGameFlowHandlers } from '@/hooks/use-game-flow-handlers';
 import { useAppEffects } from '@/hooks/use-app-effects';
 import { useAutoFocus } from '@/hooks/use-roving-focus';
+// Extracted hooks (Task 2-d monolith split — contiguous hook blocks moved
+// verbatim into src/app/hooks/*; the hook calls below stay at the original
+// positions so the global hook-call order is unchanged)
+import { useLibraryLaunchPreselect } from '@/app/hooks/use-library-launch-preselect';
+import { useLibrarySongHandoff } from '@/app/hooks/use-library-song-handoff';
+import { useAppDataSync } from '@/app/hooks/use-appdata-sync';
+import { usePtmPhaseTracking } from '@/app/hooks/use-ptm-phase-tracking';
+import { useScrollResetOnScreenChange } from '@/app/hooks/use-scroll-reset-on-screen-change';
+import { useDesktopChatPanel } from '@/app/hooks/use-desktop-chat-panel';
+import { usePartyDialogHandlers } from '@/app/hooks/use-party-dialog-handlers';
+import { useDesktopQueueMirror } from '@/app/hooks/use-desktop-queue-mirror';
+import { useCompanionScreenSync } from '@/app/hooks/use-companion-screen-sync';
 
 // Extracted dialogs
 import { SongPauseDialog, PartyLeaveDialog, PartyExitConfirmDialog } from '@/components/dialogs';
@@ -64,10 +60,8 @@ import { PartyGameScreens } from '@/components/party/party-game-screens';
 import { OfflineBanner } from '@/components/ui/offline-banner';
 import { DesktopChatNotification } from '@/components/ui/desktop-chat-notification';
 import { DesktopChatPanel } from '@/components/ui/desktop-chat-panel';
-// Motto-Party (R25): module import — read fresh inside the 2s sync (getConfig)
-// so toggling the motto reaches the companion library without re-running
-// this effect on every store change.
-import { mottoParty } from '@/lib/game/motto-party';
+// Extracted overlay (Task 2-d monolith split)
+import { TournamentWinnerOverlay } from '@/app/components/tournament-winner-overlay';
 // R33/P8: module-level jukebox mirror snapshot — read fresh inside the 3s
 // jukebox-state push effect below (no re-render coupling).
 
@@ -85,50 +79,16 @@ export default function AfterTenKaraoke() {
   const { screen, setScreen, navigateWithGuard, pendingNavigation, setPendingNavigation, markPartyConfirmed } = useScreenNavigation(party);
 
   // ── Home "Singen" launcher: preselected start mode for the Library ──
-  // Set by the Single/Duell/Duett chips on the home screen, consumed by
-  // LibraryScreen when it mounts (session-scoped: stays for the whole
-  // library visit, cleared once the user leaves the library again).
-  // Deliberately NOT stored via setGameMode — the store gameMode has
-  // side effects in abort paths; this transient prop is side-effect free.
-  const [libraryPreselect, setLibraryPreselect] = useState<'single' | 'duel' | 'duet' | null>(null);
-  const handleLaunchMode = useCallback((_mode: 'single' | 'duel' | 'duet') => {
-    setLibraryPreselect(_mode);
-    setScreen('library');
-  }, [setScreen]);
-  useEffect(() => {
-    if (screen !== 'library' && libraryPreselect) setLibraryPreselect(null);
-  }, [screen, libraryPreselect]);
+  // (state + handler + reset effect extracted to src/app/hooks/use-library-launch-preselect.ts)
+  const { libraryPreselect, handleLaunchMode } = useLibraryLaunchPreselect(screen, setScreen);
 
   // ── R83/F: Start-song handoff from the Highscores screen ──
-  // The Highscores song modal sets pendingLibrarySong ("Song starten");
-  // the app shell switches to the Library, where LibraryScreen opens the
-  // start dialog for the song automatically (autoStartSong prop) and
-  // clears the handoff again.
-  const pendingLibrarySong = useGameStore(s => s.pendingLibrarySong);
-  const setPendingLibrarySong = useGameStore(s => s.setPendingLibrarySong);
-  useEffect(() => {
-    if (pendingLibrarySong && screen !== 'library') setScreen('library');
-  }, [pendingLibrarySong, screen, setScreen]);
+  // (store selectors + effect extracted to src/app/hooks/use-library-song-handoff.ts)
+  const { pendingLibrarySong, setPendingLibrarySong } = useLibrarySongHandoff(screen, setScreen);
 
-  // ── R14 (user request 5): AppData persistence for player data ──
-  // In the Tauri build, profiles + highscores are mirrored into the SQLite
-  // database in the OS app-data directory — they survive app updates and
-  // reinstalls (previously a wiped WebView localStorage deleted all players
-  // and highscores). Browser builds are a no-op (localStorage only).
-  useEffect(() => {
-    const stop = startAppDataSync(useGameStore);
-    return stop;
-  }, []);
-
-  // ── R50 (point 5): AppData persistence for the Metadaten Studio config ──
-  // Custom genre/language entries AND the harmonization rule overrides are
-  // mirrored into the OS AppData database in the Tauri build — they survive
-  // app updates and reinstalls (same protection as the player data above).
-  // Browser builds are a no-op (localStorage only).
-  useEffect(() => {
-    const stop = startTaxonomyAppDataSync();
-    return stop;
-  }, []);
+  // ── R14 (user request 5) + R50 (point 5): AppData persistence ──
+  // (mount effects extracted to src/app/hooks/use-appdata-sync.ts)
+  useAppDataSync();
 
   // Tour navigation (tutorial system): direct setScreen — bypasses the party
   // guard because starting a tour is an explicit user action; the help FAB
@@ -173,81 +133,14 @@ export default function AfterTenKaraoke() {
   // ── Track who initiated the pause (for companion overlay) ──
   const [pauseInitiator, setPauseInitiator] = useState<string | null>(null);
 
-  // ── Track PTM/CPTM game phase for companion intro screen ──
-  const [ptmPhase, setPtmPhase] = useState<string | null>(null);
-
-  // Listen for explicit phase changes dispatched by the game hook
-  useEffect(() => {
-    const handlePhaseChange = (e: Event) => {
-      const { phase } = (e as CustomEvent).detail || {};
-      // eslint-disable-next-line no-console
-      console.log('[PTM-Phase] Event received: phase=%s, screen=%s', phase, screen);
-      setPtmPhase(phase || null);
-    };
-    window.addEventListener('ptm-phase-changed', handlePhaseChange);
-    return () => window.removeEventListener('ptm-phase-changed', handlePhaseChange);
-  }, [screen]);
-
-  // When entering a party game screen (PTM/CPTM/Medley/Battle/Competitive/RateMySong),
-  // ensure 'intro' phase is set SYNCHRONOUSLY before the sync loop fires.
-  // Using useLayoutEffect guarantees ptmPhase='intro' is available in the same
-  // render's sync useEffect, eliminating the one-POST timing gap where
-  // the companion would see ptmPhase=null.
-  const isPartyGameScreen = screen === 'pass-the-mic-game'
-    || screen === 'companion-singalong-game'
-    || screen === 'medley-game'
-    || screen === 'battle-royale-game'
-    || screen === 'tournament-game'
-    || screen === 'missing-words-game'
-    || screen === 'blind-game'
-    || screen === 'rate-my-song-game';
-  // Track the last party game screen so a phase left over from a PREVIOUS
-  // game (e.g. 'song-results' from RMS, which never dispatches its own phase
-  // events) is reset — otherwise the companion mirror would show the generic
-  // game view instead of the mode starting screen (user request item 5).
-  const lastPartyGameScreenRef = useRef<string | null>(null);
-  useLayoutEffect(() => {
-    if (isPartyGameScreen) {
-      const isScreenChange = lastPartyGameScreenRef.current !== screen;
-      lastPartyGameScreenRef.current = screen;
-      setPtmPhase(prev => {
-        // New game (screen changed): every mode starts with the starting
-        // screen → always reset to 'intro' so the companion mirrors it.
-        // Same screen: only fill null (don't overwrite 'countdown' etc.).
-        if (isScreenChange || prev === null) {
-          if (prev !== 'intro') {
-            // eslint-disable-next-line no-console
-            console.log('[Party-Phase] Safety net (sync): resetting to intro (was %s), screen=%s', prev, screen);
-            return 'intro';
-          }
-          return prev;
-        }
-        return prev;
-      });
-    } else {
-      lastPartyGameScreenRef.current = null;
-      setPtmPhase(null);
-    }
-  }, [screen, isPartyGameScreen]);
+  // ── PTM/CPTM game phase tracking for the companion intro screen ──
+  // (state + phase listener + intro safety-net layout effect extracted to
+  // src/app/hooks/use-ptm-phase-tracking.ts)
+  const { ptmPhase, isPartyGameScreen } = usePtmPhaseTracking(screen);
 
   // ── Scroll-reset on screen change ──
-  // Screen switches are client-side state changes (not route navigations), so the
-  // browser preserves the scroll offset of the previous screen. Without a reset,
-  // content starts hidden behind the sticky navbar and elements become unclickable
-  // (clicks land on the navbar overlay). Games run in fixed full-viewport layouts,
-  // so resetting to top is always safe.
-  // EXCEPTION: the song-voting overlay is rendered ON TOP of the (still mounted)
-  // party setup screen — entering it and returning from it (pick or cancel) must
-  // PRESERVE the scroll position, so the user lands exactly where they were
-  // (e.g. at the song-selection method tiles) instead of the player grid.
-  const prevScreenRef = useRef<Screen | null>(null);
-  useEffect(() => {
-    const prev = prevScreenRef.current;
-    prevScreenRef.current = screen;
-    if (screen === 'song-voting') return; // overlay on top — keep scroll
-    if (prev === 'song-voting' && screen === 'party-setup') return; // back from overlay
-    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-  }, [screen]);
+  // (ref + effect extracted to src/app/hooks/use-scroll-reset-on-screen-change.ts)
+  useScrollResetOnScreenChange(screen);
 
   // ── Ctrl-Q: flag to auto-play first queue item ──
   const [autoPlayNext, setAutoPlayNext] = useState(false);
@@ -256,22 +149,8 @@ export default function AfterTenKaraoke() {
   const [showTournamentWinnerOverlay, setShowTournamentWinnerOverlay] = useState(false);
 
   // ── Desktop chat panel ──
-  const [showChatPanel, setShowChatPanel] = useState(false);
-
-  // Tour hook-up (R29 chat tour): the TourController opens/closes the chat
-  // panel via custom events — same low coupling as the help menu (?-button).
-  // `karaoke-open-chat` only ever OPENS (never toggles), so a step that
-  // navigates away and back doesn't accidentally close the panel mid-tour.
-  useEffect(() => {
-    const openChat = () => setShowChatPanel(true);
-    const closeChat = () => setShowChatPanel(false);
-    window.addEventListener('karaoke-open-chat', openChat);
-    window.addEventListener('karaoke-close-chat', closeChat);
-    return () => {
-      window.removeEventListener('karaoke-open-chat', openChat);
-      window.removeEventListener('karaoke-close-chat', closeChat);
-    };
-  }, []);
+  // (state + tour open/close event wiring extracted to src/app/hooks/use-desktop-chat-panel.ts)
+  const { showChatPanel, setShowChatPanel } = useDesktopChatPanel();
 
   useEffect(() => {
     setActiveDialog(party.pauseDialogAction);
@@ -321,274 +200,35 @@ export default function AfterTenKaraoke() {
     }
   }, [screen]);
 
-  const isTournamentMatch = !!(party.currentTournamentMatch && party.tournamentBracket);
-
-  // ── Dialog handlers (defined before conditional returns for Rules of Hooks) ──
-  const closeDialog = useCallback(() => {
-    party.setPauseDialogAction(null);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [party.setPauseDialogAction, party]);
-
-  const handleResumeGame = useCallback(() => {
-    setPauseInitiator(null);
-    // Bug 12: a game-screen match (tournament duel, words/blind series,
-    // medley snippet, standard song) runs on the standard game loop — it
-    // paused via pauseGame() and only resumes when the store's gameStatus
-    // returns to 'playing', so resumeGame() must be called (same mechanism
-    // the game loop's pause-sync effect reacts to). Modes with their own
-    // screens (PTM / CPTM / Medley / BR) resume via their pauseDialogAction
-    // effects, so closing the dialog is enough there.
-    closeDialog();
-    if (screen === 'game') {
-      resumeGame();
-    }
-  }, [closeDialog, resumeGame, screen]);
-
-  // ── R51/Bug10: Aktiven Queue-Song abschließen (lokal + Server) ──
-  // Wird beim ABBRUCH eines Songs aufgerufen: das 'playing'-Item der lokalen
-  // zustand-Queue wird auf 'completed' gesetzt und parallel werden alle
-  // 'playing'-Items der Server-Queue (Companion-Wünsche) vervollständigt —
-  // vorher blieb ein abgebrochener Song in der Companion-Queue ewig als
-  // „Läuft" stehen. Idempotent; fehlschlagende POSTs sind unkritisch.
-  const completeActiveQueueItems = useCallback(() => {
-    try {
-      const st = useGameStore.getState();
-      st.queue
-        .filter(q => q.status === 'playing')
-        .forEach(q => st.markQueueItemCompleted(q.id));
-    } catch { /* non-critical */ }
-    fetch('/api/mobile', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'completeplaying', payload: {} }),
-    }).catch(() => { /* ignore */ });
-  }, []);
-
-  const handleSongAbort = useCallback(() => {
-    // DO-NOT-CHANGE: Diagnostic logging for PartyTerminator debugging.
-    // This helps identify which code path triggers the nuclear reset.
-    // eslint-disable-next-line no-console
-    console.log('[handleSongAbort] screen=%s, isPartyActive=%s, gameMode=%s, selectedGameMode=%s, isTournamentMatch=%s',
-      screen, isPartyActiveDirect, gameState.gameMode, party.selectedGameMode, isTournamentMatch);
-
-    closeDialog();
-
-    // R51/Bug10 — Jeder Abbruch-Pfad verlässt den laufenden Song: das
-    // aktive Queue-Item (lokal + Companion-Server-Queue) abschließen,
-    // damit es nicht als „Läuft" hängen bleibt.
-    completeActiveQueueItems();
-
-    // R111 (user 4): Companion-Gesang explizit abschalten. Der 2s-Sync der
-    // Game-Screen (useMobileGameSync) endet mit dem UNMOUNT — sein letzter
-    // Push trägt noch isPlaying:true / songEnded:false, und der Server-Merge
-    // bewahrt Keys, die danach keiner mehr schreibt. Die Companion-App
-    // stoppte ihr Mikro deshalb nach einem Abbruch NICHT (Overlay blieb
-    // aktiv). Ein finaler Push mit songEnded:true ist dasselbe Signal wie
-    // beim regulären Songende — die Companion-Mic-Stop-Effekte reagieren
-    // darauf sofort (mobile-client-view: !isPlaying || songEnded → stop).
-    void postGameState({ isPlaying: false, songEnded: true });
-
-    // ── Tournament match abort: needs bracket + aborted flag for the match-abort dialog ──
-    if (screen === 'game' && isTournamentMatch) {
-      party.setTournamentMatchAborted(true);
-      resetGame();
-      setScreen('tournament-game');
-      return;
-    }
-
-    // ── Competitive game abort: finalize skipped round, keep multi-round game running ──
-    if (screen === 'game' && party.competitiveGame) {
-      const cg = party.competitiveGame;
-      // Bug 10c fix: record the ACTUAL current scores from the game store
-      // instead of zeroing the round — Escape→Abort mid-song still sang part
-      // of the song. Read fresh store state (P2's live score is synced there
-      // too) BEFORE resetGame() zeroes the scores, and route through
-      // finishCompetitiveRound so totalScore/roundsPlayed accumulate exactly
-      // like a regularly finished round.
-      const storePlayers = useGameStore.getState().gameState.players;
-      const currentRound = cg.rounds[cg.currentRoundIndex];
-      let updatedGame = cg;
-      if (currentRound && !currentRound.completed) {
-        const p1 = currentRound.player1Id ? storePlayers.find(p => p.id === currentRound.player1Id) : undefined;
-        const p2 = currentRound.player2Id ? storePlayers.find(p => p.id === currentRound.player2Id) : undefined;
-        updatedGame = finishCompetitiveRound(cg, p1?.score ?? 0, 0, p2?.score ?? 0, 0);
-      }
-      party.setCompetitiveGame(updatedGame);
-      resetGame();
-      const modeScreen = gameState.gameMode === 'missing-words' ? 'missing-words-game' : 'blind-game';
-      setScreen(modeScreen as Screen);
-      return;
-    }
-
-    // ── Medley snippet abort: keep medley state, return to medley overview ──
-    if (screen === 'game' && gameState.gameMode === 'medley' && party.medleySongs.length > 0) {
-      resetGame();
-      setScreen('medley-game');
-      return;
-    }
-
-    // ── Rate-my-song abort: keep settings, go to rating screen ──
-    if (screen === 'game' && gameState.gameMode === 'rate-my-song') {
-      resetGame();
-      setScreen('rate-my-song-rating');
-      return;
-    }
-
-    // ── Non-party game abort: go to Library ──
-    // If no party mode is active, this was a standard single/duel/duet game
-    // started from the Library. Send the user back there.
-    // Bug 12: DIRECT party-active check (the navigation flag may be latched
-    // false while a party game is actually running).
-    if (!isPartyActiveDirect) {
-      resetGame();
-      setGameMode('standard');
-      setScreen('library');
-      return;
-    }
-
-    // ── CPTM abort: end song with evaluation instead of killing the series ──
-    // The "Abort" button in the pause dialog should end the current song,
-    // show the evaluation, and let the player continue to the next song.
-    // Bug 12: selectedGameMode itself proves a party mode is active — do not
-    // gate this on the navigation flag (stale after one confirmed leave).
-    if (party.selectedGameMode === 'companion-singalong') {
-      // Signal CPTM to end the song early — the hook's pauseDialogAction
-      // effect will detect this and transition to song-results.
-      // We use a special action value that the CPTM hook can react to.
-      party.setPauseDialogAction('song-end-early');
-      return;
-    }
-
-    // ── Medley Contest abort: confirm leaving FIRST, teardown only after ──
-    // User report (R20-1): Pause → Abort tore down the whole Medley Contest
-    // IMMEDIATELY with no confirmation. Route through the same party-leave
-    // dialog the other party modes use: "End Party" → handlePartyModeEnd
-    // (resetPartyState(true) clears all medley fields), "Back" → the medley
-    // hook's pauseDialogAction effect resumes the paused snippet (incl.
-    // audio/video re-sync — see use-medley-audio.ts resume branch).
-    // Note: the leave dialog during a paused medley song is ALREADY reachable
-    // via ESC-ESC (keyboard case 4) — this makes the Abort button consistent.
-    if (screen === 'medley-game' || screen === 'medley') {
-      party.setPauseDialogAction('party-leave');
-      return;
-    }
-
-    // ═══════════════════════════════════════════════════════════════════
-    // ULTIMATE PARTY-MODE TERMINATOR
-    // All remaining cases get a full nuclear reset of party state.
-    // This covers: BR, PTM, Companion, CPTM (from game or their own
-    // screens), and any other party mode that isn't handled above.
-    // Previously these only did partial per-mode cleanup, leaving
-    // residual state like selectedGameMode, unifiedSetupResult,
-    // votingSongs, medleyPlayers, etc. to leak into the Library
-    // and other non-party screens.
-    // ═══════════════════════════════════════════════════════════════════
-    // DO-NOT-CHANGE: Safety guard — if the selectedGameMode is 'medley'
-    // or 'companion-singalong', this abort likely came from a stale
-    // song-start (e.g. media load failure in a GameScreen that was
-    // briefly rendered during medley/CPTM navigation). Do targeted
-    // cleanup instead of nuking everything.
-    const mode = party.selectedGameMode as string;
-    if (mode === 'medley' || mode === 'companion-singalong') {
-      // eslint-disable-next-line no-console
-      console.warn('[handleSongAbort] PARTY TERMINATOR BLOCKED — selectedGameMode=%s, screen=%s. Doing targeted cleanup instead.', mode, screen);
-      party.setIsSongPlaying(false);
-      resetGame();
-      setGameMode('standard');
-      setScreen('party');
-      return;
-    }
-
-    // eslint-disable-next-line no-console
-    console.log('[handleSongAbort] PARTY TERMINATOR — full reset. screen=%s, selectedGameMode=%s', screen, party.selectedGameMode);
-
-    // ── Bug 12: last-resort guard before the nuclear reset ──
-    // When Abort triggers while NOT on screen==='game' (e.g. BR / PTM running
-    // on their own screens, or any unguarded path), the old code silently
-    // wiped ALL party state (party.resetPartyState()) with no dialog — which
-    // could nuke an active tournament if the navigation guard's flag was
-    // latched false. Only allow the full reset when NO party mode is active;
-    // otherwise route to the leave-confirmation dialog and let the user
-    // decide (End Party → handlePartyModeEnd, Back → resume).
-    if (isPartyActiveDirect) {
-      // eslint-disable-next-line no-console
-      console.warn('[handleSongAbort] PARTY TERMINATOR rerouted to party-leave dialog — party mode still active. screen=%s, selectedGameMode=%s', screen, party.selectedGameMode);
-      party.setPauseDialogAction('party-leave');
-      return;
-    }
-
-    party.resetPartyState();
-    resetGame();
-    setGameMode('standard');
-    setScreen('party');
-  }, [closeDialog, screen, isTournamentMatch, isPartyActiveDirect, party, party.selectedGameMode, gameState.gameMode, resetGame, setScreen, setGameMode, completeActiveQueueItems]);
-
-  const handleTournamentRepeat = useCallback(() => {
-    closeDialog();
-    if (!party.currentTournamentMatch) return;
-    const match = party.currentTournamentMatch;
-    if (!match.player1 || !match.player2) return;
-
-    resetGame();
-    useGameStore.getState().setPlayers([]);
-    addPlayer({ id: match.player1.id, name: match.player1.name, avatar: match.player1.avatar, color: match.player1.color });
-    addPlayer({ id: match.player2.id, name: match.player2.name, avatar: match.player2.avatar, color: match.player2.color });
-    setGameMode('duel');
-    const songs = getAllSongs();
-    if (songs.length > 0) {
-      const randomSong = songs[Math.floor(Math.random() * songs.length)];
-      setSong(randomSong);
-      setScreen('game');
-    }
-  }, [closeDialog, party, resetGame, addPlayer, setGameMode, setSong, setScreen]);
-
-  const handleTournamentManualWinner = useCallback(() => {
-    closeDialog();
-    // Show overlay instead of auto-determining winner
-    setShowTournamentWinnerOverlay(true);
-  }, [closeDialog]);
-
-  const handleTournamentPickWinner = useCallback((winnerId: string) => {
-    if (!party.currentTournamentMatch || !party.tournamentBracket) return;
-    const match = party.currentTournamentMatch;
-    const isP1Winner = winnerId === match.player1?.id;
-
-    // Use 100 for winner, 0 for loser
-    const updatedBracket = recordMatchResult(
-      party.tournamentBracket,
-      match.id,
-      isP1Winner ? 100 : 0,
-      isP1Winner ? 0 : 100,
-    );
-    party.setTournamentBracket(updatedBracket);
-    party.setCurrentTournamentMatch(null);
-    party.setTournamentMatchAborted(false);
-
-    setShowTournamentWinnerOverlay(false);
-    resetGame();
-    setScreen('tournament-game');
-  }, [party, resetGame, setScreen]);
-
-  const handleTournamentCancelWinner = useCallback(() => {
-    setShowTournamentWinnerOverlay(false);
-  }, []);
-
-  const handlePartyModeEnd = useCallback(() => {
-    closeDialog();
-    // Item 14: force=true — the user explicitly ended the party, so the
-    // medley/CPTM safety net must NOT block the reset. A blocked reset would
-    // leave selectedGameMode set (isPartyModeActive stays true) and the leave
-    // dialog could re-open on non-party screens via ESC.
-    party.resetPartyState(true);
-    resetGame();
-    setGameMode('standard');
-    setScreen('home');
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- party excluded; sub-properties are the stable deps
-  }, [closeDialog, party.resetPartyState, resetGame, setScreen, setGameMode]);
-
-  const handlePartyLeaveBack = useCallback(() => {
-    closeDialog();
-  }, [closeDialog]);
+  // ── Dialog/abort/tournament/party-end handlers ──
+  // (contiguous useCallback block extracted verbatim to
+  // src/app/hooks/use-party-dialog-handlers.ts — hook positions and all
+  // useCallback deps arrays unchanged)
+  const {
+    isTournamentMatch,
+    closeDialog,
+    handleResumeGame,
+    handleSongAbort,
+    handleTournamentRepeat,
+    handleTournamentManualWinner,
+    handleTournamentPickWinner,
+    handleTournamentCancelWinner,
+    handlePartyModeEnd,
+    handlePartyLeaveBack,
+  } = usePartyDialogHandlers({
+    party,
+    screen,
+    gameState,
+    isPartyActiveDirect,
+    resumeGame,
+    resetGame,
+    setScreen,
+    setGameMode,
+    setSong,
+    addPlayer,
+    setPauseInitiator,
+    setShowTournamentWinnerOverlay,
+  });
 
   // ── Global keyboard shortcuts ──
   // Read pause state directly from the store (not from local activeDialog
@@ -673,515 +313,24 @@ export default function AfterTenKaraoke() {
   }, [syncSongLibrary, screen]);
 
   // ── R39/P7: Lokale Queue zum Server spiegeln ──
-  // Der kontrollierende Companion zeigt die GESAMTE Warteschlange (wie die
-  // Haupt-App) — dafür syncen wir die lokale zustand-Queue (nur ausstehende
-  // Items, Song-Metadaten + Spieler) alle 2 s bzw. sofort bei Änderung via
-  // POST syncdesktopqueue. Der Server merged sie in getqueue (isDesktop).
-  const queueSyncRef = useRef<string>('');
-  useEffect(() => {
-    const items = queue
-      .filter(q => q.status !== 'completed' && q.song)
-      .map(q => ({
-        id: q.id,
-        songId: q.song.id,
-        songTitle: q.song.title,
-        songArtist: q.song.artist || '',
-        playerName: q.playerName,
-        partnerName: q.partnerName,
-        gameMode: q.gameMode,
-        status: q.status,
-        addedAt: q.addedAt,
-        playerMicSource: q.playerMicSource,
-        partnerMicSource: q.partnerMicSource,
-        playerMicName: q.playerMicName,
-        partnerMicName: q.partnerMicName,
-      }));
-    const serialized = JSON.stringify(items);
-    if (serialized === queueSyncRef.current) return;
-    queueSyncRef.current = serialized;
-    fetch('/api/mobile', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'syncdesktopqueue', payload: { items } }),
-    }).catch(() => { /* ignore — next queue change retries */ });
-  }, [queue]);
+  // (ref + effect extracted to src/app/hooks/use-desktop-queue-mirror.ts)
+  useDesktopQueueMirror(queue);
 
   // ── Sync current screen to mobile companions (every 2s) ──
-  useEffect(() => {
-    const syncScreen = async () => {
-      try {
-        // R27a: Hidden-tab pause — a backgrounded karaoke tab must not fight
-        // the visible instance for the gamestate feed (its 2s posts made
-        // companion views flip-flop = cyclic remount). Skipping the POST
-        // entirely also spares the server the payload computation + traffic.
-        if (typeof document !== 'undefined' && document.hidden) return;
-
-        // R27b: Conflict backoff — another desktop instance currently owns
-        // the gamestate feed (server answered 409 recently). Wait before
-        // retrying so we don't hammer the election with every 2s tick.
-        if (Date.now() < syncConflictRef.current.pausedUntil) return;
-
-        // ── Build intro data for ALL party game modes ──
-        // Read the party store fresh at call time (NOT via closure) — the effect
-        // deps intentionally exclude the party store object; otherwise every
-        // per-frame score update would re-run this effect and spam the mobile
-        // sync endpoint + console log.
-        const partyNow = usePartyStore.getState();
-        const isPartyIntro = ptmPhase === 'intro' && isPartyGameScreen;
-        // Type matches ptmIntroData shape from mobile-types.ts GameState
-        type PartyIntroData = {
-          songTitle?: string;
-          songArtist?: string;
-          startPlayerName?: string;
-          startPlayerAvatar?: string;
-          startPlayerColor?: string;
-          playerCount?: number;
-          isMedley?: boolean;
-          medleySnippetCount?: number;
-          roundNumber?: number;
-          totalRounds?: number;
-          sharedMicName?: string;
-          mediaLoaded?: boolean;
-          partyGameMode?: string;
-          vsPlayerName?: string;
-          vsPlayerAvatar?: string;
-          vsPlayerColor?: string;
-          brPlayers?: { name: string; avatar?: string; color?: string }[];
-        } | null;
-        let introData: PartyIntroData = null;
-        if (isPartyIntro) {
-          const gameMode = partyNow.selectedGameMode;
-          // Common base fields
-          const base = {
-            mediaLoaded: true,
-            partyGameMode: gameMode || undefined,
-          };
-
-          if (screen === 'pass-the-mic-game' || screen === 'companion-singalong-game') {
-            introData = {
-              ...base,
-              songTitle: partyNow.passTheMicSong?.title || partyNow.cptmSong?.title || undefined,
-              songArtist: partyNow.passTheMicSong?.artist || partyNow.cptmSong?.artist || undefined,
-              startPlayerName: (partyNow.passTheMicPlayers[0] || partyNow.cptmPlayers[0])?.name || undefined,
-              startPlayerAvatar: (partyNow.passTheMicPlayers[0] || partyNow.cptmPlayers[0])?.avatar || undefined,
-              startPlayerColor: (partyNow.passTheMicPlayers[0] || partyNow.cptmPlayers[0])?.color || undefined,
-              playerCount: (partyNow.passTheMicPlayers.length || partyNow.cptmPlayers.length) || undefined,
-              isMedley: partyNow.ptmSongSelection === 'medley' || undefined,
-              medleySnippetCount: partyNow.medleySongs?.length || undefined,
-              sharedMicName: partyNow.passTheMicSettings?.sharedMicName || undefined,
-            };
-          } else if (screen === 'medley-game') {
-            introData = {
-              ...base,
-              songTitle: partyNow.medleySongs?.[0]?.song?.title || undefined,
-              songArtist: partyNow.medleySongs?.[0]?.song?.artist || undefined,
-              startPlayerName: partyNow.medleyPlayers?.[0]?.name || undefined,
-              startPlayerAvatar: partyNow.medleyPlayers?.[0]?.avatar || undefined,
-              startPlayerColor: partyNow.medleyPlayers?.[0]?.color || undefined,
-              playerCount: partyNow.medleyPlayers?.length || undefined,
-              isMedley: true,
-              medleySnippetCount: partyNow.medleySongs?.length || undefined,
-            };
-          } else if (screen === 'battle-royale-game') {
-            // Battle Royale: badge list of ALL players + round-1 song (if voted)
-            const brGame = partyNow.battleRoyaleGame;
-            const brPlayers = (brGame?.players || []).map((p) => ({
-              name: p.name,
-              avatar: p.avatar || undefined,
-              color: p.color || undefined,
-            }));
-            introData = {
-              ...base,
-              playerCount: brPlayers.length || undefined,
-              startPlayerName: brPlayers[0]?.name || undefined,
-              startPlayerAvatar: brPlayers[0]?.avatar || undefined,
-              startPlayerColor: brPlayers[0]?.color || undefined,
-              brPlayers: brPlayers.length > 0 ? brPlayers : undefined,
-              // currentRound is 0-based: round 1 = 0
-              roundNumber: brGame ? brGame.currentRound + 1 : undefined,
-              songTitle: (brGame?.currentRound === 0
-                ? brGame?.settings?.firstRoundSongTitle
-                : brGame?.rounds?.[brGame.currentRound]?.songName) || undefined,
-            };
-          } else if (screen === 'rate-my-song-game') {
-            introData = {
-              ...base,
-              playerCount: partyNow.rateMySongPlayerIds?.length || undefined,
-            };
-          } else if (screen === 'tournament-game') {
-            // Tournament: show BOTH duel players + the voted song (if any).
-            // Only build data when a match is actually pending
-            // (currentTournamentMatch is null while the bracket is on screen).
-            const match = partyNow.currentTournamentMatch;
-            if (match?.player1 && match?.player2) {
-              introData = {
-                ...base,
-                songTitle: partyNow.tournamentVotedSong?.title || undefined,
-                songArtist: partyNow.tournamentVotedSong?.artist || undefined,
-                startPlayerName: match.player1.name,
-                startPlayerAvatar: match.player1.avatar || undefined,
-                startPlayerColor: match.player1.color || undefined,
-                vsPlayerName: match.player2.name,
-                vsPlayerAvatar: match.player2.avatar || undefined,
-                vsPlayerColor: match.player2.color || undefined,
-                playerCount: 2,
-                roundNumber: partyNow.tournamentBracket?.currentRound || undefined,
-                totalRounds: partyNow.tournamentBracket?.totalRounds || undefined,
-              };
-            }
-          } else {
-            // Generic competitive modes (missing-words, blind, tournament)
-            introData = {
-              ...base,
-              songTitle: partyNow.competitiveGame?.rounds?.[0]?.songTitle || undefined,
-              playerCount: partyNow.competitiveGame?.players?.length || undefined,
-              startPlayerName: partyNow.competitiveGame?.players?.[0]?.name || undefined,
-              startPlayerColor: partyNow.competitiveGame?.players?.[0]?.color || undefined,
-            };
-          }
-        }
-
-        // ── R36: Medley Contest LIVE game data ─────────────────────────
-        // Same architecture as brGameData above: the medley game hook
-        // writes a compact snapshot into a module singleton
-        // (src/lib/game/medley-sync.ts); the master sync reads it fresh at
-        // every 2s tick and pushes it to the companion phones while the
-        // medley screen is active. The medley hook never sets the standard
-        // game-store song/isPlaying — so we ALSO inject currentSong/
-        // isPlaying/songEnded/gameMode here (same reason as brSongPayload:
-        // the 2s gameStore spread below would push stale values otherwise
-        // and fight the companion's auto-sing mic control).
-        let medleyGameData: GameState['medleyGameData'] = null;
-        let medleySongPayload: { id: string; title: string; artist: string } | null = null;
-        let medleyPlayingOverride: boolean | null = null;
-        if (screen === 'medley-game') {
-          const ms = getMedleySyncSnapshot();
-          if (ms) {
-            if (ms.songTitle) {
-              medleySongPayload = { id: ms.songId ?? '', title: ms.songTitle, artist: ms.songArtist ?? '' };
-            }
-            medleyPlayingOverride = ms.isPlaying;
-            medleyGameData = {
-              phase: ms.phase,
-              playMode: ms.playMode,
-              snippetIndex: ms.snippetIndex,
-              snippetCount: ms.snippetCount,
-              songTitle: ms.songTitle,
-              songArtist: ms.songArtist,
-              transitionCount: ms.transitionCount,
-              isPlaying: ms.isPlaying,
-              activeProfileIds: ms.activeProfileIds,
-              players: ms.players.map(p => ({
-                id: p.id,
-                name: p.name,
-                color: p.color,
-                score: p.score,
-                inputType: p.inputType,
-                eliminated: p.isEliminated,
-                snippetsSung: p.snippetsSung,
-                team: p.team,
-              })),
-              matchup: ms.matchup,
-              nextMatchup: ms.nextMatchup,
-              eliminationOrder: ms.eliminationOrder.length > 0 ? ms.eliminationOrder : undefined,
-              mysteryMode: ms.mysteryMode || undefined,
-            };
-          }
-        }
-
-        // ── Item 8.1: Battle Royale LIVE game data ─────────────────────
-        // Pushed whenever the BR screen is active (intro AND playing) so the
-        // companion BR in-game mirror can show the current (snippet) song,
-        // the round number and live player scores. Avatars are stripped to
-        // keep the 2s-poll payload small (color + initial only).
-        let brGameData: GameState['brGameData'] = null;
-        // BR never sets the standard game-store song — keep the companion's
-        // gameState.currentSong stable (the 2s spread below would otherwise
-        // push null and fight with the BR hook's useMobileGameSync pushes).
-        let brSongPayload: { id: string; title: string; artist: string } | null = null;
-        if (screen === 'battle-royale-game') {
-          const brGame = partyNow.battleRoyaleGame;
-          if (brGame) {
-            // Current (snippet) song: medley snippet or the round's main song.
-            const brSnippet = brGame.medleySnippetList.length > 0
-              ? brGame.medleySnippetList[brGame.currentSnippetIndex]
-              : null;
-            const brSongId = brSnippet?.songId ?? brGame.rounds?.[brGame.currentRound]?.songId ?? null;
-            const brSongTitle = brSnippet?.songName
-              ?? brGame.rounds?.[brGame.currentRound]?.songName
-              ?? (brGame.currentRound === 0 ? brGame.settings?.firstRoundSongTitle : undefined)
-              ?? undefined;
-            const brSongArtist = brSongId
-              ? getAllSongs().find(s => s.id === brSongId)?.artist
-              : undefined;
-            if (brSongTitle) {
-              brSongPayload = { id: brSongId ?? '', title: brSongTitle, artist: brSongArtist ?? '' };
-            }
-            // 6.2: round-timing anchor for the phone-side BR scoring — the
-            // BR hook keeps this snapshot fresh (~1×/s while playing) via
-            // br-round-sync.ts (same bridge pattern as medley-sync). Phones
-            // re-anchor their song position twice per second:
-            // songPos = currentAudioMs + (desktopNow − currentClock).
-            const brTiming = getBrRoundTimingSync();
-            brGameData = {
-              status: brGame.status,
-              roundNumber: brGame.currentRound + 1,
-              songTitle: brSongTitle,
-              songArtist: brSongArtist,
-              snippetIndex: brGame.currentSnippetIndex,
-              snippetCount: brGame.medleySnippetList.length,
-              players: brGame.players.map((p, idx) => ({
-                id: p.id,
-                name: p.name,
-                color: p.color || '#EF4444',
-                // R124-4: fester Stream-Farbcode (Desktop-Notenstreifen,
-                // Phone-Mini-Stream, Spieler-Badge-Punkt) — Katalog-Index
-                // im Roster, bleibt über die ganze Partie stabil.
-                streamColor: getBrStreamColor(idx),
-                score: p.score,
-                eliminated: p.eliminated,
-                playerType: p.playerType === 'companion' ? 'companion' : 'microphone',
-              })),
-              ...(brTiming ? {
-                roundKey: brTiming.roundKey,
-                startAudioMs: brTiming.startAudioMs,
-                roundStartClock: brTiming.roundStartClock,
-                currentAudioMs: brTiming.currentAudioMs,
-                currentClock: brTiming.currentClock,
-              } : {}),
-              // Voting phase (6.2): push options + live votes so companion
-              // apps can vote from their phone — including round 2+ votes.
-              // R124-6: songArtist mitliefern — ohne Interpret sind
-              // gleichnamige Titel auf dem Handy nicht identifizierbar.
-              voteOptions: brGame.status === 'voting' && brGame.voteOptions
-                ? brGame.voteOptions.map(o => ({
-                  songName: o.songName,
-                  songArtist: o.songArtist,
-                  votes: o.votes,
-                  votedPlayerIds: o.votedPlayerIds,
-                }))
-                : undefined,
-            };
-          }
-        }
-
-        // ── Tournament bracket mirror: while the bracket is on screen (no duel
-        // pending, intro phase), companions receive the list of OPEN duels so
-        // they can display and start them (user request: companion bracket view).
-        // Avatars are stripped — colors + initials keep the payload small.
-        let tournamentBracketData: GameState['tournamentBracketData'] = null;
-        if (screen === 'tournament-game' && isPartyActiveDirect && ptmPhase === 'intro' && !partyNow.currentTournamentMatch) {
-          const b = partyNow.tournamentBracket;
-          if (b) {
-            const openMatches = getPlayableMatches(b)
-              .filter(m => m.player1 && m.player2)
-              .sort((a, x) => a.round - x.round
-                || (a.bracketType === x.bracketType ? 0 : a.bracketType === 'winners' ? -1 : x.bracketType === 'winners' ? 1 : a.bracketType === 'losers' ? -1 : 1)
-                || a.position - x.position)
-              .map(m => ({
-                matchId: m.id,
-                round: m.round,
-                position: m.position,
-                bracketType: m.bracketType,
-                player1: m.player1 ? { id: m.player1.id, name: m.player1.name, color: m.player1.color } : null,
-                player2: m.player2 ? { id: m.player2.id, name: m.player2.name, color: m.player2.color } : null,
-              }));
-            tournamentBracketData = {
-              visible: true,
-              currentRound: b.currentRound,
-              totalRounds: b.totalRounds,
-              remainingPlayers: b.players.filter(p => !p.eliminated).length,
-              tournamentType: b.settings.tournamentType,
-              status: b.status === 'completed' ? 'completed' : 'in_progress',
-              championName: b.champion?.name ?? null,
-              votingActive: !!partyNow.tournamentVotingMatch,
-              openMatches,
-            };
-          }
-        }
-
-        // R43: senderId is attached centrally by postGameState.
-        // Party screen: sync the recent-parties history so the mobile mirror
-        // can render the same "Recent Parties" section (avatars stripped —
-        // data-URL avatars would bloat the 2s-poll payload).
-        let recentPartiesPayload: GameState['recentParties'];
-        if (screen === 'party') {
-          try {
-            const { getPartySessions, getSessionWinner } = await import('@/lib/game/party-session-history');
-            recentPartiesPayload = getPartySessions().slice(0, 6).map(record => {
-              const winner = getSessionWinner(record);
-              return {
-                id: record.id,
-                mode: record.mode,
-                finishedAt: record.finishedAt,
-                rounds: record.rounds,
-                songTitle: record.songTitle,
-                winner: winner ? { name: winner.name, color: winner.color, score: winner.score, scoreKind: winner.scoreKind } : null,
-                players: record.players.map(p => ({
-                  name: p.name,
-                  color: p.color,
-                  score: p.score,
-                  isWinner: p.isWinner,
-                  scoreKind: p.scoreKind,
-                })),
-              };
-            });
-          } catch {
-            // history is best-effort for the mirror
-          }
-        }
-        // R43: routed through the unified postGameState helper — attaches the
-        // instance senderId AND shares the module-level 409 backoff with all
-        // other gamestate senders (setup push, CPTM turns, song-end notices):
-        // when the master loop detects a conflict, EVERY sender in this tab
-        // yields together instead of only the master pausing while the others
-        // keep spamming 409s.
-        const syncRes = await postGameState({
-          ...useGameStore.getState().gameState,
-              // R52 — Spielerliste COMPAKT übertragen (nur id + name): Der
-              // Store trägt volle Profile inkl. Avatar-Data-URLs — die würden
-              // den 2s-Payload um ein Vielfaches aufblähen. Die Companion-App
-              // braucht nur die Profil-IDs (Auto-Sing: „bin ich P1/P2 mit
-              // Companion-Gerät?") plus den Anzeigenamen.
-              ...(useGameStore.getState().gameState.players?.length ? {
-                players: useGameStore.getState().gameState.players.map(p => ({ id: p.id, name: p.name })),
-              } : {}),
-              // BR: keep the companion's currentSong in sync with the current
-              // BR (snippet) song instead of the (unset) standard song.
-              ...(brSongPayload ? { currentSong: brSongPayload } : {}),
-              // R36: Medley — same injection pattern for the medley snippet
-              // song, PLUS explicit isPlaying/songEnded/gameMode overrides:
-              // the medley hook never touches the game-store gameState, so
-              // the spread above would push STALE values from a previous
-              // standard game (e.g. songEnded=true would keep companion
-              // mics from ever starting — the exact auto-sing stop flag).
-              ...(medleySongPayload ? { currentSong: medleySongPayload } : {}),
-              ...(screen === 'medley-game'
-                ? {
-                    isPlaying: medleyPlayingOverride ?? false,
-                    songEnded: false,
-                    gameMode: 'medley',
-                  }
-                : {}),
-              // R61/2 — PARTY-STERILISATION: `players` + `deviceAssignment`
-              // sind Reste des LETZTEN Standard-Spiels im Game-Store. Der
-              // Spread oben überträgt sie weiter, und der Server-Merge
-              // bewahrt Keys, die keiner mehr neu schreibt. Folge (Nutzer-
-              // Report): Im PTM (reines Mikrofon-Spiel, KEIN Companion-
-              // Gesang) aktivierte die Companion-App den Gesang — selbst bei
-              // Spielern, die am PTM gar nicht teilnahmen, weil deren Profil
-              // noch als P1/P2 mit Companion-Gerät im State stand. Während
-              // eines aktiven Party-Modus werden beide Keys EXPLIZIT neutral
-              // gesetzt (leere Liste / null überschreiben den Server-Merge) —
-              // Turn-Modi tragen ihre Roster selbst (cptmTurn, singalongTurn,
-              // brGameData, medleyGameData, Tournament-Bracket).
-              // AUSNAHME — Turnier-Duell (User-Report): Ein laufendes
-              // Tournament-Duell läuft über die STANDARD-GameScreen mit
-              // frischen players + deviceAssignment (launchTournamentMatch
-              // setzt beide explizit pro Duell). Die Sterilisierung löschte
-              // sie im 2s-Push — die Companion-App startete ihr Mikro nie
-              // (keine „Mikro aktiv"-Karte) und der Companion-Sänger blieb
-              // stumm. Während des Duells werden beide Keys daher
-              // durchgereicht; die Phone-Seite gated zusätzlich auf
-              // tournamentMatchId + gameMode 'duel'.
-              ...(isPartyActiveDirect && !(screen === 'game' && !!partyNow.currentTournamentMatch)
-                ? { players: [], deviceAssignment: null }
-                : {}),
-              currentScreen: screen,
-              partyGameMode: partyNow.selectedGameMode || null,
-              votingSongs: screen === 'song-voting' ? partyNow.votingSongs : [],
-              partyLibrarySong: (screen === 'party-setup' || screen === 'library') && partyNow.librarySelectedSong
-                ? { id: partyNow.librarySelectedSong.id, title: partyNow.librarySelectedSong.title, artist: partyNow.librarySelectedSong.artist }
-                : null,
-              isPartyModeActive: isPartyActiveDirect,
-              desktopDialog: partyNow.pauseDialogAction,
-              pauseInitiator,
-              ptmPhase,
-              ptmIntroData: introData,
-              // Always send the key (null when not on the BR screen) so a
-              // finished BR game doesn't leave stale data on the companions.
-              brGameData: screen === 'battle-royale-game' ? brGameData : null,
-              // R36: Same explicit-null pattern for medley — a finished
-              // medley must clear the companion's medley mirror state.
-              medleyGameData: screen === 'medley-game' ? medleyGameData : null,
-              tournamentBracketData,
-              viralSongIds: viralCharts.viralSongIds.size > 0 ? Array.from(viralCharts.viralSongIds) : [],
-              // Motto-Party (R25): full config for the companion library —
-              // read FRESH at call time (like partyNow above) so changes
-              // propagate with the next 2s tick. Explicit null when disabled
-              // so companions never keep a stale motto active.
-              mottoParty: (() => {
-                const m = mottoParty.getConfig();
-                if (!m.enabled) return null;
-                return {
-                  enabled: true,
-                  name: m.name,
-                  logic: m.logic,
-                  searchFields: m.searchFields.map(f => ({ id: f.id, term: f.term })),
-                  filters: { ...m.filters },
-                };
-              })(),
-              difficulty: useGameStore.getState().gameState.difficulty || 'medium',
-              // R51/Bug13 — CPTM Starting-Screen: Bestätigungs-Stand aller
-              // Companion-Teilnehmer (Profil-IDs) für die Intro-Übersicht.
-              cptmStartConfirmed: partyNow.cptmStartConfirmed ?? [],
-              // R39/P4: Verfügbare Desktop-Mikrofone (MULTI_MIC_CONFIG) —
-              // die Companion-Library braucht sie für die Gesangs-Gerät-
-              // Auswahl im Song-Overlay (Mic vs. Companion-App). Kleine
-              // Liste (id + Name), bleibt im 2s-Payload unkritisch.
-              availableMics: readAvailableMicsForCompanions(),
-              // R33/P16+: defaultDifficulty + settingsSnapshot are NO LONGER
-              // embedded here (that pushed ~1 KB+ every 2 s without any
-              // change). They go through the dedicated push-on-change effect
-              // below (POST type:'settingssnapshot'), and companions PULL
-              // them on every (re)connect via GET action=settingssnapshot.
-              recentParties: recentPartiesPayload,
-        });
-
-        // R27d: Single-writer election response — 409 means another desktop
-        // instance (second window / leftover tab) currently owns the gamestate
-        // feed. Back off for 15 s (retrying afterwards allows takeover once
-        // the other instance closes) and inform the user. The toast is
-        // rate-limited: once immediately, then at most every 5 minutes.
-        // R43: syncRes === null → post was skipped (module-level yield or
-        // network error) — nothing to evaluate here.
-        if (syncRes && syncRes.status === 409) {
-          const conflict = syncConflictRef.current;
-          conflict.pausedUntil = Date.now() + 15000;
-          const now = Date.now();
-          if (now - conflict.lastToastAt > 5 * 60 * 1000) {
-            conflict.lastToastAt = now;
-            conflict.toastsShown += 1;
-            toast({ description: t('desktopSync.conflictToast') });
-          }
-        }
-      } catch {
-        // Non-critical — screen sync failure doesn't affect the app
-      }
-    };
-    syncScreenRef.current = syncScreen;
-    syncScreen();
-    const interval = setInterval(syncScreen, 2000);
-    return () => clearInterval(interval);
-    // NOTE: `party` store object intentionally NOT in deps — syncScreen reads
-    // fresh state via usePartyStore.getState(). Including it re-ran this effect
-    // on every per-frame score update (~40/s during competitive games),
-    // spamming the mobile sync endpoint and the console log.
-  }, [screen, pauseInitiator, ptmPhase, isPartyActiveDirect, isPartyGameScreen, t]);
-
-  // R27e: Resume the companion sync immediately when this tab becomes visible
-  // again — pairs with the hidden-tab pause at the top of syncScreen so a
-  // freshly focused window takes over the gamestate feed without waiting
-  // for the next 2 s tick.
-  useEffect(() => {
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') {
-        void syncScreenRef.current?.();
-      }
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
-  }, []);
+  // (2s master sync loop + R27e visibility-resume effect extracted to
+  // src/app/hooks/use-companion-screen-sync.ts; syncScreenRef/syncConflictRef
+  // stay here and are passed in)
+  useCompanionScreenSync({
+    screen,
+    pauseInitiator,
+    ptmPhase,
+    isPartyGameScreen,
+    isPartyActiveDirect,
+    viralSongIds: viralCharts.viralSongIds,
+    t,
+    syncScreenRef,
+    syncConflictRef,
+  });
 
   // ── R106: Companion state pushes (tournament bracket, settings snapshot,
   // jukebox, highscores, daily challenge, profile-toggle) — extracted to
@@ -1572,63 +721,15 @@ export default function AfterTenKaraoke() {
         />
       )}
 
-      {/* Tournament Manual Winner Overlay */}
-      {showTournamentWinnerOverlay && party.currentTournamentMatch && (() => {
-        const match = party.currentTournamentMatch;
-        return (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm">
-          <div className="bg-zinc-900 border border-amber-500/30 rounded-2xl p-6 max-w-md w-full mx-4 shadow-2xl">
-            <div className="text-center mb-6">
-              <div className="text-4xl mb-2">🏆</div>
-              <h2 className="text-xl font-bold text-white">{t('matchAbort.selectWinner')}</h2>
-              <p className="text-sm text-white/50 mt-1">
-                {match.player1?.name} vs {match.player2?.name}
-              </p>
-            </div>
-            <div className="space-y-3">
-              {match.player1 && (
-                <button
-                  onClick={() => handleTournamentPickWinner(match.player1!.id)}
-                  className="w-full py-4 text-sm bg-white/5 hover:bg-white/10 border border-white/20 rounded-xl flex items-center gap-3 px-4 transition-all"
-                >
-                  {match.player1!.avatar ? (
-                    <img src={match.player1.avatar} alt="" className="w-10 h-10 rounded-full object-cover" />
-                  ) : (
-                    <div className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold" style={{ backgroundColor: match.player1.color }}>
-                      {match.player1.name.charAt(0).toUpperCase()}
-                    </div>
-                  )}
-                  <span className="font-medium flex-1 text-left">{match.player1.name}</span>
-                  <span className="text-amber-400 font-bold">{t('matchAbort.asWinner')}</span>
-                </button>
-              )}
-              {match.player2 && (
-                <button
-                  onClick={() => handleTournamentPickWinner(match.player2!.id)}
-                  className="w-full py-4 text-sm bg-white/5 hover:bg-white/10 border border-white/20 rounded-xl flex items-center gap-3 px-4 transition-all"
-                >
-                  {match.player2!.avatar ? (
-                    <img src={match.player2.avatar} alt="" className="w-10 h-10 rounded-full object-cover" />
-                  ) : (
-                    <div className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold" style={{ backgroundColor: match.player2.color }}>
-                      {match.player2.name.charAt(0).toUpperCase()}
-                    </div>
-                  )}
-                  <span className="font-medium flex-1 text-left">{match.player2.name}</span>
-                  <span className="text-amber-400 font-bold">{t('matchAbort.asWinner')}</span>
-                </button>
-              )}
-              <button
-                onClick={handleTournamentCancelWinner}
-                className="w-full py-2 text-sm text-white/40 hover:text-white/60"
-              >
-                {t('matchAbort.back')}
-              </button>
-            </div>
-          </div>
-        </div>
-        );
-      })()}
+      {/* Tournament Manual Winner Overlay (extracted to src/app/components/tournament-winner-overlay.tsx) */}
+      {showTournamentWinnerOverlay && party.currentTournamentMatch && (
+        <TournamentWinnerOverlay
+          match={party.currentTournamentMatch}
+          t={t}
+          onPickWinner={handleTournamentPickWinner}
+          onCancel={handleTournamentCancelWinner}
+        />
+      )}
 
       {/* Desktop Chat Panel */}
       {showChatPanel && <DesktopChatPanel onClose={() => setShowChatPanel(false)} />}
@@ -1657,57 +758,4 @@ export default function AfterTenKaraoke() {
     <PerfDiagnosticsOverlay />
     </TourController>
   );
-}
-
-
-// ===================== R39/P4: Desktop-Mikrofone für Companions =====================
-/** Liest die konfigurierten Desktop-Mikrofone (MULTI_MIC_CONFIG) und macht
- *  sie als schlanke {id, name}-Liste für den 2s-Gamestate-Push bereit. Die
- *  Companion-Library nutzt sie für die Gesangs-Gerät-Auswahl (Mic vs.
- *  Companion-App) im Song-Overlay. SSR-sicher (window-Guard) und fail-safe
- *  (kaputtes JSON → leere Liste). */
-function readAvailableMicsForCompanions(): Array<{ id: string; name: string }> {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = getItem(StorageKeys.MULTI_MIC_CONFIG);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as {
-      assignedMics?: Array<{ id?: string; deviceId?: string; customName?: string; deviceName?: string }>;
-    };
-    const entries = (parsed.assignedMics ?? [])
-      .filter(m => typeof m.id === 'string' && m.id.length > 0);
-    const mapMics = (list: typeof entries) =>
-      list.map(m => ({ id: m.id as string, name: m.customName || m.deviceName || 'Mikrofon' }));
-
-    // R41/P10: Veraltete Devices rausfiltern — der Push darf nur Mics
-    // enthalten, deren Hardware noch angeschlossen ist. Der liveness-Check
-    // ist die SYNCHRONE Sicht auf den Resolver-Cache (null = unverifizierbar,
-    // z. B. vor Mikrofon-Freigabe im Browser → dann unverändert lassen).
-    const connected = getVerifiedConnectedAudioInputs();
-    if (!connected) return mapMics(entries);
-
-    const live = entries.filter(m => isSavedMicDeviceLive(m, connected));
-    if (live.length > 0) {
-      if (live.length < entries.length) {
-        // Self-Heal: veraltete Einträge erkannt → persistente Config
-        // (gedrosselt, fire-and-forget) aufräumen; der nächste 2s-Tick liest
-        // dann saubere Daten.
-        scheduleStaleMicPrune();
-      }
-      return mapMics(live);
-    }
-
-    // R51/Bug9 — Der Liveness-Filter würde ALLE konfigurierten Mics streichen
-    // (z. B. rotierte deviceIds nach Replug / WebView2-Id-Churn, oder die
-    // Enumeration sieht das Gerät kurzzeitig nicht). Die Companion-App darf
-    // dann NICHT „kein Mic definiert" melden, während der Desktop konfigurierte
-    // Mics hat → Fallback auf die vollständige konfigurierte Liste. Bewusst
-    // KEIN destructiver Prune in diesem Fall: Die Einträge können völlig in
-    // Ordnung sein, nur die IDs wirken stale. Tote Devices fallen im Spiel
-    // ohnehin still auf das Standard-Mikrofon zurück (resolveMicDeviceId).
-    if (entries.length > 0) return mapMics(entries);
-    return [];
-  } catch {
-    return [];
-  }
 }
