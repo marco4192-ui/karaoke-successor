@@ -1,8 +1,10 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import type { Difficulty } from '@/types/game';
 import { subscribePitchFeed, isPitchFeedConnected } from '@/lib/socketio/socketio-pitch-feed';
 import { PitchStabilizer } from '@/lib/audio/pitch-smoothing';
+import { DIFFICULTY_PITCH_CONFIGS } from '@/lib/audio/pitch-config';
 import { perfDiag } from '@/lib/game/perf-diagnostics';
 
 export interface MobilePitchData {
@@ -20,10 +22,20 @@ export interface MobilePitchData {
  *  33 ms send throttle + network jitter, so live streams never trip it. */
 const COMPANION_FRAME_TTL_MS = 500;
 /** R94-5: same stabilization the DESKTOP pitch detector applies before
- *  scoring (DIFFICULTY_PITCH_CONFIGS.medium.pitchStabilityFrames = 2) —
- *  without this the desktop scored a smoothed note while the companion
- *  scored raw jitter, an asymmetric scoring basis. */
-const COMPANION_STABILITY_FRAMES = 2;
+ *  scoring — without this the desktop scored a smoothed note while the
+ *  companion scored raw jitter, an asymmetric scoring basis.
+ *  R126 (Scoring-Parität, alle Modes): the frame count is DIFFICULTY-
+ *  dependent, exactly like DIFFICULTY_PITCH_CONFIGS.pitchStabilityFrames
+ *  (easy 2 / medium 2 / hard 4). The previous hard-coded 2 gave companion
+ *  singers on HARD a rawer scoring basis than desktop-mic players (desktop
+ *  stabilizes 4 frames there) — the same singing could score differently
+ *  for the same player depending on which microphone they used. */
+function stabilityFramesForDifficulty(difficulty: Difficulty | null | undefined): number {
+  if (difficulty === 'easy' || difficulty === 'medium' || difficulty === 'hard') {
+    return DIFFICULTY_PITCH_CONFIGS[difficulty].pitchStabilityFrames;
+  }
+  return DIFFICULTY_PITCH_CONFIGS.medium.pitchStabilityFrames;
+}
 
 /**
  * Hook to poll mobile companion pitch data from the server.
@@ -54,6 +66,10 @@ export function useMobilePitchPolling(
   song: { id: string } | null,
   matchProfileId?: string | null,
   pitchRef?: React.MutableRefObject<MobilePitchData | null>,
+  /** R126 (Scoring-Parität): current difficulty — keeps the companion-side
+   *  stabilizer on the SAME frame count as the desktop detector (hard = 4).
+   *  Optional for display-only consumers; defaults to medium. */
+  difficulty?: Difficulty | null,
 ): {
   mobilePitch: MobilePitchData | null;
   hasMobileClient: boolean;
@@ -78,6 +94,14 @@ export function useMobilePitchPolling(
   // starten; useRef-Objekte des Callers sind idR. stabil).
   const pitchRefStable = useRef(pitchRef);
   pitchRefStable.current = pitchRef;
+
+  // R126: difficulty mirror — the stabilizer below follows the desktop
+  // detector's pitchStabilityFrames without restarting the polling effect
+  // (same pattern as the desktop detector's setDifficulty).
+  const stabilityFramesRef = useRef(stabilityFramesForDifficulty(difficulty));
+  useEffect(() => {
+    stabilityFramesRef.current = stabilityFramesForDifficulty(difficulty);
+  }, [difficulty]);
 
   useEffect(() => {
     if (!song) {
@@ -110,14 +134,17 @@ export function useMobilePitchPolling(
     let pollDelay = isPitchFeedConnected() ? POLL_PROBE_MS : 500;
 
     // ── R94-5: parity layer for companion frames ──
-    // 1) PitchStabilizer: same 2-frame/±1-semitone smoothing the desktop
-    //    detector applies — both input sources now feed the SAME note
-    //    quality into scoring.
+    // 1) PitchStabilizer: the same ±1-semitone smoothing the desktop detector
+    //    applies — both input sources now feed the SAME note quality into
+    //    scoring. R126: frame count follows the live difficulty (hard = 4).
     // 2) TTL sweep: when no fresh frame arrived within COMPANION_FRAME_TTL_MS,
     //    the ref/state is nulled (silence) — mirrors the desktop detector,
     //    which nulls immediately when the gate closes.
-    const stabilizer = new PitchStabilizer(COMPANION_STABILITY_FRAMES);
+    const stabilizer = new PitchStabilizer(stabilityFramesRef.current);
     const processFrame = (frame: MobilePitchData): MobilePitchData => {
+      // R126: difficulty-dependent frame count (hard = 4) — parity with the
+      // desktop detector's own stabilization depth.
+      stabilizer.setStabilityFrames(stabilityFramesRef.current);
       if (frame.note != null) {
         const stable = stabilizer.process(frame.note);
         return stable !== null ? { ...frame, note: stable } : frame;

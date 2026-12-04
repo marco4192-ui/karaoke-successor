@@ -1,5 +1,7 @@
 import { PitchDetectionResult, Difficulty } from '@/types/game';
 import { PitchDetector } from './pitch-detector';
+import { PitchStabilizer } from './pitch-smoothing';
+import { DIFFICULTY_PITCH_CONFIGS } from './pitch-config';
 import { registerCleanup } from '@/lib/utils/app-cleanup';
 import { subscribePitchFeed, isPitchFeedConnected } from '@/lib/socketio/socketio-pitch-feed';
 
@@ -22,6 +24,13 @@ interface ManagedPlayer {
   /** Timestamp of the last frame received via the Socket.IO pitch feed.
    *  Used as a watchdog: while fresh (< 400 ms), the HTTP poll is skipped. */
   lastSocketPitchAt?: number;
+  /** R126 (Scoring-Parität, alle Modes): stabilizer for MOBILE players — the
+   *  phone streams raw post-gate notes; the desktop's local detectors smooth
+   * their notes inside PitchDetector.detect() before scoring sees them.
+   *  Without this layer a medley companion scored raw detector jitter while
+   *  a medley mic player scored a stabilized note — different scoring bases
+   *  for identical singing. */
+  mobileStabilizer?: PitchStabilizer;
   stereoChannel?: number;  // 0=left, 1=right for stereo split mode
   /** For shared-mic players: the shared AudioContext + MediaStreamSource
    *  are created once by the first player. Subsequent players reuse them
@@ -87,7 +96,27 @@ export class PitchDetectorManager {
     this.difficulty = difficulty;
     this.players.forEach((player) => {
       player.detector?.setDifficulty(difficulty);
+      // R126: mobile players follow the same stabilization depth as the
+      // local detectors (easy 2 / medium 2 / hard 4).
+      player.mobileStabilizer?.setStabilityFrames(
+        DIFFICULTY_PITCH_CONFIGS[difficulty].pitchStabilityFrames,
+      );
     });
+  }
+
+  /** R126: run a mobile player's raw frame through their stabilizer —
+   *  mirrors PitchDetector.detect()'s "note = stabilized, rawNote = raw"
+   *  contract for the mobile transport. Null frames reset the history,
+   *  exactly like the detector does on a no-pitch frame. */
+  private processMobileFrame(player: ManagedPlayer, frame: PitchDetectionResult): PitchDetectionResult {
+    const stabilizer = player.mobileStabilizer;
+    if (!stabilizer) return frame;
+    if (frame.note != null) {
+      const stable = stabilizer.process(frame.note);
+      return stable !== null ? { ...frame, note: stable, rawNote: frame.rawNote ?? frame.note } : frame;
+    }
+    stabilizer.reset();
+    return frame;
   }
 
   /**
@@ -261,6 +290,11 @@ export class PitchDetectorManager {
       type: 'mobile',
       detector: null,
       mobileClientId,
+      // R126: stabilization parity — same frame count the local detectors
+      // use for this manager's current difficulty.
+      mobileStabilizer: new PitchStabilizer(
+        DIFFICULTY_PITCH_CONFIGS[this.difficulty].pitchStabilityFrames,
+      ),
     });
 
     // Start polling for mobile player pitch if already running
@@ -378,13 +412,14 @@ export class PitchDetectorManager {
       // R111 + R120: a live feed frame proves push mode for this phone — leave
       // the HTTP fallback cadence (the next silent probe re-evaluates).
       this.mobileHttpFallbackActive = false;
-      this.callbacks?.onPitchDetected(playerId, {
+      // R126: stabilize the raw phone note before it reaches scoring.
+      this.callbacks?.onPitchDetected(playerId, this.processMobileFrame(player, {
         frequency: event.data.frequency,
         note: event.data.note,
         rawNote: event.data.note,
         clarity: event.data.clarity || 0,
         volume: event.data.volume || 0,
-      });
+      }));
     });
 
     this.ensureMobileWatchdog();
@@ -468,13 +503,13 @@ export class PitchDetectorManager {
             const newerThanSocket = frameTs > (player.lastSocketPitchAt || 0) + 200;
             if (newerThanSocket) sawFreshHttpFrame = true;
             if (this.mobileHttpFallbackActive || newerThanSocket) {
-              this.callbacks?.onPitchDetected(player.id, {
+              this.callbacks?.onPitchDetected(player.id, this.processMobileFrame(player, {
                 frequency: pitchData.frequency,
                 note: pitchData.note,
                 rawNote: pitchData.note,
                 clarity: pitchData.clarity || 0,
                 volume: pitchData.volume || 0,
-              });
+              }));
             }
           }
         }

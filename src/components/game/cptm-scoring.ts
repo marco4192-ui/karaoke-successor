@@ -12,6 +12,17 @@ import type { CompanionPitchEntry } from './cptm-companion-polling';
 /** Minimum interval (ms) between scoring evaluations to avoid excessive recalculation */
 const SCORING_THROTTLE_MS = 250;
 
+// ── R126 (Scoring-Parität, alle Modes): pitch-hold for CPTM ──
+// PTM's mic players have had dropout bridging since R110 (350 ms, gate-
+// release audibility check) and the BR companions since R125 (350 ms,
+// volume ≥ 0.04). CPTM had NONE — a single gated/YIN-flicker null frame
+// left the tick unevaluated and punched holes into held notes, so the same
+// singing scored lower via a phone than via the mic in the twin mode (PTM).
+// Same window (350 ms) and the same companion hold floor as BR (0.04 on the
+// shared min(1, rms·5) volume scale). After the window: real silence.
+const PITCH_HOLD_MS = 350;
+const PITCH_HOLD_MIN_VOLUME = 0.04;
+
 // ── Visual note performance samples (note-hit display) ─────────────
 export interface CptmVisualSample {
   time: number;
@@ -107,6 +118,44 @@ export function useCptmScoring(params: CptmScoringParams): { notePerformance: Cp
 
   const lastEvalTimeRef = useRef(0);
 
+  // ── R126: pitch-hold source — the player's last valid cached note and
+  // when it was last seen (wall clock). Valid reads refresh it; null frames
+  // bridge from it while still audible (see PITCH_HOLD_* above). ──
+  const lastValidPitchRef = useRef<Map<string, { note: number; at: number }>>(new Map());
+
+  /**
+   * R126: effective cached pitch WITH hold semantics — mirrors PTM's
+   * getEffectivePitch / the BR phone-side hold. A valid cache entry is
+   * returned as-is (and becomes the hold source); a null-note entry is
+   * bridged with the last valid note for up to PITCH_HOLD_MS while the
+   * frame is still audible (volume ≥ 0.04). Returns null for real silence.
+   */
+  const getEffectiveCachedPitch = useCallback((playerId: string): CompanionPitchEntry | null => {
+    const cached = companionPitchCacheRef.current.get(playerId);
+    if (!cached) return null;
+    if (cached.note != null) {
+      lastValidPitchRef.current.set(playerId, { note: cached.note, at: Date.now() });
+      return cached;
+    }
+    const lastValid = lastValidPitchRef.current.get(playerId);
+    if (
+      lastValid &&
+      (cached.volume ?? 0) >= PITCH_HOLD_MIN_VOLUME &&
+      Date.now() - lastValid.at <= PITCH_HOLD_MS
+    ) {
+      // Bridge the dropout — synthetic frequency (shouldSkipPitch gates on
+      // frequency truthiness), same reconstruction PTM uses.
+      return {
+        note: lastValid.note,
+        frequency: 440 * Math.pow(2, (lastValid.note - 69) / 12),
+        clarity: cached.clarity,
+        volume: cached.volume,
+        lastUpdated: cached.lastUpdated,
+      };
+    }
+    return null;
+  }, [companionPitchCacheRef]);
+
   // ── R116: live-value refs — the scoring callbacks below read the CURRENT
   // player index / scoring metadata from refs so their identities stay
   // STABLE across turn switches. Previously every switch recreated
@@ -177,7 +226,7 @@ export function useCptmScoring(params: CptmScoringParams): { notePerformance: Cp
     const noteId = (activeNote as Note).id || `note-${activeNote.startTime}`;
 
     const player = playersRef.current[currentPlayerIndexLiveRef.current];
-    const cachedPitch = player ? companionPitchCacheRef.current.get(player.id) : undefined;
+    const cachedPitch = player ? getEffectiveCachedPitch(player.id) : null;
     const sungPitch = cachedPitch?.note ?? null;
     const hasPitch = sungPitch !== null && cachedPitch != null && cachedPitch.frequency != null;
 
@@ -201,7 +250,7 @@ export function useCptmScoring(params: CptmScoringParams): { notePerformance: Cp
     if (samples.length > MAX_VISUAL_SAMPLES_PER_NOTE) {
       samples.splice(0, samples.length - MAX_VISUAL_SAMPLES_PER_NOTE);
     }
-  }, [notesSource, difficulty, playersRef, companionPitchCacheRef, findActiveNoteFast]);
+  }, [notesSource, difficulty, playersRef, getEffectiveCachedPitch, findActiveNoteFast]);
 
   // Read currentTime from a ref inside the callback to avoid recreating
   // the RAF loop ~40 times/sec (currentTime changes every frame).
@@ -260,7 +309,9 @@ export function useCptmScoring(params: CptmScoringParams): { notePerformance: Cp
     const player = playersRef.current[idx];
     if (!player) return;
 
-    const cachedPitch = companionPitchCacheRef.current.get(player.id);
+    // R126: effective pitch WITH hold — null-note cache entries (gate/YIN
+    // flicker) are bridged for up to 350 ms like PTM's mic path.
+    const cachedPitch = getEffectiveCachedPitch(player.id);
     if (!cachedPitch || cachedPitch.note == null) return;
 
     // Build a fake pitchResult from cached data.
@@ -270,7 +321,9 @@ export function useCptmScoring(params: CptmScoringParams): { notePerformance: Cp
     // truthy and incorrectly skip scoring even when note is present.
     const pitchResult = {
       note: cachedPitch.note,
-      rawNote: cachedPitch.note, // Companion pitch is not stabilized
+      // R126: the cache note is stabilized in cptm-companion-polling (same
+      // frame depth as the desktop detector) — raw and effective are equal.
+      rawNote: cachedPitch.note,
       frequency: cachedPitch.frequency ?? null,
       clarity: cachedPitch.clarity,
       volume: cachedPitch.volume,
@@ -304,7 +357,7 @@ export function useCptmScoring(params: CptmScoringParams): { notePerformance: Cp
 
     playersRef.current[idx] = { ...p };
     forceRender();
-  }, [notesSource, difficulty, forceRender, playersRef, companionPitchCacheRef, findActiveNoteFast]);
+  }, [notesSource, difficulty, forceRender, playersRef, getEffectiveCachedPitch, findActiveNoteFast]);
 
   useEffect(() => {
     if (phase !== 'playing' || !isPlaying) return;

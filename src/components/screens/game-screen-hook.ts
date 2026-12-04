@@ -256,6 +256,9 @@ export function useGameScreenLogic({ onEnd, onBack }: GameScreenProps): GameScre
     p1Companion ? song : null,
     p1Companion ? (gameState.players?.[0]?.id ?? null) : null,
     mobilePitchRef,
+    // R126 (Scoring-Parität): Companion-Stabilisator auf derselben
+    // Frame-Tiefe wie der Desktop-Detektor (hard = 4 Frames).
+    gameState.difficulty,
   );
 
   // YouTube + Ad handling - URL extraction, ad callbacks, countdown
@@ -471,6 +474,8 @@ export function useGameScreenLogic({ onEnd, onBack }: GameScreenProps): GameScre
     p2CompanionActive ? song : null,
     p2CompanionActive ? (gameState.players?.[1]?.id ?? null) : null,
     p2MobilePitchRef,
+    // R126 (Scoring-Parität): gleiche Stabilisator-Tiefe für P2 (hard = 4).
+    gameState.difficulty,
   );
   const { p2Volume, setP2Volume } = useDuetP2Pitch({
     isDuetMode,

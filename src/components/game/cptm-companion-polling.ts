@@ -1,7 +1,10 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
+import type { Difficulty } from '@/types/game';
 import type { GamePhase } from './cptm-types';
+import { PitchStabilizer } from '@/lib/audio/pitch-smoothing';
+import { DIFFICULTY_PITCH_CONFIGS } from '@/lib/audio/pitch-config';
 import { subscribePitchFeed, isPitchFeedConnected } from '@/lib/socketio/socketio-pitch-feed';
 
 // ===================== CONSTANTS =====================
@@ -30,6 +33,18 @@ export interface CompanionPitchEntry {
   lastUpdated: number;
 }
 
+/** R126 (Scoring-Parität, alle Modes): stabilization frames per difficulty —
+ *  identical to DIFFICULTY_PITCH_CONFIGS.pitchStabilityFrames (easy 2 /
+ *  medium 2 / hard 4). PTM's mic players get stabilized notes from the
+ *  desktop PitchDetector; CPTM's companions streamed RAW phone notes and
+ *  were scored on a jitterier basis for identical singing. */
+function stabilityFramesForDifficulty(difficulty: Difficulty | null | undefined): number {
+  if (difficulty === 'easy' || difficulty === 'medium' || difficulty === 'hard') {
+    return DIFFICULTY_PITCH_CONFIGS[difficulty].pitchStabilityFrames;
+  }
+  return DIFFICULTY_PITCH_CONFIGS.medium.pitchStabilityFrames;
+}
+
 // ===================== HOOK =====================
 
 /**
@@ -40,9 +55,36 @@ export interface CompanionPitchEntry {
 export function useCompanionPitchPolling(
   phase: GamePhase,
   isPlaying: boolean,
+  /** R126: current difficulty — keeps the per-profile stabilizer on the same
+   *  frame depth as the desktop detector (hard = 4). Optional, defaults to medium. */
+  difficulty?: Difficulty | null,
 ): React.MutableRefObject<Map<string, CompanionPitchEntry>> {
   const companionPitchCacheRef = useRef<Map<string, CompanionPitchEntry>>(new Map());
   const companionAbortRef = useRef<AbortController | null>(null);
+
+  // ── R126: per-profile stabilizers (raw phone notes → desktop-detector
+  // note quality) + difficulty mirror without restarting the effect. ──
+  const stabilizersRef = useRef<Map<string, PitchStabilizer>>(new Map());
+  const stabilityFramesRef = useRef(stabilityFramesForDifficulty(difficulty));
+  useEffect(() => {
+    stabilityFramesRef.current = stabilityFramesForDifficulty(difficulty);
+  }, [difficulty]);
+
+  const stabilizeFrame = useCallback((profileId: string, d: { note: number | null; frequency: number | null; clarity: number; volume: number }) => {
+    let stabilizer = stabilizersRef.current.get(profileId);
+    if (!stabilizer) {
+      stabilizer = new PitchStabilizer(stabilityFramesRef.current);
+      stabilizersRef.current.set(profileId, stabilizer);
+    }
+    stabilizer.setStabilityFrames(stabilityFramesRef.current);
+    if (d.note == null) {
+      // Gate/YIN dropout — reset the history like the desktop detector.
+      stabilizer.reset();
+      return d;
+    }
+    const stable = stabilizer.process(d.note);
+    return stable !== null ? { ...d, note: stable } : d;
+  }, []);
 
   useEffect(() => {
     if (phase !== 'playing' || !isPlaying) {
@@ -61,15 +103,21 @@ export function useCompanionPitchPolling(
     let httpFallbackActive = false;
     const unsubPitchFeed = subscribePitchFeed((event) => {
       const profileId = event.profile?.id;
-      const d = event.data;
-      if (!profileId || !d) return;
+      if (!profileId || !event.data) return;
       lastSocketPitchAt = Date.now();
       httpFallbackActive = false;
+      // R126: stabilize the raw phone note before it enters the cache.
+      const d = stabilizeFrame(profileId, {
+        note: event.data.note ?? null,
+        frequency: event.data.frequency ?? null,
+        clarity: event.data.clarity ?? 0,
+        volume: event.data.volume ?? 0,
+      });
       companionPitchCacheRef.current.set(profileId, {
-        note: d.note ?? null,
-        frequency: d.frequency ?? null,
-        clarity: d.clarity ?? 0,
-        volume: d.volume ?? 0,
+        note: d.note,
+        frequency: d.frequency,
+        clarity: d.clarity,
+        volume: d.volume,
         lastUpdated: Date.now(),
       });
     });
@@ -122,11 +170,18 @@ export function useCompanionPitchPolling(
           activeProfileIds.add(profileId);
           const ts = typeof pitchData.timestamp === 'number' ? pitchData.timestamp : now;
           if (ts > freshestHttpTs) freshestHttpTs = ts;
-          companionPitchCacheRef.current.set(profileId, {
+          // R126: stabilize the raw phone note before it enters the cache.
+          const processed = stabilizeFrame(profileId, {
             note: pitchData.note ?? null,
             frequency: pitchData.frequency ?? null,
             clarity: pitchData.clarity ?? 0,
             volume: pitchData.volume ?? 0,
+          });
+          companionPitchCacheRef.current.set(profileId, {
+            note: processed.note,
+            frequency: processed.frequency,
+            clarity: processed.clarity,
+            volume: processed.volume,
             lastUpdated: now,
           });
         }
@@ -188,7 +243,7 @@ export function useCompanionPitchPolling(
       }
       if (companionAbortRef.current) companionAbortRef.current.abort();
     };
-  }, [phase, isPlaying]);
+  }, [phase, isPlaying, stabilizeFrame]);
 
   return companionPitchCacheRef;
 }

@@ -264,7 +264,10 @@ export function useCptmGameLogic({
   // ═══════════════════════════════════════════════════════
   // ── SUB-HOOK: Companion pitch polling ──
   // ═══════════════════════════════════════════════════════
-  const companionPitchCacheRef = useCompanionPitchPolling(phase, isPlaying);
+  // R126 (Scoring-Parität): difficulty passed so the per-profile stabilizer
+  // runs at the desktop detector's frame depth (hard = 4) — CPTM companions
+  // are now scored on the same note quality as PTM's mic players.
+  const companionPitchCacheRef = useCompanionPitchPolling(phase, isPlaying, safeSettings.difficulty);
 
   // ── Mobile game sync ──
   useMobileGameSync(effectiveSong, isPlaying && phase === 'playing', 'companion-singalong', phase === 'song-results' || phase === 'series-results');
