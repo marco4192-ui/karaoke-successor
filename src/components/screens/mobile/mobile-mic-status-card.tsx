@@ -1,7 +1,6 @@
 'use client';
 
 import { useTranslation } from '@/lib/i18n/translations';
-import { tOr } from '@/lib/i18n/t-or';
 
 // ===================== R52/R54: MIC-STATUS-KARTE =====================
 // Aus mobile-client-view.tsx ausgelagert (Refactoring). R54 neu: die Karte
@@ -72,14 +71,14 @@ export function MicStatusCard({
       : (running ? 'ok' : 'wait');
 
   const statusText = state === 'insecure'
-    ? tOr(t, 'mobile.micStatusInsecure', 'Mikrofon über HTTP blockiert')
+    ? t('mobile.micStatusInsecure')
     : state === 'denied'
-      ? tOr(t, 'mobile.micStatusDenied', 'Mikrofon-Zugriff verweigert')
+      ? t('mobile.micStatusDenied')
       : state === 'ok'
-        ? tOr(t, 'mobile.micStatusActive', 'Mikrofon aktiv')
+        ? t('mobile.micStatusActive')
         : isListening
-          ? tOr(t, 'mobile.micStatusNoSignal', 'Kein Mikrofon-Signal')
-          : tOr(t, 'mobile.micStatusStarting', 'Mikrofon wird gestartet…');
+          ? t('mobile.micStatusNoSignal')
+          : t('mobile.micStatusStarting');
 
   return (
     <button
@@ -103,7 +102,7 @@ export function MicStatusCard({
       </span>
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-bold text-white">
-          {tOr(t, 'mobile.micStatusTitle', 'Du singst über dieses Handy')}
+          {t('mobile.micStatusTitle')}
         </p>
         <div className="mt-1 flex flex-wrap items-center gap-2">
           <span
@@ -121,12 +120,12 @@ export function MicStatusCard({
           {state === 'insecure' ? (
             <span className="shrink-0 text-[10px] font-semibold text-red-200/90">
               {httpsAvailable
-                ? '👆 ' + (tOr(t, 'mobile.micStatusInsecureHint', 'Tippen → HTTPS-Verbindung, dann Mikrofon freigeben'))
-                : '⚠️ ' + (tOr(t, 'mobile.micStatusInsecureNoHttps', 'Server ohne HTTPS — Desktop-Neustart erforderlich'))}
+                ? '👆 ' + (t('mobile.micStatusInsecureHint'))
+                : '⚠️ ' + (t('mobile.micStatusInsecureNoHttps'))}
             </span>
           ) : needsTap && state !== 'denied' ? (
             <span className="shrink-0 text-[10px] font-semibold text-amber-200/80">
-              👆 {tOr(t, 'mobile.micStatusTapToActivate', 'Tippen zum Aktivieren')}
+              👆 {t('mobile.micStatusTapToActivate')}
             </span>
           ) : null}
           {state === 'ok' && note !== null && (
@@ -139,17 +138,17 @@ export function MicStatusCard({
           {state === 'ok' && wakeLockHeld && (
             <span
               className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-200"
-              title={tOr(t, 'mobile.wakeLockBadge', 'Bildschirm bleibt an')}
+              title={t('mobile.wakeLockBadge')}
             >
-              ☀️ {tOr(t, 'mobile.wakeLockBadge', 'Bildschirm bleibt an')}
+              ☀️ {t('mobile.wakeLockBadge')}
             </span>
           )}
           {!wakeLockSupported && (
             <span
               className="shrink-0 text-[10px] font-semibold text-white/45"
-              title={tOr(t, 'mobile.wakeLockUnsupported', 'Display während des Gesangs anlassen')}
+              title={t('mobile.wakeLockUnsupported')}
             >
-              ⚠️ {tOr(t, 'mobile.wakeLockUnsupported', 'Display während des Gesangs anlassen')}
+              ⚠️ {t('mobile.wakeLockUnsupported')}
             </span>
           )}
           {/* R60/R61 — API vorhanden, Schutz gewollt, Lock nicht gehalten UND
@@ -164,9 +163,9 @@ export function MicStatusCard({
           {wakeLockSupported && wakeLockActive && !wakeLockHeld && wakeLockBlocked && (
             <span
               className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-200"
-              title={tOr(t, 'mobile.wakeLockLowPower', 'Display-Schutz blockiert — Energiesparmodus deaktivieren')}
+              title={t('mobile.wakeLockLowPower')}
             >
-              ⚠️ {tOr(t, 'mobile.wakeLockLowPower', 'Display-Schutz blockiert — Energiesparmodus deaktivieren')}
+              ⚠️ {t('mobile.wakeLockLowPower')}
             </span>
           )}
         </div>

@@ -142,7 +142,7 @@ export function getCountryDisplayName(code: string | undefined | null, language?
   if (!option) return '';
   const locale = language ?? 'en';
   try {
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+
     if (typeof Intl !== 'undefined' && Intl.DisplayNames) {
       const dn = new Intl.DisplayNames([locale], { type: 'region', fallback: 'none' });
       const localized = dn.of(option.code);

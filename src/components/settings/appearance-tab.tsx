@@ -298,7 +298,6 @@ export function AppearanceTab({
                   {/* R92: themed clock badge + color gradient — shows which
                       logo variant comes with each theme. */}
                   <div className="flex items-center gap-2 mb-2">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={themeLogoAssets(theme).badge}
                       alt=""

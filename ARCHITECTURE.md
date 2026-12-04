@@ -96,3 +96,22 @@ Mikro → microphone-manager → pitch-detector (YIN) → party-scoring (Tick-Be
 | Einstellungen | `storage.ts` (StorageKeys), `use-game-settings.ts` |
 | Replays/Highscores | `replay-db.ts`, `leaderboard/*` (+ `leaderboard-api/` PHP-Server) |
 | Profile/Fortschritt | `player-progression.ts`, `progression-*.ts` |
+
+## Qualitätssicherung / Arbeitsregeln
+
+**Tests grün vor Commit (feste Regel).** Vor jedem Commit laufen:
+
+```bash
+bunx tsc --noEmit   # Typen
+bun run lint        # Lint (Warnings Bestand; keine neuen Errors)
+bun run test:run    # vitest — Suite muss komplett grün sein
+```
+
+Hintergrund (R130): Feature-Wellen landeten früher ohne Test-Update — die
+Medley-Snippet-Failures waren ein Symptom. Der i18n-Paritäts-Guard
+(`src/__tests__/i18n.test.ts`, R127) fängt Übersetzungs-Drift ab: jede neue
+UI-Phrase MUSS in EN **und allen 15 weiteren Sprachen** angelegt werden
+(de, es, fr, it, pt, ja, ko, zh, ru, nl, pl, sv, no, da, fi), sonst schlägt
+die Suite an. Deutsch ist seit R131 keine versteckte Fallback-Sprache im Code
+mehr — `tOr()` wurde entfernt; neue Strings gehören in die Locale-Dateien
+unter `src/lib/i18n/locales/<lang>/`.

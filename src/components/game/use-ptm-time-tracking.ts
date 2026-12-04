@@ -105,7 +105,7 @@ export function usePtmTimeTracking({
 
     rafId = requestAnimationFrame(timeLoop);
     return () => cancelAnimationFrame(rafId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- audioSong only
+
     // gates the platform-vs-audio clock choice (its identity is stable per
     // song; the loop reads refs for everything that changes per frame).
   }, [phase, isPlaying, isYouTube, isStreamingVideo, audioRef, videoRef, audioSong]);

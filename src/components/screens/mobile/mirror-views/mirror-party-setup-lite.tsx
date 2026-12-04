@@ -261,10 +261,6 @@ function haptic() {
   }
 }
 
-function tOr(t: (_key: string) => string, key: string, fallback: string): string {
-  return t(key) === key ? fallback : t(key);
-}
-
 // ===================== Wiederverwendbare UI-Bausteine =====================
 
 /** Section header with gradient accent bar (unified visual hierarchy) */
@@ -690,7 +686,7 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
     const sendConfig = useCallback((targetSongSelection: string) => {
       if (!modeInfo) return;
       if (selectedPlayers.length < modeInfo.minPlayers) {
-        setError(`Min. ${modeInfo.minPlayers} ${t('party.players') || 'Spieler'} erforderlich`);
+        setError(`Min. ${modeInfo.minPlayers} ${t('party.players')} erforderlich`);
         return;
       }
       haptic();
@@ -716,7 +712,7 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
       onSendDesktopCommand(`party_apply_config:${config}`);
     }, [modeInfo, modeKey, selectedPlayers, difficulty, settings, inputMode, deviceAssignments, micAssignments, filterGenre, filterLanguage, filterReleaseYear, filterEra, filterCombined, filterSearch, deviceMode, selectedMicId, desktopMics, t, onSendDesktopCommand]);
 
-    const label = tOr(t, modeInfo?.labelKey || '', modeInfo?.fallback || '');
+    const label = t(modeInfo?.labelKey || '');
     const canStart = modeInfo ? selectedPlayers.length >= modeInfo.minPlayers : false;
 
     // Song-Auswahl-Klick: nur State setzen, NICHT senden.
@@ -878,21 +874,21 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
         {selectedPlayers.length > 0 && (deviceMode === 'exclusive' || deviceMode === 'flexible') ? (
           <div>
             <SectionHeader>
-              {tOr(t, 'unifiedSetup.singingDeviceAssignment', 'Singing Device Assignment')}
+              {t('unifiedSetup.singingDeviceAssignment')}
             </SectionHeader>
             {deviceMode === 'flexible' && micCount >= 2 ? (
               <p className="text-[11px] text-white/40 mb-2 px-1">
-                {tOr(t, 'unifiedSetup.deviceMultiMicHint', 'Duell-Modus: Mikrofone werden geteilt — kein festes Mikro pro Spieler.').replace('{n}', String(micCount))}
+                {t('unifiedSetup.deviceMultiMicHint').replace('{n}', String(micCount))}
               </p>
             ) : null}
             {deviceMode === 'flexible' && micCount === 1 ? (
               <p className="text-[11px] text-white/40 mb-2 px-1">
-                {tOr(t, 'unifiedSetup.deviceSingleMicHint', 'Nur ein Mikrofon — einem Spieler zuweisen, alle anderen per Companion-App.')}
+                {t('unifiedSetup.deviceSingleMicHint')}
               </p>
             ) : null}
             {deviceMode === 'flexible' && micCount === 0 ? (
               <p className="text-[11px] text-amber-300/80 mb-2 px-1">
-                {tOr(t, 'unifiedSetup.deviceNoMicsHint', 'Kein Mikrofon angeschlossen — alle Spieler müssen per Companion-App singen.')}
+                {t('unifiedSetup.deviceNoMicsHint')}
               </p>
             ) : null}
             <div className="flex flex-col gap-2">
@@ -962,15 +958,15 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
                     >
                       {noFixedMic ? (
                         <>
-                          <option value="auto">{'\u{1F3A4}'} {tOr(t, 'unifiedSetup.deviceMicAuto', 'Mikrofon (automatisch)')}</option>
-                          <option value="">{tOr(t, 'unifiedSetup.deviceChooseMic', '— Mikrofon wählen —')}</option>
+                          <option value="auto">{'\u{1F3A4}'} {t('unifiedSetup.deviceMicAuto')}</option>
+                          <option value="">{t('unifiedSetup.deviceChooseMic')}</option>
                         </>
                       ) : (
                         <>
-                          <option value="">{tOr(t, 'unifiedSetup.deviceChooseMic', '— Mikrofon wählen —')}</option>
+                          <option value="">{t('unifiedSetup.deviceChooseMic')}</option>
                           {desktopMics.map((mic) => (
                             <option key={mic.id} value={mic.id}>
-                              {'\u{1F3A4}'} {mic.name}{takenByOther(mic.id) ? ` — ${tOr(t, 'unifiedSetup.deviceMicTaken', 'belegt')}` : ''}
+                              {'\u{1F3A4}'} {mic.name}{takenByOther(mic.id) ? ` — ${t('unifiedSetup.deviceMicTaken')}` : ''}
                             </option>
                           ))}
                         </>
@@ -1001,9 +997,9 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
                           : 'bg-white/5 border-white/10 text-white/50')}
                     >
                       <span>{'\u{1F4F1}'}</span>
-                      <span>{tOr(t, 'unifiedSetup.deviceCompanion', 'App')}</span>
+                      <span>{t('unifiedSetup.deviceCompanion')}</span>
                       {isCompanion && !isCompanionConnected && (
-                        <span className="text-[9px] text-amber-400">{tOr(t, 'unifiedSetup.deviceNotConnected', 'noch nicht verbunden')}</span>
+                        <span className="text-[9px] text-amber-400">{t('unifiedSetup.deviceNotConnected')}</span>
                       )}
                       {isCompanion && isCompanionConnected && (
                         <span className="inline-block w-2 h-2 rounded-full bg-emerald-400" />
@@ -1020,22 +1016,22 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
         {deviceMode === 'shared-mic' && selectedPlayers.length > 0 ? (
           <div>
             <SectionHeader>
-              {tOr(t, 'unifiedSetup.singingDeviceAssignment', 'Singing Device Assignment')}
+              {t('unifiedSetup.singingDeviceAssignment')}
             </SectionHeader>
             <select
               value={selectedMicId || ''}
               onChange={(e) => { haptic(); markLocalEdit(); setSelectedMicId(e.target.value || null); }}
               className="w-full appearance-none bg-white/5 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white"
-              aria-label={tOr(t, 'unifiedSetup.microphoneSelection', 'Mikrofon')}
+              aria-label={t('unifiedSetup.microphoneSelection')}
             >
-              <option value="">{tOr(t, 'unifiedSetup.selectMicrophone', '— Mikrofon auswählen —')}</option>
+              <option value="">{t('unifiedSetup.selectMicrophone')}</option>
               {desktopMics.map((mic) => (
                 <option key={mic.id} value={mic.id}>{'\u{1F3A4}'} {mic.name}</option>
               ))}
             </select>
-            <p className="text-[11px] text-white/40 mt-1.5 px-1">{tOr(t, 'unifiedSetup.micSharedDesc', 'Dieses Mikrofon wird weitergegeben.')}</p>
+            <p className="text-[11px] text-white/40 mt-1.5 px-1">{t('unifiedSetup.micSharedDesc')}</p>
             {!selectedMicId ? (
-              <p className="text-[11px] text-amber-300/80 mt-1 px-1">{tOr(t, 'unifiedSetup.deviceNeedSharedMic', 'Wähle das gemeinsame Mikrofon, um zu starten')}</p>
+              <p className="text-[11px] text-amber-300/80 mt-1 px-1">{t('unifiedSetup.deviceNeedSharedMic')}</p>
             ) : null}
           </div>
         ) : null}
@@ -1044,7 +1040,7 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
         {deviceMode === 'none' && selectedPlayers.length > 0 ? (
           <div className="rounded-xl bg-purple-500/10 border border-purple-500/30 px-3 py-2.5">
             <p className="text-xs font-semibold text-purple-300">
-              {'\u{1F4F1}'} {tOr(t, 'unifiedSetup.deviceNeedAllCompanion', 'Alle Spieler müssen per Companion-App verbunden sein')}
+              {'\u{1F4F1}'} {t('unifiedSetup.deviceNeedAllCompanion')}
             </p>
             {selectedPlayers.some((pid) => !connectedIds.has(pid)) ? (
               <div className="flex flex-wrap gap-1.5 mt-2">
@@ -1053,7 +1049,7 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
                   if (!profile) return null;
                   return (
                     <span key={pid} className="text-[10px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-full px-2 py-0.5">
-                      {'\u26A0'} {profile.name} — {tOr(t, 'unifiedSetup.deviceNotConnected', 'noch nicht verbunden')}
+                      {'\u26A0'} {profile.name} — {t('unifiedSetup.deviceNotConnected')}
                     </span>
                   );
                 })}
@@ -1070,7 +1066,7 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
           <div className="flex gap-2">
             {DIFFICULTIES.map((d) => {
               const isActive = difficulty === d.id;
-              const dLabel = tOr(t, d.labelKey, d.fallback);
+              const dLabel = t(d.labelKey);
               return (
                 <button
                   key={d.id}
@@ -1093,8 +1089,8 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
             <div className="flex flex-col gap-2.5">
               {modeInfo.settings.map((setting) => {
                 const currentValue = settings[setting.key] ?? setting.defaultValue;
-                const sLabel = tOr(t, setting.labelKey, setting.fallback);
-                const sDesc = setting.descKey ? tOr(t, setting.descKey, setting.descFallback || '') : null;
+                const sLabel = t(setting.labelKey);
+                const sDesc = setting.descKey ? t(setting.descKey) : null;
 
                 if (setting.type === 'select' && setting.options) {
                   return (
@@ -1104,7 +1100,7 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
                       </div>
                       {sDesc ? <p className="text-[11px] text-white/30 mb-2">{sDesc}</p> : null}
                       <SelectDropdown
-                        options={setting.options.map((o) => ({ value: o.value, label: tOr(t, o.labelKey, o.fallback) }))}
+                        options={setting.options.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
                         value={currentValue}
                         onChange={(v) => handleSettingChange(setting.key, v)}
                       />
@@ -1157,7 +1153,7 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
         {setup?.mottoParty?.enabled ? (
           <div>
             <SectionHeader>
-              {tOr(t, 'unifiedSetup.songFilter', 'Song-Filter')}
+              {t('unifiedSetup.songFilter')}
             </SectionHeader>
             <div
               className="rounded-2xl border border-purple-400/30 bg-gradient-to-r from-purple-500/15 via-pink-500/10 to-amber-500/15 px-3.5 py-3 flex items-center gap-3"
@@ -1166,13 +1162,13 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
               <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center text-xl shrink-0" aria-hidden="true">🎉</div>
               <div className="flex-1 min-w-0">
                 <p className="text-[10px] text-purple-300 font-semibold uppercase tracking-wider">
-                  {tOr(t, 'unifiedSetup.mottoPartyLabel', 'Motto-Party')}
+                  {t('unifiedSetup.mottoPartyLabel')}
                 </p>
                 <h4 className="text-white font-bold text-base truncate">
-                  {setup.mottoParty.name?.trim() || tOr(t, 'unifiedSetup.mottoPartyLabel', 'Motto-Party')}
+                  {setup.mottoParty.name?.trim() || t('unifiedSetup.mottoPartyLabel')}
                 </h4>
                 <p className="text-white/40 text-[11px] leading-snug">
-                  {tOr(t, 'unifiedSetup.mottoPartyHint', 'Alle Suchfelder und Filter sind durch das Motto ersetzt — änderbar unter Settings → Motto-Party.')}
+                  {t('unifiedSetup.mottoPartyHint')}
                 </p>
               </div>
             </div>
@@ -1180,13 +1176,13 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
         ) : (
         <div>
           <SectionHeader>
-            {tOr(t, 'unifiedSetup.songFilter', 'Song-Filter')}
+            {t('unifiedSetup.songFilter')}
           </SectionHeader>
           <div className="flex flex-col gap-2.5">
             {/* Free-text search (artist/title, fuzzy) — first control, like the desktop */}
             <div>
               <label htmlFor="mirror-party-filter-search" className="text-[11px] text-white/40 mb-1 block px-1">
-                {tOr(t, 'unifiedSetup.searchFilter', '🔍 Suche')}
+                {t('unifiedSetup.searchFilter')}
               </label>
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-white/40 pointer-events-none" aria-hidden="true" />
@@ -1195,7 +1191,7 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
                   type="text"
                   value={filterSearch}
                   onChange={(e) => { haptic(); markLocalEdit(); setFilterSearch(e.target.value); }}
-                  placeholder={tOr(t, 'unifiedSetup.searchFilterPlaceholder', 'Interpret oder Titel…')}
+                  placeholder={t('unifiedSetup.searchFilterPlaceholder')}
                   autoComplete="off"
                   className={'w-full rounded-xl pl-9 pr-9 py-2.5 text-sm text-white placeholder:text-white/30 outline-none border focus:border-cyan-400/40 ' +
                     (filterSearch.trim() !== ''
@@ -1207,7 +1203,7 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
                     type="button"
                     onClick={() => { haptic(); markLocalEdit(); setFilterSearch(''); }}
                     className="absolute right-2 top-1/2 -translate-y-1/2 flex h-5 w-5 items-center justify-center rounded-full bg-white/10 active:scale-95 text-white/50 transition-all"
-                    aria-label={tOr(t, 'unifiedSetup.resetFilter', 'Filter zurücksetzen')}
+                    aria-label={t('unifiedSetup.resetFilter')}
                   >
                     <X className="h-3 w-3" aria-hidden="true" />
                   </button>
@@ -1223,58 +1219,58 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
                 nur onChange → hier markLocalEdit + setState). */}
             <div className="flex flex-wrap gap-1.5" data-testid="mirror-party-filter-row">
               <FilterChip
-                label={tOr(t, 'mobile.filterGenreShort', 'Genre')}
+                label={t('mobile.filterGenreShort')}
                 value={filterGenre}
                 onChange={(v) => { markLocalEdit(); setFilterGenre(v); }}
                 active={filterGenre !== 'all'}
                 displayValue={filterGenre}
                 testId="mirror-party-filter-genre"
               >
-                <option value="all" className="bg-[#1a1a2e] text-white">{tOr(t, 'unifiedSetup.allGenres', 'Alle Genres')}</option>
+                <option value="all" className="bg-[#1a1a2e] text-white">{t('unifiedSetup.allGenres')}</option>
                 {(setup?.availableGenres ?? []).map((g) => (
                   <option key={g} value={g} className="bg-[#1a1a2e] text-white">{g}</option>
                 ))}
               </FilterChip>
               <FilterChip
-                label={tOr(t, 'mobile.filterLanguageShort', 'Lang.')}
+                label={t('mobile.filterLanguageShort')}
                 value={filterLanguage}
                 onChange={(v) => { markLocalEdit(); setFilterLanguage(v); }}
                 active={filterLanguage !== 'all'}
                 displayValue={filterLanguage}
                 testId="mirror-party-filter-language"
               >
-                <option value="all" className="bg-[#1a1a2e] text-white">{tOr(t, 'unifiedSetup.allLanguages', 'Alle Sprachen')}</option>
+                <option value="all" className="bg-[#1a1a2e] text-white">{t('unifiedSetup.allLanguages')}</option>
                 {(setup?.availableLanguages ?? []).map((l) => (
                   <option key={l} value={l} className="bg-[#1a1a2e] text-white">{l}</option>
                 ))}
               </FilterChip>
               <FilterChip
-                label={tOr(t, 'mobile.filterYearShort', 'Jahr')}
+                label={t('mobile.filterYearShort')}
                 value={filterReleaseYear}
                 onChange={(v) => { markLocalEdit(); setFilterReleaseYear(v); }}
                 active={filterReleaseYear !== 'all'}
                 displayValue={filterReleaseYear}
                 testId="mirror-party-filter-year"
               >
-                <option value="all" className="bg-[#1a1a2e] text-white">{tOr(t, 'unifiedSetup.allYears', 'Alle Jahre')}</option>
+                <option value="all" className="bg-[#1a1a2e] text-white">{t('unifiedSetup.allYears')}</option>
                 {(setup?.availableYears ?? []).map((y) => (
                   <option key={y} value={String(y)} className="bg-[#1a1a2e] text-white">{y}</option>
                 ))}
               </FilterChip>
               <FilterChip
-                label={tOr(t, 'mobile.filterEraShort', 'Ära')}
+                label={t('mobile.filterEraShort')}
                 value={filterEra}
                 onChange={(v) => { markLocalEdit(); setFilterEra(v); }}
                 active={filterEra !== 'all'}
                 displayValue={filterEra !== 'all'
-                  ? tOr(t, 'library.eraOption', '{decade}s').replace('{decade}', decadeShortLabel(Number(filterEra)))
+                  ? t('library.eraOption').replace('{decade}', decadeShortLabel(Number(filterEra)))
                   : undefined}
                 testId="mirror-party-filter-era"
               >
-                <option value="all" className="bg-[#1a1a2e] text-white">{tOr(t, 'unifiedSetup.allEras', 'Alle')}</option>
+                <option value="all" className="bg-[#1a1a2e] text-white">{t('unifiedSetup.allEras')}</option>
                 {(setup?.availableDecades ?? []).map((d) => (
                   <option key={d} value={d} className="bg-[#1a1a2e] text-white">
-                    {tOr(t, 'library.eraOption', '{decade}s').replace('{decade}', decadeShortLabel(Number(d)))}
+                    {t('library.eraOption').replace('{decade}', decadeShortLabel(Number(d)))}
                   </option>
                 ))}
               </FilterChip>
@@ -1290,16 +1286,16 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
                     setFilterEra('all');
                   }}
                   className="flex-1 min-w-[56px] basis-0 flex items-center justify-center gap-1 rounded-lg px-1 py-2 text-[11px] font-medium bg-white/5 border border-white/10 text-white/50 active:scale-[0.98] transition-all"
-                  aria-label={tOr(t, 'mobile.filterResetShort', 'Zurücksetzen')}
+                  aria-label={t('mobile.filterResetShort')}
                   data-testid="mirror-party-filter-reset"
                 >
                   <span>{'\u2715'}</span>
-                  <span className="truncate">{tOr(t, 'mobile.filterResetShort', 'Reset')}</span>
+                  <span className="truncate">{t('mobile.filterResetShort')}</span>
                 </button>
               )}
             </div>
             <div className="flex items-center justify-between rounded-xl bg-white/5 border border-white/10 px-3 py-2.5">
-              <span className="text-xs text-white/60">{tOr(t, 'unifiedSetup.filterLogic', 'Filter-Logik')}</span>
+              <span className="text-xs text-white/60">{t('unifiedSetup.filterLogic')}</span>
               <div className="flex gap-1.5">
                 <button
                   type="button"
@@ -1307,7 +1303,7 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
                   className={'rounded-lg px-2.5 py-1.5 text-[11px] font-semibold border active:scale-95 transition-all ' +
                     (filterCombined ? 'bg-cyan-500/25 border-cyan-400/40 text-cyan-400' : 'bg-white/5 border-white/10 text-white/50')}
                 >
-                  {tOr(t, 'unifiedSetup.combined', 'Kombiniert')}
+                  {t('unifiedSetup.combined')}
                 </button>
                 <button
                   type="button"
@@ -1315,7 +1311,7 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
                   className={'rounded-lg px-2.5 py-1.5 text-[11px] font-semibold border active:scale-95 transition-all ' +
                     (!filterCombined ? 'bg-cyan-500/25 border-cyan-400/40 text-cyan-400' : 'bg-white/5 border-white/10 text-white/50')}
                 >
-                  {tOr(t, 'unifiedSetup.independent', 'Unabhängig')}
+                  {t('unifiedSetup.independent')}
                 </button>
               </div>
             </div>
@@ -1333,7 +1329,7 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
               const cfg = SONG_SEL_CONFIG[opt];
               if (!cfg) return null;
               const isActive = songSelection === opt;
-              const optLabel = tOr(t, cfg.labelKey, cfg.fallback);
+              const optLabel = t(cfg.labelKey);
               const enabled = canStart;
               return (
                 <button
@@ -1402,9 +1398,9 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
               ) : null}
               {canStart ? (
                 <p className="text-xs text-white/70 mt-0.5">
-                  {selectedPlayers.length} {t('party.players') || 'Spieler'}{' \u2022 '}{tOr(t, DIFFICULTIES.find((d) => d.id === difficulty)?.labelKey || '', difficulty === 'easy' ? 'Leicht' : difficulty === 'medium' ? 'Normal' : 'Schwer')}
-                  {' \u2022 '}{tOr(t, SONG_SEL_CONFIG[songSelection]?.labelKey || '', SONG_SEL_CONFIG[songSelection]?.fallback || songSelection)}
-                  {configSent ? ' \u2022 ' + (t('mobile.mirrorChallengeSent') || 'Gesendet!') : ''}
+                  {selectedPlayers.length} {t('party.players')}{' \u2022 '}{t(DIFFICULTIES.find((d) => d.id === difficulty)?.labelKey || '')}
+                  {' \u2022 '}{t(SONG_SEL_CONFIG[songSelection]?.labelKey || '')}
+                  {configSent ? ' \u2022 ' + (t('mobile.mirrorChallengeSent')) : ''}
                 </p>
               ) : null}
             </div>

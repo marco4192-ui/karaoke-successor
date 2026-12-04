@@ -41,6 +41,8 @@ import { useDesktopChatPanel } from '@/app/hooks/use-desktop-chat-panel';
 import { usePartyDialogHandlers } from '@/app/hooks/use-party-dialog-handlers';
 import { useDesktopQueueMirror } from '@/app/hooks/use-desktop-queue-mirror';
 import { useCompanionScreenSync } from '@/app/hooks/use-companion-screen-sync';
+import { usePauseDialogSync } from '@/app/hooks/use-pause-dialog-sync';
+import { useAutoPlayNextFlag } from '@/app/hooks/use-auto-play-next';
 
 // Extracted dialogs
 import { SongPauseDialog, PartyLeaveDialog, PartyExitConfirmDialog } from '@/components/dialogs';
@@ -111,8 +113,9 @@ export default function AfterTenKaraoke() {
   );
 
   // ── Pause / Leave dialog state (driven by party store) ──
-  type DialogAction = null | 'song-pause' | 'party-leave' | 'song-end-early';
-  const [activeDialog, setActiveDialog] = useState<DialogAction>(null);
+  // (activeDialog mirror + Item-13 immediate companion push + Item-14 stale
+  // leave-dialog reset extracted to src/app/hooks/use-pause-dialog-sync.ts;
+  // hook called at the original block position — effect order preserved)
 
   // Latest syncScreen function (assigned by the 2s sync effect further below)
   // so the immediate dialog-push effect can trigger an out-of-band companion
@@ -138,12 +141,18 @@ export default function AfterTenKaraoke() {
   // src/app/hooks/use-ptm-phase-tracking.ts)
   const { ptmPhase, isPartyGameScreen } = usePtmPhaseTracking(screen);
 
+  // Pause-dialog sync cluster (mirror + companion push + stale-reset) — called
+  // AFTER syncScreenRef creation and BEFORE useAutoPlayNextFlag so the effect
+  // order matches the original: mirror → push → clear → autoPlayNext reset.
+  const { activeDialog } = usePauseDialogSync({ party, isPartyActiveDirect, syncScreenRef });
+
   // ── Scroll-reset on screen change ──
   // (ref + effect extracted to src/app/hooks/use-scroll-reset-on-screen-change.ts)
   useScrollResetOnScreenChange(screen);
 
   // ── Ctrl-Q: flag to auto-play first queue item ──
-  const [autoPlayNext, setAutoPlayNext] = useState(false);
+  // (state + reset-on-leave effect extracted to src/app/hooks/use-auto-play-next.ts)
+  const { autoPlayNext, setAutoPlayNext } = useAutoPlayNextFlag(screen);
 
   // ── Tournament manual winner overlay ──
   const [showTournamentWinnerOverlay, setShowTournamentWinnerOverlay] = useState(false);
@@ -151,54 +160,6 @@ export default function AfterTenKaraoke() {
   // ── Desktop chat panel ──
   // (state + tour open/close event wiring extracted to src/app/hooks/use-desktop-chat-panel.ts)
   const { showChatPanel, setShowChatPanel } = useDesktopChatPanel();
-
-  useEffect(() => {
-    setActiveDialog(party.pauseDialogAction);
-  }, [party.pauseDialogAction]);
-
-  // ── Item 13: push dialog changes to companions IMMEDIATELY ──
-  // The 2s sync interval is too slow and can miss short open/close windows:
-  // whenever the leave/pause dialog opens or closes on the desktop, fire an
-  // out-of-band gamestate push (HTTP + Socket.IO broadcast, includes
-  // desktopDialog) plus the dedicated desktop-dialog Socket.IO event so the
-  // (controlling) companion mirrors the dialog instantly. Only fires on
-  // actual value changes — no request spam.
-  const pauseDialogAction = party.pauseDialogAction;
-  const prevDialogActionRef = useRef<DialogAction>(pauseDialogAction);
-  useEffect(() => {
-    const prev = prevDialogActionRef.current;
-    prevDialogActionRef.current = pauseDialogAction;
-    if (prev === pauseDialogAction) return; // only actual changes
-    // 'song-end-early' is a desktop-internal CPTM signal — not mirrored.
-    const isMirrored = (a: DialogAction) => a === 'party-leave' || a === 'song-pause';
-    if (!isMirrored(prev) && !isMirrored(pauseDialogAction)) return;
-    // Dedicated instant Socket.IO channel (companion 'desktop-dialog' event)
-    window.dispatchEvent(new CustomEvent('desktop-dialog-change', {
-      detail: { dialog: pauseDialogAction },
-    }));
-    // Full gamestate push (reads fresh state internally — safe to re-call)
-    void syncScreenRef.current?.();
-  }, [pauseDialogAction]);
-
-  // ── Item 14: never keep the leave dialog once the party mode is over ──
-  // A stale pauseDialogAction='party-leave' (e.g. resetPartyState was blocked
-  // by the medley/CPTM safety net) would re-open the leave dialog and push it
-  // to companions although the party is no longer active. Clear it instead.
-  // Bug 12: uses the DIRECT party-active check (not the navigation guard's
-  // latched flag) so the dialog can never be dropped while a party game is
-  // still genuinely active.
-  useEffect(() => {
-    if (!isPartyActiveDirect && party.pauseDialogAction === 'party-leave') {
-      party.setPauseDialogAction(null);
-    }
-  }, [isPartyActiveDirect, party.pauseDialogAction, party.setPauseDialogAction]);
-
-  // Reset autoPlayNext when navigating away from queue screen
-  useEffect(() => {
-    if (screen !== 'queue') {
-      setAutoPlayNext(false);
-    }
-  }, [screen]);
 
   // ── Dialog/abort/tournament/party-end handlers ──
   // (contiguous useCallback block extracted verbatim to

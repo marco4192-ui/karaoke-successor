@@ -95,7 +95,6 @@ export function AboutTab({
           <CardTitle className="flex items-center gap-3">
             {/* R88: official neon clock badge from the brand logo.
                 R92: swaps with the active theme's color variant. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={badgeSrc}
               alt=""
@@ -325,7 +324,6 @@ export function AboutTab({
         </CardContent>
       </Card>
 
-      
       {/* Tauri Desktop App Info - Show in Tauri mode */}
       {isTauriDetected && (
         <div className="mt-4 p-4 bg-green-500/10 border border-green-500/20 rounded-lg">

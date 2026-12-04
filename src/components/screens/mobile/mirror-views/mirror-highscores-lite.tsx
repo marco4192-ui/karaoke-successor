@@ -20,13 +20,15 @@ interface MirrorHighscoresLiteProps {
   onLoadHighscores?: () => void;
 }
 
-// ===================== i18n-Hilfe =====================
-
-/** t(key) gibt den Key selbst zurück, wenn keine Übersetzung existiert. */
-function tOr(t: (key: string) => string, key: string, fallback: string): string {
-  const value = t(key);
-  return value === key ? fallback : value;
-}
+/** Label-Keys der Highscore-Modus-Chips (Solo/Duell/Duett). Der vorherige
+ * Lookup lief auf den falschen Pfad `library.playlistQueueConfig.<mode>` und
+ * fiel damit IMMER auf die rohe Modus-ID zurück; 'standard' heißt in den
+ * Start-Modus-Keys 'single'. Unbekannte Modi zeigen weiterhin die rohe ID. */
+const HIGHSCORE_MODE_LABELS: Record<string, string> = {
+  standard: 'playlistQueueConfig.single',
+  duel: 'playlistQueueConfig.duel',
+  duet: 'playlistQueueConfig.duet',
+};
 
 /** Gemeinsame Scroll-Klasse: schlanke Neon-Scrollbar (globals.css R38). */
 const SCROLL_AREA = 'overflow-y-auto overscroll-contain pr-1 kz-scroll';
@@ -140,13 +142,13 @@ export function MirrorHighscoresLite({
       <div className="flex flex-col items-center gap-3 rounded-xl border border-red-500/25 bg-red-500/10 p-5 text-center">
         <span className="text-3xl" aria-hidden>📡</span>
         <p className="text-sm text-red-300">
-          {tOr(t, 'mobile.mirrorLoadError', 'Daten konnten nicht geladen werden.')}
+          {t('mobile.mirrorLoadError')}
         </p>
         <button
           onClick={retry}
           className="min-h-[44px] rounded-lg border border-red-400/40 bg-red-500/20 px-5 py-2.5 text-sm font-semibold text-red-300 transition-transform active:scale-95"
         >
-          {tOr(t, 'mobile.mirrorRetry', 'Erneut versuchen')}
+          {t('mobile.mirrorRetry')}
         </button>
       </div>
     );
@@ -204,13 +206,13 @@ export function MirrorHighscoresLite({
               {/* Schwierigkeits-Badge */}
               {difficulty ? (
                 <span className={'rounded border px-1.5 py-0.5 text-[10px] font-semibold ' + difficultyClass(difficulty)}>
-                  {tOr(t, `difficulty.${difficulty}`, difficulty)}
+                  {t(`difficulty.${difficulty}`)}
                 </span>
               ) : null}
               {/* Modus */}
               {gameMode ? (
                 <span className="rounded border border-purple-500/30 bg-purple-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-purple-300">
-                  {tOr(t, `library.playlistQueueConfig.${gameMode}`, gameMode)}
+                  {HIGHSCORE_MODE_LABELS[gameMode as keyof typeof HIGHSCORE_MODE_LABELS] ? t(HIGHSCORE_MODE_LABELS[gameMode as keyof typeof HIGHSCORE_MODE_LABELS]) : gameMode}
                 </span>
               ) : null}
               {/* Datum */}
@@ -227,12 +229,12 @@ export function MirrorHighscoresLite({
             </p>
             {typeof entry.accuracy === 'number' ? (
               <p className="text-[11px] text-white/60">
-                {tOr(t, 'highscoreScreen.accuracyLabel', '{n}% Genauigkeit').replace('{n}', entry.accuracy.toFixed(1))}
+                {t('highscoreScreen.accuracyLabel').replace('{n}', entry.accuracy.toFixed(1))}
               </p>
             ) : null}
             {typeof entry.maxCombo === 'number' && entry.maxCombo > 0 ? (
               <p className="text-[10px] text-white/40">
-                {tOr(t, 'highscoreScreen.maxComboLabel', '{n}x beste Combo').replace('{n}', String(entry.maxCombo))}
+                {t('highscoreScreen.maxComboLabel').replace('{n}', String(entry.maxCombo))}
               </p>
             ) : null}
           </div>
@@ -248,11 +250,11 @@ export function MirrorHighscoresLite({
         <div className="flex items-center gap-2 py-2">
           <span className="text-2xl" aria-hidden>🏆</span>
           <h2 className="text-lg font-semibold text-white">
-            {tOr(t, 'mobile.mirrorHighscores', 'Highscores')}
+            {t('mobile.mirrorHighscores')}
           </h2>
           {!loading && !localError && (
             <span className="ml-auto rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-white/40">
-              {tOr(t, 'mobile.mirrorEntries', '{n} Einträge').replace('{n}', String(visibleEntries.length))}
+              {t('mobile.mirrorEntries').replace('{n}', String(visibleEntries.length))}
             </span>
           )}
         </div>
@@ -275,7 +277,7 @@ export function MirrorHighscoresLite({
                     : 'bg-white/5 border border-white/10 text-white/50')
                 }
               >
-                {tOr(t, 'mobile.mirrorOnlyMine', 'Nur meine')}
+                {t('mobile.mirrorOnlyMine')}
               </button>
               <button
                 onClick={() => handleFilter('all')}
@@ -286,7 +288,7 @@ export function MirrorHighscoresLite({
                     : 'bg-white/5 border border-white/10 text-white/50')
                 }
               >
-                {tOr(t, 'mobile.mirrorAll', 'Alle')}
+                {t('mobile.mirrorAll')}
               </button>
             </div>
 
@@ -297,8 +299,8 @@ export function MirrorHighscoresLite({
                   <span className="text-4xl" aria-hidden>🏆</span>
                   <p className="max-w-xs text-sm text-white/40">
                     {effectiveFilter === 'mine'
-                      ? tOr(t, 'highscoreScreen.noMine', 'Du hast noch keine Scores gesetzt!')
-                      : tOr(t, 'highscoreScreen.noAll', 'Noch keine Highscores. Sei der Erste, der singt!')}
+                      ? t('highscoreScreen.noMine')
+                      : t('highscoreScreen.noAll')}
                   </p>
                 </div>
               ) : (
@@ -317,7 +319,7 @@ export function MirrorHighscoresLite({
             'active:scale-[0.97] transition-transform'
           }
         >
-          {tOr(t, 'mobile.mirrorOpenOnDesktop', 'Auf Desktop öffnen')}
+          {t('mobile.mirrorOpenOnDesktop')}
         </button>
       </div>
     );

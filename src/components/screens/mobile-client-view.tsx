@@ -4,7 +4,6 @@ import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { Button } from '@/components/ui/button';
 import { StorageKeys, setItem, setJson, removeItem, getJsonOptional } from '@/lib/storage';
 import { useTranslation } from '@/lib/i18n/translations';
-import { tOr } from '@/lib/i18n/t-or';
 
 // Types & constants
 import type { MobileProfile } from './mobile/mobile-types';
@@ -262,7 +261,7 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
         setProfileName('');
         setAvatarPreview(null);
         removeItem(StorageKeys.MOBILE_PROFILE);
-        pushToast(tOr(t, 'mobile.profileClearedToast', 'Profil freigegeben — ein anderes Gerät hat es übernommen'), 'info');
+        pushToast(t('mobile.profileClearedToast'), 'info');
       }
       return;
     }
@@ -274,7 +273,7 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
     setAvatarPreview(p.avatar || null);
     setJson(StorageKeys.MOBILE_PROFILE, p);
     setShowProfile(false);
-    pushToast(tOr(t, 'mobile.profileAssignedToast', `Du singst jetzt als ${p.name} 🎤`).replace('{name}', p.name), 'success');
+    pushToast(t('mobile.profileAssignedToast').replace('{name}', p.name), 'success');
   }, [pushToast, t]);
   useEffect(() => { adoptServerProfileRef.current = adoptServerProfile; }, [adoptServerProfile]);
 
@@ -435,7 +434,7 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
     // Profil ist sofort nutzbar, Konto + Sync-Code werden asynchron
     // nachgereicht; authEmail/syncCode landen erst nach Erfolg im Profil.
     if (!hostProfile && accountOptions?.auth && accountOptions.storageMode === 'online') {
-      pushToast(tOr(t, 'profileAuth.registrationPending', 'Creating the online account…'), 'info');
+      pushToast(t('profileAuth.registrationPending'), 'info');
       const pendingProfile = newProfile;
       void (async () => {
         try {
@@ -459,7 +458,7 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
               setJson(StorageKeys.MOBILE_PROFILE, updated);
               syncProfile(updated);
             }
-            pushToast(tOr(t, 'profileAuth.registrationSuccess', 'Online account created — you can now log in on any device'), 'success');
+            pushToast(t('profileAuth.registrationSuccess'), 'success');
             // R69: der Server hat einen EINMALIGEN Recovery-Code ausgestellt —
             // sofort anzeigen (er wird nie wieder zurückgegeben).
             if (result.recovery_code) {
@@ -467,13 +466,13 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
             }
           } else {
             const reason = /already registered/i.test(result.error || '')
-              ? tOr(t, 'profileAuth.emailTaken', 'This e-mail is already registered')
-              : tOr(t, 'profileAuth.registerFailed', 'Could not create the online account');
+              ? t('profileAuth.emailTaken')
+              : t('profileAuth.registerFailed');
             pushToast(reason, 'error');
           }
         } catch (err) {
           console.error('Companion account registration error:', err); // eslint-disable-line no-console
-          pushToast(tOr(t, 'profileAuth.registerFailed', 'Could not create the online account'), 'error');
+          pushToast(t('profileAuth.registerFailed'), 'error');
         }
       })();
     }
@@ -491,7 +490,7 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
     setJson(StorageKeys.MOBILE_PROFILE, adopted);
     syncProfile(adopted);
     setShowProfile(false);
-    pushToast(tOr(t, 'profileAuth.loginSuccess', 'Profile "{n}" loaded successfully!').replace('{n}', adopted.name), 'success');
+    pushToast(t('profileAuth.loginSuccess').replace('{n}', adopted.name), 'success');
   }, [syncProfile, markLocalProfileMutation, pushToast, t]);
 
   // R93g: Profil-Aktualisierung aus der Sync-Karte (Upload/Download/Relink/
@@ -865,7 +864,7 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
 
     if (isControlling) {
       // Steuerung übernommen → sofort auf den Desktop-Screen spiegeln
-      pushToast(tOr(t, 'mobile.toastControlAcquired', 'Steuerung übernommen'), 'success');
+      pushToast(t('mobile.toastControlAcquired'), 'success');
       setMenuScreen(gameState.currentScreen || 'home');
       return;
     }
@@ -875,8 +874,8 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
     releasedByMeRef.current = false;
     pushToast(
       releasedByMe
-        ? tOr(t, 'mobile.toastControlReleased', 'Steuerung abgegeben')
-        : tOr(t, 'mobile.toastControlLost', 'Steuerung verloren'),
+        ? t('mobile.toastControlReleased')
+        : t('mobile.toastControlLost'),
       releasedByMe ? 'info' : 'error',
     );
     // Offenes Grace-Window schließen (gehört zur Steuerung)
@@ -897,7 +896,7 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
       // Nicht-steuernd: gesperrte Tabs nur ankündigen, erlaubte lokal
       // navigieren (KEIN remote_command — kein Desktop-Einfluss).
       if (isLockedForNonControlling(screen)) {
-        pushToast(tOr(t, 'mobile.toastLockedNav', 'Nur mit Fernsteuerung'), 'info');
+        pushToast(t('mobile.toastLockedNav'), 'info');
         return;
       }
       setMenuScreen(screen);
@@ -957,7 +956,7 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
         // optimistisches "lockedByMe" mehr, das war der alte Inversions-Bug).
         setRemoteLock({ isLocked: true, lockedByMe: false, lockedByName: d?.lockedBy || null });
         pushToast(
-          tOr(t, 'mobile.toastControlTaken', 'Steuerung bereits vergeben') + (d?.lockedBy ? ` (${d.lockedBy})` : ''),
+          t('mobile.toastControlTaken') + (d?.lockedBy ? ` (${d.lockedBy})` : ''),
           'error',
         );
       }
@@ -1135,7 +1134,7 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
           activeScreen={activeFooterScreen}
           onNavigate={handleFooterNavigate}
           lockedScreens={isControlling ? [] : NON_CONTROLLING_LOCKED_NAV}
-          onLockedTap={() => pushToast(tOr(t, 'mobile.toastLockedNav', 'Nur mit Fernsteuerung'), 'info')}
+          onLockedTap={() => pushToast(t('mobile.toastLockedNav'), 'info')}
         />
       )}
 

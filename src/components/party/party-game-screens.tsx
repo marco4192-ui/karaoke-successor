@@ -383,7 +383,7 @@ export function PartyGameScreens({ screen, setScreen }: PartyGameScreensProps) {
     if (!bracket) return null;
 
     // #5 Apply genre/language filters (shared pool — see getTournamentPool)
-    let pool = getTournamentPool();
+    const pool = getTournamentPool();
 
     // #2 Exclude already-used songs
     const usedIds = new Set(party.tournamentUsedSongIds);

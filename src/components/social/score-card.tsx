@@ -229,7 +229,7 @@ export function RivalScoreCard({ song, scoreA, scoreB, options, compact }: Rival
       if (!cancelled) setAvatarReadyTick((n) => n + 1);
     });
     return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- entries change identity per results screen mount
+
   }, [scoreA.playerAvatar, scoreB.playerAvatar]);
 
   const previewUrl = useMemo<string | null>(() => {

@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { useWebcamBackground } from './use-webcam-background';
+import { useVideoInputDevices } from './use-video-input-devices';
 import type { WebcamBackgroundConfig, WebcamSizeMode, WebcamPosition, WebcamFilter } from './webcam-types';
 import { useTranslation } from '@/lib/i18n/translations';
 
@@ -32,26 +32,25 @@ interface WebcamSettingsPanelProps {
 }
 
 export function WebcamSettingsPanel({ config, onConfigChange, compact = false }: WebcamSettingsPanelProps) {
-  // TODO: This creates an independent hook instance separate from the actual
-  // webcam background being rendered. Device list and permission state may
-  // diverge from the active WebcamBackground. Consider passing these as props instead.
+  // Shared device registry — same list the active WebcamBackground sees
+  // (kept in sync via devicechange + post-permission refresh).
   const { t } = useTranslation();
-  const { devices, refreshDevices } = useWebcamBackground();
-  
+  const { devices, refreshDevices } = useVideoInputDevices();
+
   const sizeOptions: { value: WebcamSizeMode; label: string; description: string }[] = [
     { value: 'fullscreen', label: t('webcamSettings.fullscreen'), description: t('webcamSettings.fullscreenDesc') },
     { value: '2:10', label: t('webcamSettings.smallStrip'), description: t('webcamSettings.smallStripDesc') },
     { value: '3:10', label: t('webcamSettings.mediumStrip'), description: t('webcamSettings.mediumStripDesc') },
     { value: '4:10', label: t('webcamSettings.largeStrip'), description: t('webcamSettings.largeStripDesc') },
   ];
-  
+
   const positionOptions: { value: WebcamPosition; label: string }[] = [
     { value: 'top', label: t('webcamSettings.top') },
     { value: 'bottom', label: t('webcamSettings.bottom') },
     { value: 'left', label: t('webcamSettings.left') },
     { value: 'right', label: t('webcamSettings.right') },
   ];
-  
+
   const filterOptions: { value: WebcamFilter; label: string }[] = [
     { value: 'none', label: t('webcamSettings.filterNone') },
     { value: 'grayscale', label: t('webcamSettings.filterGrayscale') },
@@ -61,7 +60,7 @@ export function WebcamSettingsPanel({ config, onConfigChange, compact = false }:
     { value: 'saturate', label: t('webcamSettings.filterVibrant') },
     { value: 'blur', label: t('webcamSettings.filterBlur') },
   ];
-  
+
   return (
     <Card className="bg-white/5 border-white/10">
       <CardHeader className={compact ? 'py-3' : undefined}>
@@ -86,7 +85,7 @@ export function WebcamSettingsPanel({ config, onConfigChange, compact = false }:
             })}
           />
         </div>
-        
+
         {config.enabled && (
           <>
             {/* Device Selection */}
@@ -115,7 +114,7 @@ export function WebcamSettingsPanel({ config, onConfigChange, compact = false }:
                 {t('webcamSettings.refreshDevices')}
               </button>
             </div>
-            
+
             {/* Size Selection */}
             <div className="space-y-2">
               <Label className="text-xs text-white/60">{t('webcamSettings.size')}</Label>
@@ -136,7 +135,7 @@ export function WebcamSettingsPanel({ config, onConfigChange, compact = false }:
                 ))}
               </div>
             </div>
-            
+
             {/* Position (for non-fullscreen modes) */}
             {config.sizeMode !== 'fullscreen' && (
               <div className="space-y-2">
@@ -158,7 +157,7 @@ export function WebcamSettingsPanel({ config, onConfigChange, compact = false }:
                 </div>
               </div>
             )}
-            
+
             {/* Mirror Toggle */}
             <div className="flex items-center justify-between">
               <Label className="text-sm text-white">{t('webcamSettings.mirror')}</Label>
@@ -167,7 +166,7 @@ export function WebcamSettingsPanel({ config, onConfigChange, compact = false }:
                 onCheckedChange={(checked) => onConfigChange({ mirrored: checked })}
               />
             </div>
-            
+
             {/* Filter Selection */}
             <div className="space-y-2">
               <Label className="text-xs text-white/60">{t('webcamSettings.filter')}</Label>
@@ -187,7 +186,7 @@ export function WebcamSettingsPanel({ config, onConfigChange, compact = false }:
                 ))}
               </div>
             </div>
-            
+
             {/* Opacity Slider */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
@@ -203,7 +202,7 @@ export function WebcamSettingsPanel({ config, onConfigChange, compact = false }:
                 className="w-full"
               />
             </div>
-            
+
             {/* Border Options */}
             <div className="flex items-center justify-between">
               <Label className="text-sm text-white">{t('webcamSettings.showBorder')}</Label>
@@ -228,8 +227,8 @@ interface WebcamQuickControlsProps {
 
 export function WebcamQuickControls({ config, onConfigChange }: WebcamQuickControlsProps) {
   const { t } = useTranslation();
-  const { devices } = useWebcamBackground();
-  
+  const { devices } = useVideoInputDevices();
+
   // Plain row — no nested panel border/background: the parent HUD chrome
   // already provides the glass panel ("frame in frame" removed).
   return (
@@ -252,7 +251,7 @@ export function WebcamQuickControls({ config, onConfigChange }: WebcamQuickContr
       >
         <WebcamIcon className="w-4 h-4" />
       </button>
-      
+
       {config.enabled && (
         <>
           {/* Size Quick Select */}
@@ -266,7 +265,7 @@ export function WebcamQuickControls({ config, onConfigChange }: WebcamQuickContr
             <option value="3:10">{t('webcamSettings.mediumStrip')}</option>
             <option value="4:10">{t('webcamSettings.largeStrip')}</option>
           </select>
-          
+
           {/* Position Quick Select */}
           {config.sizeMode !== 'fullscreen' && (
             <select
@@ -280,7 +279,7 @@ export function WebcamQuickControls({ config, onConfigChange }: WebcamQuickContr
               <option value="right">{t('webcamSettings.right')}</option>
             </select>
           )}
-          
+
           {/* Camera Device Select */}
           <select
             value={config.deviceId || 'default'}
@@ -294,7 +293,7 @@ export function WebcamQuickControls({ config, onConfigChange }: WebcamQuickContr
               </option>
             ))}
           </select>
-          
+
           {/* Mirror Toggle */}
           <button
             onClick={() => onConfigChange({ mirrored: !config.mirrored })}

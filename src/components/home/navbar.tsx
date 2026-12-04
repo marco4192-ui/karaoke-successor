@@ -8,7 +8,6 @@ import { useThemeLogo } from '@/hooks/use-theme-logo';
 import { hexToRgba } from '@/lib/game/themes';
 import type { Screen } from '@/types/screens';
 
-
 interface NavBarProps {
   screen: Screen;
   setScreen: (_s: Screen) => void;
@@ -41,7 +40,6 @@ export function NavBar({ screen, setScreen, queueLength, isMounted, isFullscreen
           {/* R88: brand mark — neon clock badge from the official logo
               (transparent PNG, blends over the navbar via alpha keying).
               R92: swaps with the active theme's color variant. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={badgeSrc}
             alt=""

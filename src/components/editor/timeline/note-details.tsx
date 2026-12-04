@@ -54,7 +54,7 @@ export function NoteDetailsInputs({
   const [durationDraft, setDurationDraft] = useState(String(Math.round(note.duration)));
 
   // Keep drafts in sync when the note is changed externally (drag, undo, …)
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- sync drafts on external note changes
+
   useEffect(() => {
     setLyricDraft(note.lyric);
     setPitchDraft(String(note.pitch));

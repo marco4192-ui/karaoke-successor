@@ -4,15 +4,6 @@ import React, { useCallback } from 'react';
 import type { GameState, QueueItem, MobileProfile } from '../mobile-types';
 import { useTranslation } from '@/lib/i18n/translations';
 
-// ===================== i18n-Hilfsfunktion =====================
-// R33-Konvention: lokale tOr-Wrapper — t(key) === key bedeutet "nicht
-// übersetzt" → deutschen Fallback nutzen. Neue Keys werden direkt in ALLE
-// 16 Sprachdateien eingetragen (EN ist der Fallback) — der i18n-Paritäts-
-// Test in src/__tests__/i18n.test.ts überwacht die Abdeckung.
-function tOr(t: (key: string) => string, key: string, fallback: string): string {
-  return t(key) === key ? fallback : t(key);
-}
-
 // ===================== Props =====================
 
 interface MirrorHomeLiteProps {
@@ -109,10 +100,10 @@ function GameModeTiles({
         <span className="text-base">🎮</span>
         <div className="min-w-0">
           <p className="text-sm font-semibold text-white/80">
-            {tOr(t, 'homeScreen.navSoloTitle', 'Singen')}
+            {t('homeScreen.navSoloTitle')}
           </p>
           <p className="text-[11px] text-white/40 leading-snug">
-            {tOr(t, 'homeModesDesc', 'Wähle einen Spielmodus und wünsche dir einen Song')}
+            {t('homeModesDesc')}
           </p>
         </div>
       </div>
@@ -124,7 +115,7 @@ function GameModeTiles({
             key={mode}
             type="button"
             onClick={() => { haptic(); onLaunchMode?.(mode); }}
-            aria-label={`${tOr(t, labelKey, fallbackLabel)} — ${tOr(t, subKey, fallbackSub)}`}
+            aria-label={`${t(labelKey)} — ${t(subKey)}`}
             className={
               'flex flex-col items-center gap-0.5 rounded-lg border border-white/15 bg-white/5 px-2 py-3 text-center ' +
               'active:scale-[0.96] transition-transform ' + activeClass
@@ -132,10 +123,10 @@ function GameModeTiles({
           >
             <span className="text-xl leading-none" aria-hidden="true">{icon}</span>
             <span className="text-sm font-bold text-white leading-tight">
-              {tOr(t, labelKey, fallbackLabel)}
+              {t(labelKey)}
             </span>
             <span className="text-[10px] text-white/50 leading-tight">
-              {tOr(t, subKey, fallbackSub)}
+              {t(subKey)}
             </span>
           </button>
         ))}
@@ -153,10 +144,10 @@ function GameModeTiles({
         <span className="text-2xl leading-none" aria-hidden="true">🎉</span>
         <div className="min-w-0 flex-1">
           <p className="text-sm font-bold text-white">
-            {tOr(t, 'home.partyMode', 'Party-Modus')}
+            {t('home.partyMode')}
           </p>
           <p className="text-[11px] text-white/50 leading-snug">
-            {tOr(t, 'homeScreen.navPartyDesc', '{n} Spielmodi für bis zu 32 Spieler')
+            {t('homeScreen.navPartyDesc')
               .replace('{n}', String(PARTY_GAME_COUNT))}
           </p>
         </div>
@@ -242,13 +233,13 @@ export function MirrorHomeLite({
       <div>
         <div className="mb-2 flex items-center justify-between px-1">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-white/40">
-            {tOr(t, 'mobileViews.upNext', 'Als nächstes')}{openQueueCount > 0 ? ` (${openQueueCount})` : ''}
+            {t('mobileViews.upNext')}{openQueueCount > 0 ? ` (${openQueueCount})` : ''}
           </h3>
           <button
             onClick={handleQueueNav}
             className="text-xs font-medium text-cyan-400/80 active:opacity-70 transition-opacity"
           >
-            {tOr(t, 'mobile.mirrorShowAll', 'Alle anzeigen')} →
+            {t('mobile.mirrorShowAll')} →
           </button>
         </div>
         <div className="flex flex-col gap-2">
@@ -270,7 +261,7 @@ export function MirrorHomeLite({
           ))}
           {previewQueue.length === 0 && gameState.currentSong && (
             <p className="text-center py-2 text-xs text-white/30">
-              {tOr(t, 'mobile.mirrorQueueEmptyHint', 'Füge Songs aus der Bibliothek hinzu, um zu starten')}
+              {t('mobile.mirrorQueueEmptyHint')}
             </p>
           )}
         </div>
@@ -293,10 +284,10 @@ export function MirrorHomeLite({
               <span className="text-lg">🎮</span>
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-emerald-300">
-                  {tOr(t, 'mobile.homeControlYouTitle', 'Du steuerst den Desktop')}
+                  {t('mobile.homeControlYouTitle')}
                 </p>
                 <p className="text-xs text-white/50 leading-snug">
-                  {tOr(t, 'mobile.homeControlYouDesc', 'Deine Tabs steuern den Desktop — alle Bereiche sind offen.')}
+                  {t('mobile.homeControlYouDesc')}
                 </p>
               </div>
             </div>
@@ -305,7 +296,7 @@ export function MirrorHomeLite({
               className="w-full flex items-center justify-center gap-2.5 rounded-xl p-3 text-sm font-semibold bg-red-500/20 border border-red-400/30 text-red-400 active:scale-[0.97] transition-all"
             >
               <span className="text-base">🔓</span>
-              <span>{tOr(t, 'companion.releaseControl', 'Kontrolle abgeben')}</span>
+              <span>{t('companion.releaseControl')}</span>
             </button>
           </div>
 
@@ -318,7 +309,7 @@ export function MirrorHomeLite({
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-[10px] font-semibold uppercase tracking-wider text-white/40">
-                    {tOr(t, 'mobile.homeCurrentSong', 'Aktueller Song')}
+                    {t('mobile.homeCurrentSong')}
                   </p>
                   <p className="truncate text-sm font-medium text-white">{gameState.currentSong.title}</p>
                   <p className="truncate text-xs text-white/40">{gameState.currentSong.artist}</p>
@@ -341,20 +332,20 @@ export function MirrorHomeLite({
                   }
                 >
                   <span className="text-sm">{gameState.isPlaying ? '⏸' : '▶'}</span>
-                  <span>{gameState.isPlaying ? tOr(t, 'mobile.mirrorPause', 'Pause') : tOr(t, 'mobile.mirrorPlay', 'Abspielen')}</span>
+                  <span>{gameState.isPlaying ? t('mobile.mirrorPause') : t('mobile.mirrorPlay')}</span>
                 </button>
                 <button
                   onClick={handleSkip}
                   className="flex-1 flex items-center justify-center gap-2 rounded-xl p-2.5 bg-white/5 border border-white/10 active:scale-95 transition-transform text-xs font-medium text-white/70"
                 >
                   <span className="text-sm">⏭</span>
-                  <span>{tOr(t, 'mobile.mirrorSkip', 'Überspringen')}</span>
+                  <span>{t('mobile.mirrorSkip')}</span>
                 </button>
               </div>
             </div>
           ) : (
             <div className="flex items-center justify-center rounded-xl p-4 bg-white/5 border border-white/10">
-              <p className="text-sm text-white/40">{tOr(t, 'mobile.mirrorNoSong', 'Kein Song aktiv')}</p>
+              <p className="text-sm text-white/40">{t('mobile.mirrorNoSong')}</p>
             </div>
           )}
 
@@ -391,7 +382,7 @@ export function MirrorHomeLite({
                 className="inline-block h-3 w-3 rounded-full border border-white/20"
                 style={{ backgroundColor: profile?.color || '#06B6D4' }}
               />
-              <span className="text-[11px] text-white/40">{tOr(t, 'mobileViews.profile', 'Profil')} · {tOr(t, 'mobileViews.orEdit', 'oder bearbeiten')}</span>
+              <span className="text-[11px] text-white/40">{t('mobileViews.profile')} · {t('mobileViews.orEdit')}</span>
             </div>
           </div>
           <span className="text-white/30 text-sm">✏️</span>
@@ -403,7 +394,7 @@ export function MirrorHomeLite({
           className="w-full flex items-center justify-center gap-2.5 rounded-xl p-4 text-sm font-semibold bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 active:scale-[0.97] transition-all"
         >
           <span className="text-base">🎵</span>
-          <span>{tOr(t, 'mobile.homeRequestSong', 'Song wünschen')}</span>
+          <span>{t('mobile.homeRequestSong')}</span>
         </button>
 
         {/* 3. Spielmodus-Kacheln (R39/P1 — auch für Mitspieler) */}
@@ -418,14 +409,14 @@ export function MirrorHomeLite({
             <span className="text-base">🔒</span>
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold text-amber-300">
-                {tOr(t, 'mobile.homeTakeControlForFull', 'Steuerung übernehmen für volle Kontrolle')}
+                {t('mobile.homeTakeControlForFull')}
               </p>
               <p className="text-xs text-white/50 leading-snug mt-0.5">
                 {remoteLockedBy
-                  ? tOr(t, 'mobile.homeControlByTitle', 'Steuerung liegt bei {name}').replace('{name}', remoteLockedBy)
-                  : tOr(t, 'mobile.homeControlFreeTitle', 'Keine Steuerung aktiv')}
+                  ? t('mobile.homeControlByTitle').replace('{name}', remoteLockedBy)
+                  : t('mobile.homeControlFreeTitle')}
                 {' · '}
-                {tOr(t, 'mobile.homeControlHintDesc', 'Ohne Steuerung kannst du Songs wünschen, chatten und mitspielen.')}
+                {t('mobile.homeControlHintDesc')}
               </p>
             </div>
           </div>
@@ -434,7 +425,7 @@ export function MirrorHomeLite({
             className="w-full flex items-center justify-center gap-2.5 rounded-xl p-3 text-sm font-semibold bg-amber-500/15 border border-amber-400/30 text-amber-400 active:scale-[0.97] transition-all"
           >
             <span className="text-base">🔓</span>
-            <span>{tOr(t, 'companion.acquireControl', 'Kontrolle übernehmen')}</span>
+            <span>{t('companion.acquireControl')}</span>
           </button>
         </div>
       </div>

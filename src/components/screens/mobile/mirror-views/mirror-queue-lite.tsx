@@ -5,12 +5,6 @@ import type { QueueItem, GameState, MobileView, DesktopSettingsSnapshot } from '
 import { useTranslation } from '@/lib/i18n/translations';
 import { SongCoverTile } from './mirror-cover-tile';
 
-/** i18n with a hard fallback (mirror views load a lite dictionary — keys
- *  can be missing; then the German fallback keeps the UI usable). */
-function tOr(t: (_key: string) => string, key: string, fallback: string): string {
-  return t(key) === key ? fallback : t(key);
-}
-
 // ===================== Props =====================
 
 interface MirrorQueueLiteProps {
@@ -200,7 +194,7 @@ export function MirrorQueueLite({
               ? `${slotsRemaining} ${t('mobile.queueSlotOne') || 'Platz frei'}`
               : slotsRemaining > 1
                 ? `${slotsRemaining} ${t('mobile.queueSlotMany') || 'Plätze frei'}`
-                : tOr(t, 'mobile.queueSlotsFull', 'Alle Plätze belegt')}
+                : t('mobile.queueSlotsFull')}
           </span>
           <div className="flex items-center gap-1.5" aria-hidden="true">
             {Array.from({ length: totalSlots }, (_, i) => (
@@ -227,7 +221,7 @@ export function MirrorQueueLite({
               }
             >
               <span className="text-base">{'\u25B6'}</span>
-              <span>{tOr(t, 'queueScreen.playNextSong', 'Nächsten Song spielen')}</span>
+              <span>{t('queueScreen.playNextSong')}</span>
             </button>
             <button
               onClick={handleClearAll}
@@ -239,7 +233,7 @@ export function MirrorQueueLite({
               }
             >
               <span>{'\u{1F5D1}'}</span>
-              <span>{tOr(t, 'queueScreen.clearAll', 'Alle entfernen')}</span>
+              <span>{t('queueScreen.clearAll')}</span>
             </button>
           </div>
         )}
@@ -249,7 +243,7 @@ export function MirrorQueueLite({
           <div className="flex items-center gap-2 rounded-lg bg-white/5 border border-white/10 px-3 py-2">
             <span className="text-xs shrink-0">{'\u{1F5A5}\uFE0F'}</span>
             <span className="text-xs text-white/40">
-              {tOr(t, 'mobile.mirrorQueueDesktopControls', 'Der Desktop bestimmt, wann gesungen wird')}
+              {t('mobile.mirrorQueueDesktopControls')}
             </span>
           </div>
         )}
@@ -264,10 +258,10 @@ export function MirrorQueueLite({
               {'\u{1F3A4}'}
             </div>
             <p className="text-sm font-semibold text-white/70">
-              {tOr(t, 'mobile.mirrorQueueEmptyTitle', 'Noch keine Wünsche')}
+              {t('mobile.mirrorQueueEmptyTitle')}
             </p>
             <p className="text-xs text-white/35">
-              {tOr(t, 'mobile.mirrorQueueEmptyBrowse', 'Such dir einen Song in der Bibliothek!')}
+              {t('mobile.mirrorQueueEmptyBrowse')}
             </p>
           </div>
         )}
@@ -508,7 +502,7 @@ export function MirrorQueueLite({
                 {showPlay && (
                   <button
                     onClick={(e) => { e.stopPropagation(); handlePlayItem(item); }}
-                    aria-label={tOr(t, 'queueScreen.play', 'Abspielen')}
+                    aria-label={t('queueScreen.play')}
                     data-testid="mirror-queue-item-play"
                     className={
                       'shrink-0 w-11 h-11 flex items-center justify-center rounded-xl ' +

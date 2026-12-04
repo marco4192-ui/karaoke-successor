@@ -185,11 +185,11 @@ export function Timeline({
   useEffect(() => {
     if (song.id !== songIdRef.current) {
       songIdRef.current = song.id;
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- reset pitch center when song changes
+
       setPitchScrollCenter(centerOfNotes(allNotes));
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- reset split offset too
+
       setSplitCenterOffset(0);
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- new song, combined view
+
       setDuetSplit(false);
     }
   }, [song.id, allNotes, centerOfNotes]);
@@ -282,7 +282,7 @@ export function Timeline({
   const playheadPosition = (currentTime / 1000) * pixelsPerSecond - scrollOffset;
 
   // Clamp scroll offset when zooming out reduces totalWidth
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- clamp scroll when zoom shrinks the timeline
+
   useEffect(() => {
     const maxScroll = Math.max(0, totalWidth - viewport.width + LEFT_GUTTER);
     setScrollOffset(prev => Math.min(prev, maxScroll));

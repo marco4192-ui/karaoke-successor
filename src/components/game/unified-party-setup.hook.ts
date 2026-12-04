@@ -226,7 +226,7 @@ export function usePartySetup({
       removeItem(StorageKeys.PTM_SHARED_MIC_ID);
       removeItem(StorageKeys.PTM_SHARED_MIC_NAME);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- latest-ref inside useSavedMicsLiveSync: closure over selectedMicId is intentional and stays fresh
+
   }, [selectedMicId]));
 
   // ── Song selection state ──

@@ -36,11 +36,6 @@ function haptic() {
   }
 }
 
-/** tOr-Muster: übersetzter Key oder deutscher/lokaler Fallback. */
-function tOr(t: (_key: string) => string, key: string, fallback: string): string {
-  return t(key) === key ? fallback : t(key);
-}
-
 type RepeatMode = 'all' | 'none' | 'one';
 
 /** R33/P8-Filter-Felder — identisch zur Desktop-Jukebox (use-jukebox.ts). */
@@ -124,7 +119,7 @@ function WishlistCover({ item }: { item: JukeboxWishlistItem }) {
 
   if (stage === 'api') {
     return (
-      // eslint-disable-next-line @next/next/no-img-element
+
       <img
         src={`/api/mobile?action=songcover&songId=${encodeURIComponent(item.songId)}`}
         alt=""
@@ -144,7 +139,7 @@ function WishlistCover({ item }: { item: JukeboxWishlistItem }) {
 function WishlistInline({ src, onFail }: { src: string; onFail: () => void }) {
   if (src.startsWith('blob:')) return <WishlistInitials initials="?" />;
   return (
-    // eslint-disable-next-line @next/next/no-img-element
+
     <img
       src={src}
       alt=""
@@ -394,7 +389,7 @@ export function MirrorJukeboxLite({
     }, [librarySongs]);
 
     const eraLabel = useCallback(
-      (era: string) => tOr(t, 'library.eraOption', '{decade}s').replace('{decade}', era),
+      (era: string) => t('library.eraOption').replace('{decade}', era),
       [t],
     );
 
@@ -409,8 +404,8 @@ export function MirrorJukeboxLite({
       sendCommand('jukebox_set_filter', { field, value: cleared ? null : value });
       showNotice(
         cleared
-          ? tOr(t, 'mobile.mirrorJukeboxFilterCleared', 'Filter entfernt.')
-          : tOr(t, 'mobile.mirrorJukeboxFilterApplied', 'Filter gesetzt — wird auf dem Desktop übernommen.'),
+          ? t('mobile.mirrorJukeboxFilterCleared')
+          : t('mobile.mirrorJukeboxFilterApplied'),
         'info',
       );
       pullStateSoon();
@@ -419,16 +414,16 @@ export function MirrorJukeboxLite({
     // Aktive Filter als Chips (Genre/Künstler/Dekade/Jahr)
     const activeFilterChips: Array<{ field: FilterField; label: string }> = [];
     if (isActiveFilterValue(filters.genre)) {
-      activeFilterChips.push({ field: 'genre', label: `${tOr(t, 'mobile.mirrorJukeboxFilterGenre', 'Genre')}: ${filters.genre}` });
+      activeFilterChips.push({ field: 'genre', label: `${t('mobile.mirrorJukeboxFilterGenre')}: ${filters.genre}` });
     }
     if (filters.artist) {
-      activeFilterChips.push({ field: 'artist', label: `${tOr(t, 'mobile.mirrorJukeboxFilterArtist', 'Künstler')}: ${filters.artist}` });
+      activeFilterChips.push({ field: 'artist', label: `${t('mobile.mirrorJukeboxFilterArtist')}: ${filters.artist}` });
     }
     if (isActiveFilterValue(filters.era)) {
-      activeFilterChips.push({ field: 'era', label: `${tOr(t, 'mobile.mirrorJukeboxFilterEra', 'Dekade')}: ${eraLabel(filters.era)}` });
+      activeFilterChips.push({ field: 'era', label: `${t('mobile.mirrorJukeboxFilterEra')}: ${eraLabel(filters.era)}` });
     }
     if (isActiveFilterValue(filters.year)) {
-      activeFilterChips.push({ field: 'year', label: `${tOr(t, 'mobile.mirrorJukeboxFilterYear', 'Jahr')}: ${filters.year}` });
+      activeFilterChips.push({ field: 'year', label: `${t('mobile.mirrorJukeboxFilterYear')}: ${filters.year}` });
     }
 
     const [showFilterPicker, setShowFilterPicker] = useState(false);
@@ -465,13 +460,13 @@ export function MirrorJukeboxLite({
     useEffect(() => { void loadPlaylists(); }, [loadPlaylists]);
 
     const activePoolName = useMemo(() => {
-      if (!activePoolId) return tOr(t, 'mobile.mirrorJukeboxPoolAll', 'Alle Songs');
+      if (!activePoolId) return t('mobile.mirrorJukeboxPoolAll');
       const pl = playlists.find(p => p.id === activePoolId);
       if (pl) return pl.name;
       if (typeof jbState?.poolPlaylistName === 'string' && jbState.poolPlaylistName) {
         return jbState.poolPlaylistName;
       }
-      return tOr(t, 'mobile.mirrorJukeboxPoolAll', 'Alle Songs');
+      return t('mobile.mirrorJukeboxPoolAll');
     }, [activePoolId, playlists, jbState, t]);
 
     // ── R33/P8: Pool festlegen / Playlist zur Wunschliste ──
@@ -481,8 +476,8 @@ export function MirrorJukeboxLite({
       sendCommand('jukebox_set_pool', { playlistId });
       showNotice(
         playlistId
-          ? tOr(t, 'mobile.mirrorJukeboxPoolSet', 'Song-Pool festgelegt.')
-          : tOr(t, 'mobile.mirrorJukeboxPoolCleared', 'Song-Pool zurückgesetzt — alle Songs.'),
+          ? t('mobile.mirrorJukeboxPoolSet')
+          : t('mobile.mirrorJukeboxPoolCleared'),
         'info',
       );
       pullStateSoon();
@@ -497,7 +492,7 @@ export function MirrorJukeboxLite({
     const enqueuePlaylist = useCallback((playlistId: string) => {
       setConfirmEnqueueId(null);
       sendCommand('jukebox_enqueue_playlist', { playlistId });
-      showNotice(tOr(t, 'mobile.mirrorJukeboxEnqueued', 'Playlist eingereiht — läuft gleich auf dem Desktop.'));
+      showNotice(t('mobile.mirrorJukeboxEnqueued'));
       pullStateSoon(3500);
     }, [sendCommand, showNotice, pullStateSoon, t]);
 
@@ -579,8 +574,8 @@ export function MirrorJukeboxLite({
             <button
               onClick={handleRefreshAll}
               className="rounded-lg bg-white/5 border border-white/10 px-2 py-1 text-xs text-white/50 active:scale-95 transition-transform"
-              title={tOr(t, 'mobile.mirrorJukeboxRefresh', 'Aktualisieren')}
-              aria-label={tOr(t, 'mobile.mirrorJukeboxRefresh', 'Aktualisieren')}
+              title={t('mobile.mirrorJukeboxRefresh')}
+              aria-label={t('mobile.mirrorJukeboxRefresh')}
             >
               🔄
             </button>
@@ -617,7 +612,7 @@ export function MirrorJukeboxLite({
         {/* ── R33/P8: Status-Chips (read-only) — Pool / Shuffle / Repeat ── */}
         <div className="flex flex-wrap gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-white/5 border border-white/10 px-2.5 py-1 text-[11px] text-white/60">
-            💿 <span className="text-white/40">{tOr(t, 'mobile.mirrorJukeboxStateChipPool', 'Pool')}:</span>
+            💿 <span className="text-white/40">{t('mobile.mirrorJukeboxStateChipPool')}:</span>
             <span className="font-semibold text-white/90">{activePoolName}</span>
           </span>
           <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] ${
@@ -640,14 +635,14 @@ export function MirrorJukeboxLite({
         <div className="rounded-xl bg-white/5 border border-white/10 p-3">
           <div className="flex items-center justify-between mb-2">
             <p className="text-xs font-semibold uppercase tracking-wider text-white/40">
-              {tOr(t, 'mobile.mirrorJukeboxFilters', 'Filter')}
+              {t('mobile.mirrorJukeboxFilters')}
             </p>
             <button
               onClick={() => { haptic(); setShowFilterPicker(v => !v); }}
               className="rounded-lg bg-fuchsia-500/15 border border-fuchsia-400/30 px-2.5 py-1 text-[11px] font-medium text-fuchsia-300 active:scale-95 transition-transform"
             >
               {showFilterPicker ? '▲ ' : '▼ '}
-              {tOr(t, 'mobile.mirrorJukeboxFilterSet', 'Filter setzen')}
+              {t('mobile.mirrorJukeboxFilterSet')}
             </button>
           </div>
 
@@ -658,7 +653,7 @@ export function MirrorJukeboxLite({
                 <button
                   key={chip.field}
                   onClick={() => applyFilter(chip.field, '')}
-                  title={tOr(t, 'mobile.mirrorJukeboxFilterRemove', 'Filter entfernen')}
+                  title={t('mobile.mirrorJukeboxFilterRemove')}
                   className="inline-flex items-center gap-1.5 rounded-full bg-fuchsia-500/15 border border-fuchsia-400/40 px-2.5 py-1 text-[11px] font-medium text-fuchsia-200 active:scale-95 transition-transform"
                 >
                   {chip.label} ✕
@@ -667,7 +662,7 @@ export function MirrorJukeboxLite({
             </div>
           ) : (
             <p className="text-xs text-white/30">
-              {tOr(t, 'mobile.mirrorJukeboxNoFilters', 'Keine Filter aktiv — die Jukebox spielt aus dem gesamten Pool.')}
+              {t('mobile.mirrorJukeboxNoFilters')}
             </p>
           )}
 
@@ -677,7 +672,7 @@ export function MirrorJukeboxLite({
               {/* Genre */}
               <div>
                 <p className="mb-1.5 text-[11px] text-white/40">
-                  {tOr(t, 'mobile.mirrorJukeboxFilterGenre', 'Genre')}
+                  {t('mobile.mirrorJukeboxFilterGenre')}
                 </p>
                 {genreOptions.length > 0 ? (
                   <div className="flex flex-wrap gap-1.5">
@@ -700,7 +695,7 @@ export function MirrorJukeboxLite({
                   </div>
                 ) : (
                   <p className="text-[11px] text-white/30">
-                    {tOr(t, 'mobile.mirrorJukeboxNoLibrary', 'Bibliothek wird geladen…')}
+                    {t('mobile.mirrorJukeboxNoLibrary')}
                   </p>
                 )}
               </div>
@@ -708,10 +703,10 @@ export function MirrorJukeboxLite({
               {/* Künstler */}
               <FilterSelect
                 id="jukebox-mirror-artist"
-                label={tOr(t, 'mobile.mirrorJukeboxFilterArtist', 'Künstler')}
+                label={t('mobile.mirrorJukeboxFilterArtist')}
                 value={filters.artist}
                 allValue=""
-                allLabel={tOr(t, 'mobile.mirrorJukeboxFilterAllArtists', 'Alle Künstler')}
+                allLabel={t('mobile.mirrorJukeboxFilterAllArtists')}
                 options={artistOptions.map(a => ({ value: a, label: a }))}
                 onChange={(v) => applyFilter('artist', v)}
                 disabled={artistOptions.length === 0}
@@ -720,10 +715,10 @@ export function MirrorJukeboxLite({
               {/* Dekade */}
               <FilterSelect
                 id="jukebox-mirror-era"
-                label={tOr(t, 'mobile.mirrorJukeboxFilterEra', 'Dekade')}
+                label={t('mobile.mirrorJukeboxFilterEra')}
                 value={filters.era}
                 allValue="all"
-                allLabel={tOr(t, 'mobile.mirrorJukeboxFilterAllEras', 'Alle Dekaden')}
+                allLabel={t('mobile.mirrorJukeboxFilterAllEras')}
                 options={eraOptions.map(e => ({ value: e, label: eraLabel(e) }))}
                 onChange={(v) => applyFilter('era', v === 'all' ? '' : v)}
                 disabled={eraOptions.length === 0}
@@ -732,10 +727,10 @@ export function MirrorJukeboxLite({
               {/* Jahr */}
               <FilterSelect
                 id="jukebox-mirror-year"
-                label={tOr(t, 'mobile.mirrorJukeboxFilterYear', 'Jahr')}
+                label={t('mobile.mirrorJukeboxFilterYear')}
                 value={filters.year}
                 allValue="all"
-                allLabel={tOr(t, 'mobile.mirrorJukeboxFilterAllYears', 'Alle Jahre')}
+                allLabel={t('mobile.mirrorJukeboxFilterAllYears')}
                 options={yearOptions.map(y => ({ value: y, label: y }))}
                 onChange={(v) => applyFilter('year', v === 'all' ? '' : v)}
                 disabled={yearOptions.length === 0}
@@ -748,14 +743,14 @@ export function MirrorJukeboxLite({
         <div className="rounded-xl bg-white/5 border border-white/10 p-3">
           <div className="flex items-center justify-between mb-2">
             <p className="text-xs font-semibold uppercase tracking-wider text-white/40">
-              {tOr(t, 'mobile.mirrorJukeboxPlaylistsTitle', 'Playlists & Pool')}
+              {t('mobile.mirrorJukeboxPlaylistsTitle')}
             </p>
             <button
               onClick={() => { haptic(); void loadPlaylists(true); }}
               disabled={playlistsLoading}
               className="rounded-lg bg-white/5 border border-white/10 px-2 py-1 text-xs text-white/50 active:scale-95 transition-transform disabled:opacity-40"
-              title={tOr(t, 'mobile.mirrorJukeboxRefresh', 'Aktualisieren')}
-              aria-label={tOr(t, 'mobile.mirrorJukeboxRefresh', 'Aktualisieren')}
+              title={t('mobile.mirrorJukeboxRefresh')}
+              aria-label={t('mobile.mirrorJukeboxRefresh')}
             >
               {playlistsLoading ? '…' : '🔄'}
             </button>
@@ -770,12 +765,12 @@ export function MirrorJukeboxLite({
             >
               <span className="text-base shrink-0">🎼</span>
               <span className="min-w-0 flex-1 truncate text-sm font-semibold text-white">
-                {tOr(t, 'mobile.mirrorJukeboxPoolPanel', 'Song-Pool')}
+                {t('mobile.mirrorJukeboxPoolPanel')}
               </span>
               <span className="shrink-0 truncate text-[11px] text-cyan-300/80">
                 {activePoolId
-                  ? (playlists.find(pl => pl.id === activePoolId)?.name || tOr(t, 'mobile.mirrorJukeboxActivePool', 'Aktiver Pool'))
-                  : tOr(t, 'mobile.mirrorJukeboxPoolAll', 'Alle Songs')}
+                  ? (playlists.find(pl => pl.id === activePoolId)?.name || t('mobile.mirrorJukeboxActivePool'))
+                  : t('mobile.mirrorJukeboxPoolAll')}
               </span>
               <span
                 className={'shrink-0 text-white/30 text-xs transition-transform duration-200 ' + (poolOpen ? 'rotate-90' : '')}
@@ -801,23 +796,23 @@ export function MirrorJukeboxLite({
                     <span className="text-base shrink-0">🎼</span>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-white">
-                        {tOr(t, 'mobile.mirrorJukeboxPoolAll', 'Alle Songs')}
+                        {t('mobile.mirrorJukeboxPoolAll')}
                       </p>
                       <p className="text-[11px] text-white/40">
-                        {tOr(t, 'mobile.mirrorJukeboxPlaylistSongs', '{n} Songs').replace('{n}', String(librarySongs.length))}
+                        {t('mobile.mirrorJukeboxPlaylistSongs').replace('{n}', String(librarySongs.length))}
                       </p>
                     </div>
                     {!activePoolId ? (
                       <span className="shrink-0 rounded-full bg-cyan-500/20 border border-cyan-400/40 px-2.5 py-1 text-[10px] font-semibold text-cyan-300">
-                        {tOr(t, 'mobile.mirrorJukeboxActivePool', 'Aktiver Pool')}
+                        {t('mobile.mirrorJukeboxActivePool')}
                       </span>
                     ) : (
                       <button
                         onClick={() => setPool('')}
                         className="shrink-0 rounded-lg bg-cyan-500/15 border border-cyan-400/30 px-2.5 py-1.5 text-[11px] font-medium text-cyan-300 active:scale-95 transition-transform"
-                        title={tOr(t, 'mobile.mirrorJukeboxSetPool', 'Als Pool festlegen')}
+                        title={t('mobile.mirrorJukeboxSetPool')}
                       >
-                        📀 {tOr(t, 'mobile.mirrorJukeboxSetPool', 'Als Pool')}
+                        📀 {t('mobile.mirrorJukeboxSetPool')}
                       </button>
                     )}
                   </div>
@@ -835,7 +830,7 @@ export function MirrorJukeboxLite({
             >
               <span className="text-base shrink-0">💿</span>
               <span className="min-w-0 flex-1 truncate text-sm font-semibold text-white">
-                {tOr(t, 'mobile.mirrorJukeboxPlaylistsPanel', 'Playlists')}
+                {t('mobile.mirrorJukeboxPlaylistsPanel')}
               </span>
               <span className="shrink-0 text-[11px] text-white/40">{playlists.length}</span>
               <span
@@ -872,23 +867,23 @@ export function MirrorJukeboxLite({
                             <span className="truncate">{pl.name}</span>
                             {pl.isSystem && (
                               <span className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-white/50">
-                                {tOr(t, 'mobile.mirrorJukeboxSystemBadge', 'System')}
+                                {t('mobile.mirrorJukeboxSystemBadge')}
                               </span>
                             )}
                           </p>
                           <p className="text-[11px] text-white/40">
-                            {tOr(t, 'mobile.mirrorJukeboxPlaylistSongs', '{n} Songs').replace('{n}', String(pl.songs?.length ?? 0))}
+                            {t('mobile.mirrorJukeboxPlaylistSongs').replace('{n}', String(pl.songs?.length ?? 0))}
                           </p>
                         </div>
                         {confirming ? (
                           <div className="flex shrink-0 items-center gap-1.5">
                             <span className="text-[10px] text-white/60">
-                              {tOr(t, 'mobile.mirrorJukeboxEnqueueConfirm', 'Einreihen?')}
+                              {t('mobile.mirrorJukeboxEnqueueConfirm')}
                             </span>
                             <button
                               onClick={() => enqueuePlaylist(pl.id)}
                               className="rounded-lg bg-green-500/20 border border-green-400/40 px-2 py-1 text-[11px] font-bold text-green-300 active:scale-95 transition-transform"
-                              aria-label={tOr(t, 'mobile.mirrorJukeboxEnqueueConfirm', 'Einreihen?')}
+                              aria-label={t('mobile.mirrorJukeboxEnqueueConfirm')}
                             >
                               ✓
                             </button>
@@ -904,13 +899,13 @@ export function MirrorJukeboxLite({
                           <div className="flex shrink-0 items-center gap-1.5">
                             {isActive ? (
                               <span className="rounded-full bg-cyan-500/20 border border-cyan-400/40 px-2.5 py-1 text-[10px] font-semibold text-cyan-300">
-                                {tOr(t, 'mobile.mirrorJukeboxActivePool', 'Aktiver Pool')}
+                                {t('mobile.mirrorJukeboxActivePool')}
                               </span>
                             ) : !pl.isSystem ? (
                               <button
                                 onClick={() => setPool(pl.id)}
                                 className="rounded-lg bg-cyan-500/15 border border-cyan-400/30 px-2.5 py-1.5 text-[11px] font-medium text-cyan-300 active:scale-95 transition-transform"
-                                title={tOr(t, 'mobile.mirrorJukeboxSetPool', 'Als Pool festlegen')}
+                                title={t('mobile.mirrorJukeboxSetPool')}
                               >
                                 📀
                               </button>
@@ -918,7 +913,7 @@ export function MirrorJukeboxLite({
                             <button
                               onClick={() => { haptic(); setConfirmEnqueueId(pl.id); }}
                               className="rounded-lg bg-fuchsia-500/15 border border-fuchsia-400/30 px-2.5 py-1.5 text-[11px] font-medium text-fuchsia-300 active:scale-95 transition-transform"
-                              title={tOr(t, 'mobile.mirrorJukeboxEnqueue', 'Zur Wunschliste')}
+                              title={t('mobile.mirrorJukeboxEnqueue')}
                             >
                               ➕
                             </button>
@@ -930,12 +925,12 @@ export function MirrorJukeboxLite({
 
                   {!playlistsLoading && playlists.length === 0 && !playlistsError && (
                     <p className="mt-2 text-xs text-white/30">
-                      {tOr(t, 'mobile.mirrorJukeboxPlaylistsEmpty', 'Keine Playlists vorhanden.')}
+                      {t('mobile.mirrorJukeboxPlaylistsEmpty')}
                     </p>
                   )}
                   {playlistsError && (
                     <p className="mt-2 text-xs text-red-400/80">
-                      {tOr(t, 'mobile.mirrorJukeboxPlaylistsError', 'Playlists konnten nicht geladen werden.')}
+                      {t('mobile.mirrorJukeboxPlaylistsError')}
                     </p>
                   )}
                 </div>
@@ -1163,7 +1158,7 @@ export function MirrorJukeboxLite({
                     <p className="truncate text-xs text-white/40">
                       {item.songArtist}
                       {item.addedBy ? (
-                        <span className="text-white/30"> · {tOr(t, 'mobile.mirrorJukeboxRequestedBy', 'von')} {item.addedBy}</span>
+                        <span className="text-white/30"> · {t('mobile.mirrorJukeboxRequestedBy')} {item.addedBy}</span>
                       ) : null}
                     </p>
                   </div>

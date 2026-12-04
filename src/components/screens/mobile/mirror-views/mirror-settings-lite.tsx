@@ -165,16 +165,16 @@ const LANGUAGES = [
 // i18n-able label helpers (called at render time with t function)
 function lyricsStyles(t: (_key: string) => string) {
   return [
-    { value: 'classic', label: tOr(t, 'settingsGraphicSound.lyricsClassic', 'Classic') },
-    { value: 'concert', label: tOr(t, 'settingsGraphicSound.lyricsConcert', 'Concert') },
-    { value: 'retro', label: tOr(t, 'settingsGraphicSound.lyricsRetro', 'Retro') },
-    { value: 'neon', label: tOr(t, 'settingsGraphicSound.lyricsNeon', 'Neon') },
-    { value: 'minimal', label: tOr(t, 'settingsGraphicSound.lyricsMinimal', 'Minimal') },
-    { value: 'sunset', label: tOr(t, 'settingsGraphicSound.lyricsSunset', 'Sunset') },
-    { value: 'ocean', label: tOr(t, 'settingsGraphicSound.lyricsOcean', 'Ocean') },
-    { value: 'fire', label: tOr(t, 'settingsGraphicSound.lyricsFire', 'Fire') },
-    { value: 'disco', label: tOr(t, 'settingsGraphicSound.lyricsDisco', 'Disco') },
-    { value: 'synthwave', label: tOr(t, 'settingsGraphicSound.lyricsSynthwave', 'Synthwave') },
+    { value: 'classic', label: t('settingsGraphicSound.lyricsClassic') },
+    { value: 'concert', label: t('settingsGraphicSound.lyricsConcert') },
+    { value: 'retro', label: t('settingsGraphicSound.lyricsRetro') },
+    { value: 'neon', label: t('settingsGraphicSound.lyricsNeon') },
+    { value: 'minimal', label: t('settingsGraphicSound.lyricsMinimal') },
+    { value: 'sunset', label: t('settingsGraphicSound.lyricsSunset') },
+    { value: 'ocean', label: t('settingsGraphicSound.lyricsOcean') },
+    { value: 'fire', label: t('settingsGraphicSound.lyricsFire') },
+    { value: 'disco', label: t('settingsGraphicSound.lyricsDisco') },
+    { value: 'synthwave', label: t('settingsGraphicSound.lyricsSynthwave') },
   ];
 }
 
@@ -186,11 +186,11 @@ function themes(_t: (_key: string) => string) {
 
 function ytQuality(t: (_key: string) => string) {
   return [
-    { value: 'default', label: tOr(t, 'settingsGraphicSound.youtubeQualityAuto', 'Auto') },
-    { value: 'hd1080', label: tOr(t, 'settingsGraphicSound.youtubeQuality1080', '1080p') },
-    { value: 'hd720', label: tOr(t, 'settingsGraphicSound.youtubeQuality720', '720p') },
-    { value: 'large', label: tOr(t, 'settingsGraphicSound.youtubeQuality480', '480p') },
-    { value: 'medium', label: tOr(t, 'settingsGraphicSound.youtubeQuality360', '360p') },
+    { value: 'default', label: t('settingsGraphicSound.youtubeQualityAuto') },
+    { value: 'hd1080', label: t('settingsGraphicSound.youtubeQuality1080') },
+    { value: 'hd720', label: t('settingsGraphicSound.youtubeQuality720') },
+    { value: 'large', label: t('settingsGraphicSound.youtubeQuality480') },
+    { value: 'medium', label: t('settingsGraphicSound.youtubeQuality360') },
   ];
 }
 
@@ -200,10 +200,6 @@ function haptic() {
   if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
     navigator.vibrate(10);
   }
-}
-
-function tOr(t: (_key: string) => string, key: string, fallback: string): string {
-  return t(key) === key ? fallback : t(key);
 }
 
 /** Snapshot-Werte kommen als Strings ('true'/'false'/'42') — sicher parsen. */
@@ -373,7 +369,7 @@ function GeneralSettings({ settings, sendSetting, t }: {
     <div className="flex flex-col gap-3">
       {/* Sprache */}
       <div className="rounded-xl bg-white/5 border border-white/10 px-3 py-2.5">
-        <span className="text-sm font-medium text-white">{tOr(t, 'settings.language', 'Sprache')}</span>
+        <span className="text-sm font-medium text-white">{t('settings.language')}</span>
         <div className="mt-2">
           <Dropdown
             options={LANGUAGES}
@@ -385,11 +381,11 @@ function GeneralSettings({ settings, sendSetting, t }: {
 
       {/* Schwierigkeit */}
       <div className="rounded-xl bg-white/5 border border-white/10 px-3 py-2.5">
-        <span className="text-sm font-medium text-white">{tOr(t, 'settings.defaultDifficulty', 'Standard-Schwierigkeit')}</span>
+        <span className="text-sm font-medium text-white">{t('settings.defaultDifficulty')}</span>
         <div className="flex gap-2 mt-2">
           {(['easy', 'medium', 'hard'] as const).map((d) => {
             const isActive = asStr(settings[SK.DIFFICULTY], 'medium') === d;
-            const labels: Record<string, string> = { easy: tOr(t, 'difficulty.easy', 'Leicht'), medium: tOr(t, 'difficulty.medium', 'Normal'), hard: tOr(t, 'difficulty.hard', 'Schwer') };
+            const labels: Record<string, string> = { easy: t('difficulty.easy'), medium: t('difficulty.medium'), hard: t('difficulty.hard') };
             const colors: Record<string, string> = { easy: 'bg-green-500/25 border-green-400/40 text-green-400', medium: 'bg-amber-500/25 border-amber-400/40 text-amber-400', hard: 'bg-red-500/25 border-red-400/40 text-red-400' };
             return (
               <button
@@ -418,33 +414,33 @@ function GameplaySettings({ settings, sendSetting, t }: {
   const items: Array<{ key: string; label: string; desc: string; testId?: string }> = [
     {
       key: SK.SHOW_SCORE,
-      label: tOr(t, 'settingsGameplay.scoring', 'Punkteanzeige'),
-      desc: tOr(t, 'settingsGameplay.scoringDesc', 'Zeigt den aktuellen Punktestand w\u00E4hrend des Singens an.'),
+      label: t('settingsGameplay.scoring'),
+      desc: t('settingsGameplay.scoringDesc'),
     },
     {
       key: SK.SHOW_PARTICLES,
-      label: tOr(t, 'settingsGameplay.particles', 'Partikel-Effekte'),
-      desc: tOr(t, 'settingsGameplay.particlesDesc', 'Visuelle Effekte bei getroffenen Noten.'),
+      label: t('settingsGameplay.particles'),
+      desc: t('settingsGameplay.particlesDesc'),
     },
     {
       key: SK.SHOW_COMBO,
-      label: tOr(t, 'settingsGameplay.combo', 'Combo-Anzeige'),
-      desc: tOr(t, 'settingsGameplay.comboDesc', 'Zeigt den Combo-Counter bei aufeinanderfolgenden Treffern.'),
+      label: t('settingsGameplay.combo'),
+      desc: t('settingsGameplay.comboDesc'),
     },
     {
       key: SK.REPLAY_ENABLED,
-      label: tOr(t, 'settingsGameplay.replay', 'Song-Replay aufnehmen'),
-      desc: tOr(t, 'settingsGameplay.replayDesc', 'Nimmt Audio und Webcam w\u00E4hrend des Singens auf.'),
+      label: t('settingsGameplay.replay'),
+      desc: t('settingsGameplay.replayDesc'),
     },
     {
       key: SK.AUTO_FULLSCREEN,
-      label: tOr(t, 'settingsGameplay.autoFullscreen', 'Auto-Vollbild'),
-      desc: tOr(t, 'settingsGameplay.autoFullscreenDesc', 'Wechselt beim Spielstart automatisch in den Vollbild-Modus.'),
+      label: t('settingsGameplay.autoFullscreen'),
+      desc: t('settingsGameplay.autoFullscreenDesc'),
     },
     {
       key: SK.WARNING_CUES,
-      label: tOr(t, 'settingsGameplay.warningCues', 'Warn-Sound-Cues'),
-      desc: tOr(t, 'settingsGameplay.warningCuesDesc', 'Kurze Signalt\u00F6ne vor Blind-/Wort-ausblenden-Passagen (Blind Karaoke & Missing Words).'),
+      label: t('settingsGameplay.warningCues'),
+      desc: t('settingsGameplay.warningCuesDesc'),
       testId: 'mirror-warning-cues',
     },
   ];
@@ -478,12 +474,12 @@ function AppearanceSettings({ settings, sendSetting, t }: {
     <div className="flex flex-col gap-3">
       {/* 1. Performance-Modus */}
       <div className="rounded-xl bg-white/5 border border-white/10 px-3 py-2.5">
-        <span className="text-sm font-medium text-white">{tOr(t, 'appearance.performanceMode', 'Performance-Modus')}</span>
-        <p className="text-[11px] text-white/30 mt-0.5">{tOr(t, 'appearance.performanceModeDesc', 'Reduzierte Animationen f\u00FCr schw\u00E4chere Ger\u00E4te')}</p>
+        <span className="text-sm font-medium text-white">{t('appearance.performanceMode')}</span>
+        <p className="text-[11px] text-white/30 mt-0.5">{t('appearance.performanceModeDesc')}</p>
         <div className="flex gap-2 mt-2">
           {(['full', 'low'] as const).map((m) => {
             const isActive = asStr(settings[SK.PERFORMANCE_MODE], 'full') === m;
-            const labels: Record<string, string> = { full: tOr(t, 'appearance.perfFull', 'Voll'), low: tOr(t, 'appearance.perfLow', 'Reduziert') };
+            const labels: Record<string, string> = { full: t('appearance.perfFull'), low: t('appearance.perfLow') };
             return (
               <button
                 key={m}
@@ -498,20 +494,20 @@ function AppearanceSettings({ settings, sendSetting, t }: {
 
       {/* 2. Video / Hintergrund */}
       <SettingToggle
-        label={tOr(t, 'appearance.bgVideo', 'Hintergrund-Video')}
+        label={t('appearance.bgVideo')}
         value={asBool(settings[SK.BG_VIDEO], true)}
         onToggle={(v) => sendSetting(SK.BG_VIDEO, String(v))}
       />
 
       <SettingToggle
-        label={tOr(t, 'appearance.animatedBg', 'Animierter Hintergrund')}
+        label={t('appearance.animatedBg')}
         value={asBool(settings[SK.ANIMATED_BG], false)}
         onToggle={(v) => sendSetting(SK.ANIMATED_BG, String(v))}
       />
 
       {/* 3. Farbschema (Theme) */}
       <div className="rounded-xl bg-white/5 border border-white/10 px-3 py-2.5">
-        <span className="text-sm font-medium text-white">{tOr(t, 'appearance.colorTheme', 'Farbschema')}</span>
+        <span className="text-sm font-medium text-white">{t('appearance.colorTheme')}</span>
         <div className="grid grid-cols-2 gap-2 mt-2">
           {themes(t).map((th) => {
             const isActive = asStr(settings[SK.THEME], 'afterten') === th.value;
@@ -532,8 +528,8 @@ function AppearanceSettings({ settings, sendSetting, t }: {
 
       {/* 4. Notendarstellung (sealed / exact) */}
       <div className="rounded-xl bg-white/5 border border-white/10 px-3 py-2.5" data-testid="mirror-note-display">
-        <span className="text-sm font-medium text-white">{tOr(t, 'appearance.noteDisplayMode', 'Notendarstellung')}</span>
-        <p className="text-[11px] text-white/30 mt-0.5">{tOr(t, 'appearance.noteDisplayModeDesc', 'Look der Notenbalken im Spiel')}</p>
+        <span className="text-sm font-medium text-white">{t('appearance.noteDisplayMode')}</span>
+        <p className="text-[11px] text-white/30 mt-0.5">{t('appearance.noteDisplayModeDesc')}</p>
         <div className="grid grid-cols-2 gap-2 mt-2">
           {/* Sealed */}
           <button
@@ -550,7 +546,7 @@ function AppearanceSettings({ settings, sendSetting, t }: {
               <div className="flex-[0.8]" style={{ backgroundColor: 'rgba(140, 21, 21, 0.45)', boxShadow: 'inset 0 0 3px rgba(0, 0, 0, 0.4)' }} />
               <div className="flex-[1.4] bg-white/[0.08]" />
             </div>
-            <span className="text-xs font-semibold">{tOr(t, 'appearance.noteDisplaySealed', 'Laser')}</span>
+            <span className="text-xs font-semibold">{t('appearance.noteDisplaySealed')}</span>
           </button>
           {/* Exact */}
           <button
@@ -566,14 +562,14 @@ function AppearanceSettings({ settings, sendSetting, t }: {
               <div className="flex-1" style={{ backgroundColor: EXACT_NOTE_COLORS.hitColors.Good }} />
               <div className="flex-[2] bg-white/[0.08]" />
             </div>
-            <span className="text-xs font-semibold">{tOr(t, 'appearance.noteDisplayExact', 'Exakt')}</span>
+            <span className="text-xs font-semibold">{t('appearance.noteDisplayExact')}</span>
           </button>
         </div>
 
         {/* Sealed: Treffer-Farb-Swatches */}
         {asStr(settings[SK.NOTE_DISPLAY_MODE], 'sealed') !== 'exact' && (
           <div className="mt-2.5">
-            <span className="text-[11px] text-white/40">{tOr(t, 'appearance.sealedHitColor', 'Treffer-Farbe')}</span>
+            <span className="text-[11px] text-white/40">{t('appearance.sealedHitColor')}</span>
             <div className="flex flex-wrap gap-1.5 mt-1.5">
               {SEALED_HIT_COLOR_PRESETS.map((c: string) => {
                 const active = asStr(settings[SK.NOTE_SEALED_HIT_COLOR], DEFAULT_SEALED_HIT_COLOR).toLowerCase() === c.toLowerCase();
@@ -595,7 +591,7 @@ function AppearanceSettings({ settings, sendSetting, t }: {
 
       {/* 5. Lyrics-Stil */}
       <div className="rounded-xl bg-white/5 border border-white/10 px-3 py-2.5">
-        <span className="text-sm font-medium text-white">{tOr(t, 'appearance.lyricsStyle', 'Lyrics-Stil')}</span>
+        <span className="text-sm font-medium text-white">{t('appearance.lyricsStyle')}</span>
         <div className="mt-2">
           <Dropdown
             options={lyricsStyles(t)}
@@ -607,11 +603,11 @@ function AppearanceSettings({ settings, sendSetting, t }: {
 
       {/* 6. Lyrics-Groesse */}
       <div className="rounded-xl bg-white/5 border border-white/10 px-3 py-2.5">
-        <span className="text-sm font-medium text-white">{tOr(t, 'appearance.lyricsSize', 'Lyrics-Gr\u00F6\u00DFe')}</span>
+        <span className="text-sm font-medium text-white">{t('appearance.lyricsSize')}</span>
         <div className="flex gap-2 mt-2">
           {(['small', 'medium', 'large'] as const).map((s) => {
             const isActive = asStr(settings[SK.LYRICS_SIZE], 'medium') === s;
-            const labels: Record<string, string> = { small: tOr(t, 'settingsGraphicSound.lyricsSizeSmall', 'Small'), medium: tOr(t, 'settingsGraphicSound.lyricsSizeMedium', 'Normal'), large: tOr(t, 'settingsGraphicSound.lyricsSizeLarge', 'Large') };
+            const labels: Record<string, string> = { small: t('settingsGraphicSound.lyricsSizeSmall'), medium: t('settingsGraphicSound.lyricsSizeMedium'), large: t('settingsGraphicSound.lyricsSizeLarge') };
             return (
               <button
                 key={s}
@@ -646,7 +642,7 @@ function GraphicSoundSettings({ settings, sendSetting, t }: {
       {/* Master-Lautstaerke */}
       <div className="rounded-xl bg-white/5 border border-white/10 px-3 py-2.5">
         <div className="flex items-center justify-between mb-1.5">
-          <span className="text-sm font-medium text-white">{tOr(t, 'settingsGraphicSound.masterVolume', 'Master-Lautst\u00E4rke')}</span>
+          <span className="text-sm font-medium text-white">{t('settingsGraphicSound.masterVolume')}</span>
           <span className="text-xs font-mono text-cyan-400">{master}%</span>
         </div>
         <TouchSlider
@@ -654,7 +650,7 @@ function GraphicSoundSettings({ settings, sendSetting, t }: {
           min={0} max={100} step={1}
           onChange={(v) => sendSetting(SK.MASTER_VOLUME, String(v))}
         />
-        <p className="text-[11px] text-white/30 mt-1">{tOr(t, 'settingsGraphicSound.masterVolumeDesc', 'Gesamtlautst\u00E4rke der Wiedergabe w\u00E4hrend des Singens.')}</p>
+        <p className="text-[11px] text-white/30 mt-1">{t('settingsGraphicSound.masterVolumeDesc')}</p>
       </div>
 
       {/* R58: Lautstärke-Normalisierung (89 dB) ist permanent aktiv — der
@@ -663,7 +659,7 @@ function GraphicSoundSettings({ settings, sendSetting, t }: {
       {/* Preview-Lautstaerke */}
       <div className="rounded-xl bg-white/5 border border-white/10 px-3 py-2.5">
         <div className="flex items-center justify-between mb-1.5">
-          <span className="text-sm font-medium text-white">{tOr(t, 'settings.previewVolume', 'Preview-Lautst\u00E4rke')}</span>
+          <span className="text-sm font-medium text-white">{t('settings.previewVolume')}</span>
           <span className="text-xs font-mono text-cyan-400">{preview}%</span>
         </div>
         <TouchSlider
@@ -676,7 +672,7 @@ function GraphicSoundSettings({ settings, sendSetting, t }: {
       {/* Mikrofon-Empfindlichkeit */}
       <div className="rounded-xl bg-white/5 border border-white/10 px-3 py-2.5">
         <div className="flex items-center justify-between mb-1.5">
-          <span className="text-sm font-medium text-white">{tOr(t, 'settings.micSensitivity', 'Mikrofon-Empfindlichkeit')}</span>
+          <span className="text-sm font-medium text-white">{t('settings.micSensitivity')}</span>
           <span className="text-xs font-mono text-cyan-400">{mic}%</span>
         </div>
         <TouchSlider
@@ -684,12 +680,12 @@ function GraphicSoundSettings({ settings, sendSetting, t }: {
           min={0} max={100} step={1}
           onChange={(v) => sendSetting(SK.MIC_SENSITIVITY, String(v))}
         />
-        <p className="text-[11px] text-white/30 mt-1">{tOr(t, 'settings.micSensitivityDesc', 'Mikrofon-Eingangsempfindlichkeit anpassen')}</p>
+        <p className="text-[11px] text-white/30 mt-1">{t('settings.micSensitivityDesc')}</p>
       </div>
 
       {/* YouTube-Qualitaet */}
       <div className="rounded-xl bg-white/5 border border-white/10 px-3 py-2.5">
-        <span className="text-sm font-medium text-white">{tOr(t, 'settingsGraphicSound.youtubeQuality', 'YouTube-Qualit\u00E4t')}</span>
+        <span className="text-sm font-medium text-white">{t('settingsGraphicSound.youtubeQuality')}</span>
         <div className="mt-2">
           <Dropdown
             options={ytQuality(t)}
@@ -723,28 +719,28 @@ function WebcamSettingsSection({ webcam, webcamKnown, snapshotAvailable, onUpdat
 
   // Echte Desktop-Werte (webcam-types.ts): Vollbild / 20% / 30% / 40% Höhe.
   const sizeOptions = [
-    { value: 'fullscreen', label: tOr(t, 'webcamSettings.fullscreen', 'Vollbild') },
-    { value: '2:10', label: tOr(t, 'webcamSettings.smallStrip', '20%') },
-    { value: '3:10', label: tOr(t, 'webcamSettings.mediumStrip', '30%') },
-    { value: '4:10', label: tOr(t, 'webcamSettings.largeStrip', '40%') },
+    { value: 'fullscreen', label: t('webcamSettings.fullscreen') },
+    { value: '2:10', label: t('webcamSettings.smallStrip') },
+    { value: '3:10', label: t('webcamSettings.mediumStrip') },
+    { value: '4:10', label: t('webcamSettings.largeStrip') },
   ];
 
   // Echte Desktop-Positionen: Streifen oben/unten/links/rechts.
   const positionOptions = [
-    { value: 'top', label: tOr(t, 'webcamSettings.top', 'Oben') },
-    { value: 'bottom', label: tOr(t, 'webcamSettings.bottom', 'Unten') },
-    { value: 'left', label: tOr(t, 'webcamSettings.left', 'Links') },
-    { value: 'right', label: tOr(t, 'webcamSettings.right', 'Rechts') },
+    { value: 'top', label: t('webcamSettings.top') },
+    { value: 'bottom', label: t('webcamSettings.bottom') },
+    { value: 'left', label: t('webcamSettings.left') },
+    { value: 'right', label: t('webcamSettings.right') },
   ];
 
   const filterOptions = [
-    { value: 'none', label: tOr(t, 'webcamSettings.filterNone', 'Keiner') },
-    { value: 'grayscale', label: tOr(t, 'webcamSettings.filterGrayscale', 'Graustufen') },
-    { value: 'sepia', label: tOr(t, 'webcamSettings.filterSepia', 'Sepia') },
-    { value: 'contrast', label: tOr(t, 'webcamSettings.filterContrast', 'Kontrast') },
-    { value: 'brightness', label: tOr(t, 'webcamSettings.filterBrightness', 'Helligkeit') },
-    { value: 'saturate', label: tOr(t, 'webcamSettings.filterVibrant', 'Lebhaft') },
-    { value: 'blur', label: tOr(t, 'webcamSettings.filterBlur', 'Weichzeichner') },
+    { value: 'none', label: t('webcamSettings.filterNone') },
+    { value: 'grayscale', label: t('webcamSettings.filterGrayscale') },
+    { value: 'sepia', label: t('webcamSettings.filterSepia') },
+    { value: 'contrast', label: t('webcamSettings.filterContrast') },
+    { value: 'brightness', label: t('webcamSettings.filterBrightness') },
+    { value: 'saturate', label: t('webcamSettings.filterVibrant') },
+    { value: 'blur', label: t('webcamSettings.filterBlur') },
   ];
 
   // Noch keine Webcam-Config auf dem Desktop → kompakter Hinweis
@@ -755,8 +751,8 @@ function WebcamSettingsSection({ webcam, webcamKnown, snapshotAvailable, onUpdat
         <div className="rounded-xl bg-white/5 border border-white/10 px-4 py-5 text-center" data-testid="mirror-webcam-empty">
           <p className="text-sm text-white/50 leading-relaxed">
             {snapshotAvailable
-              ? tOr(t, 'mobile.mirrorSettingsWebcamNone', 'Auf dem Desktop ist noch keine Webcam eingerichtet. Aktiviere sie hier, um eine Standard-Konfiguration anzulegen.')
-              : tOr(t, 'mobile.mirrorSettingsNoSnapshot', 'Desktop-Werte noch nicht empfangen — Standardwerte werden angezeigt')}
+              ? t('mobile.mirrorSettingsWebcamNone')
+              : t('mobile.mirrorSettingsNoSnapshot')}
           </p>
           <button
             type="button"
@@ -764,7 +760,7 @@ function WebcamSettingsSection({ webcam, webcamKnown, snapshotAvailable, onUpdat
             className="mt-3 w-full rounded-xl px-4 py-3 text-sm font-semibold bg-cyan-500 text-white active:scale-[0.98] transition-transform"
             data-testid="mirror-webcam-enable"
           >
-            {tOr(t, 'webcamSettings.enableWebcam', 'Webcam aktivieren')}
+            {t('webcamSettings.enableWebcam')}
           </button>
         </div>
       </div>
@@ -775,8 +771,8 @@ function WebcamSettingsSection({ webcam, webcamKnown, snapshotAvailable, onUpdat
     <div className="flex flex-col gap-3" data-testid="mirror-webcam-section">
       {/* An / Aus */}
       <SettingToggle
-        label={tOr(t, 'webcamSettings.enableWebcam', 'Webcam aktivieren')}
-        description={tOr(t, 'webcamSettings.enableWebcamDesc', 'S\u00E4nger w\u00E4hrend des Auftritts filmen')}
+        label={t('webcamSettings.enableWebcam')}
+        description={t('webcamSettings.enableWebcamDesc')}
         value={enabled}
         onToggle={(v) => onUpdate({ enabled: v })}
         testId="mirror-webcam-toggle"
@@ -786,8 +782,8 @@ function WebcamSettingsSection({ webcam, webcamKnown, snapshotAvailable, onUpdat
         <>
           {/* Groesse */}
           <div className="rounded-xl bg-white/5 border border-white/10 px-3 py-2.5">
-            <span className="text-sm font-medium text-white">{tOr(t, 'webcamSettings.size', 'Gr\u00F6\u00DFe')}</span>
-            <p className="text-[11px] text-white/30 mt-0.5">{tOr(t, 'settingsWebcam.sizeOptionsDesc', 'Vollbild (gesamter Hintergrund) oder Overlays mit 20%, 30% bzw. 40% der Bildschirmh\u00F6he')}</p>
+            <span className="text-sm font-medium text-white">{t('webcamSettings.size')}</span>
+            <p className="text-[11px] text-white/30 mt-0.5">{t('settingsWebcam.sizeOptionsDesc')}</p>
             <div className="mt-2">
               <PillRow
                 options={sizeOptions}
@@ -800,7 +796,7 @@ function WebcamSettingsSection({ webcam, webcamKnown, snapshotAvailable, onUpdat
           {/* Position (nur im Streifen-Modus, wie Desktop) */}
           {sizeMode !== 'fullscreen' && (
             <div className="rounded-xl bg-white/5 border border-white/10 px-3 py-2.5">
-              <span className="text-sm font-medium text-white">{tOr(t, 'webcamSettings.position', 'Position')}</span>
+              <span className="text-sm font-medium text-white">{t('webcamSettings.position')}</span>
               <div className="mt-2">
                 <PillRow
                   options={positionOptions}
@@ -813,14 +809,14 @@ function WebcamSettingsSection({ webcam, webcamKnown, snapshotAvailable, onUpdat
 
           {/* Spiegeln (Selfie-Modus) */}
           <SettingToggle
-            label={tOr(t, 'webcamSettings.mirror', 'Spiegeln (Selfie-Modus)')}
+            label={t('webcamSettings.mirror')}
             value={mirrored}
             onToggle={(v) => onUpdate({ mirrored: v })}
           />
 
           {/* Filter */}
           <div className="rounded-xl bg-white/5 border border-white/10 px-3 py-2.5">
-            <span className="text-sm font-medium text-white">{tOr(t, 'webcamSettings.filter', 'Filter')}</span>
+            <span className="text-sm font-medium text-white">{t('webcamSettings.filter')}</span>
             <div className="mt-2">
               <PillRow
                 options={filterOptions}
@@ -834,7 +830,7 @@ function WebcamSettingsSection({ webcam, webcamKnown, snapshotAvailable, onUpdat
           {/* Deckkraft */}
           <div className="rounded-xl bg-white/5 border border-white/10 px-3 py-2.5">
             <div className="flex items-center justify-between mb-1.5">
-              <span className="text-sm font-medium text-white">{tOr(t, 'webcamSettings.opacity', 'Deckkraft')}</span>
+              <span className="text-sm font-medium text-white">{t('webcamSettings.opacity')}</span>
               <span className="text-xs font-mono text-cyan-400">{opacityPct}%</span>
             </div>
             <TouchSlider
@@ -848,7 +844,7 @@ function WebcamSettingsSection({ webcam, webcamKnown, snapshotAvailable, onUpdat
 
       {/* Hinweis: Wann Änderungen auf dem Desktop ankommen */}
       <p className="text-[11px] text-white/30 text-center px-2 leading-relaxed">
-        {tOr(t, 'mobile.mirrorSettingsWebcamSent', '\u00C4nderungen werden auf dem Desktop gespeichert und gelten ab dem n\u00E4chsten Song.')}
+        {t('mobile.mirrorSettingsWebcamSent')}
       </p>
     </div>
   );
@@ -862,11 +858,11 @@ function AboutSettings({ t }: { t: (_key: string) => string }) {
       <div className="rounded-xl bg-white/5 border border-white/10 px-4 py-4 text-center">
         <span className="text-3xl">{'\u{1F3B6}'}</span>
         <h3 className="text-lg font-bold text-white mt-2">AfterTen Karaoke</h3>
-        <p className="text-xs text-white/30 mt-1">{tOr(t, 'about.version', 'Version')} 1.0.0</p>
+        <p className="text-xs text-white/30 mt-1">{t('about.version')} 1.0.0</p>
       </div>
       <div className="rounded-xl bg-white/5 border border-white/10 px-4 py-3">
         <p className="text-xs text-white/40 leading-relaxed">
-          {tOr(t, 'about.description', 'Ein modernes Karaoke-Erlebnis mit Begleitung, Scoring und Party-Modi.')}
+          {t('about.description')}
         </p>
       </div>
       <div className="rounded-xl bg-white/5 border border-white/10 px-4 py-3">
@@ -913,7 +909,7 @@ function MobileSettings({ t }: { t: (_key: string) => string }) {
   return (
     <div className="flex flex-col gap-4 items-center">
       <p className="text-xs text-white/50 text-center">
-        {tOr(t, 'mobile.mirrorQRHint', 'Scanne diesen QR-Code mit einem anderen Handy, um die Companion-App zu oeffnen.')}
+        {t('mobile.mirrorQRHint')}
       </p>
 
       {/* QR Code */}
@@ -945,7 +941,7 @@ function MobileSettings({ t }: { t: (_key: string) => string }) {
 
       {!localIP && (
         <p className="text-xs text-amber-400/70 text-center">
-          {tOr(t, 'mobile.mirrorQRNoIP', 'Lokale IP konnte nicht ermittelt werden.')}
+          {t('mobile.mirrorQRNoIP')}
         </p>
       )}
 
@@ -1044,7 +1040,7 @@ export function MirrorSettingsLite({ onSendDesktopCommand, settingsSnapshot, isC
     // -------- Sub-View: eine bestimmte Sektion --------
     if (activeSection) {
       const sectionInfo = SETTINGS_SECTIONS.find((s) => s.id === activeSection);
-      const sectionLabel = sectionInfo ? tOr(t, sectionInfo.labelKey, sectionInfo.fallback) : '';
+      const sectionLabel = sectionInfo ? t(sectionInfo.labelKey) : '';
       const sectionIcon = sectionInfo?.icon || '';
 
       // Desktop-only Sektionen (komplexe Editor-/Device-Settings).
@@ -1055,7 +1051,7 @@ export function MirrorSettingsLite({ onSendDesktopCommand, settingsSnapshot, isC
         return (
           <div className="flex flex-col gap-3 px-4 pb-8">
             <SubViewHeader icon={sectionIcon} label={sectionLabel} onBack={handleBack} />
-            <DesktopOnlyHint text={tOr(t, descKey, descFallback)} />
+            <DesktopOnlyHint text={t(descKey)} />
           </div>
         );
       }
@@ -1106,7 +1102,7 @@ export function MirrorSettingsLite({ onSendDesktopCommand, settingsSnapshot, isC
             {t('mobile.mirrorSettings')}
           </h2>
           <p className="text-[11px] text-white/40 mt-0.5">
-            {tOr(t, 'mobile.mirrorSettingsSubtitle', 'Desktop-Einstellungen live vom Handy aus steuern')}
+            {t('mobile.mirrorSettingsSubtitle')}
           </p>
         </div>
 
@@ -1115,7 +1111,7 @@ export function MirrorSettingsLite({ onSendDesktopCommand, settingsSnapshot, isC
           <div className="rounded-xl bg-amber-500/10 border border-amber-400/20 px-3 py-2 flex items-center gap-2">
             <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
             <p className="text-[11px] text-amber-200/70">
-              {tOr(t, 'mobile.mirrorSettingsNoSnapshot', 'Desktop-Werte noch nicht empfangen — Standardwerte werden angezeigt')}
+              {t('mobile.mirrorSettingsNoSnapshot')}
             </p>
           </div>
         )}
@@ -1124,7 +1120,7 @@ export function MirrorSettingsLite({ onSendDesktopCommand, settingsSnapshot, isC
         {isControlling === false && (
           <div className="rounded-xl bg-white/5 border border-white/10 px-3 py-2">
             <p className="text-[11px] text-white/50">
-              {tOr(t, 'mobile.mirrorSettingsNeedControl', '\u00DCbernimm die Fernsteuerung, um \u00C4nderungen an den Desktop zu senden')}
+              {t('mobile.mirrorSettingsNeedControl')}
             </p>
           </div>
         )}

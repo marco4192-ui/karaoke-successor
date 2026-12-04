@@ -9,12 +9,6 @@ import { SongCoverTile } from './mirror-cover-tile';
 // R60/12: FilterChip jetzt geteilt (Bibliothek + Party-Setup) — vorher privat hier.
 import { FilterChip } from '../filter-chip';
 
-/** i18n with a hard fallback (mirror views load a lite dictionary — keys
- *  can be missing; then the German fallback keeps the UI usable). */
-function tOr(t: (_key: string) => string, key: string, fallback: string): string {
-  return t(key) === key ? fallback : t(key);
-}
-
 // ===================== Props =====================
 
 interface MirrorLibraryLiteProps {
@@ -127,7 +121,7 @@ function DevicePicker({
           {name && <span className="truncate text-[11px] text-white/50 max-w-[90px]">{name}</span>}
           {connectedViaCompanion && (
             <span className="shrink-0 rounded-full bg-cyan-500/15 border border-cyan-400/25 px-1.5 py-0.5 text-[9px] font-semibold text-cyan-300/90">
-              {'\u{1F4F1} '}{tOr(t, 'deviceConnectedBadge', 'verbunden')}
+              {'\u{1F4F1} '}{t('deviceConnectedBadge')}
             </span>
           )}
         </span>
@@ -145,7 +139,7 @@ function DevicePicker({
           }
         >
           <span>{'\u{1F4F1}'}</span>
-          <span>{tOr(t, 'deviceCompanion', 'Companion-App')}</span>
+          <span>{t('deviceCompanion')}</span>
         </button>
         <button
           type="button"
@@ -159,7 +153,7 @@ function DevicePicker({
           }
         >
           <span>{'\u{1F3A4}'}</span>
-          <span>{tOr(t, 'deviceMic', 'Mikrofon')}</span>
+          <span>{t('deviceMic')}</span>
         </button>
       </div>
       {/* Konkretes Desktop-Mikrofon wählen (nur im Mic-Modus) */}
@@ -171,7 +165,7 @@ function DevicePicker({
             className="mt-2 w-full appearance-none bg-white/5 border border-white/10 rounded-lg px-2.5 py-2 text-xs text-white cursor-pointer"
           >
             <option value="auto" className="bg-[#1a1a2e] text-white">
-              {tOr(t, 'deviceMicAuto', 'Mikrofon automatisch')}
+              {t('deviceMicAuto')}
             </option>
             {availableMics.map(m => (
               <option key={m.id} value={m.id} className="bg-[#1a1a2e] text-white">{m.name}</option>
@@ -179,7 +173,7 @@ function DevicePicker({
           </select>
         ) : (
           <p className="mt-2 text-[10px] text-white/30 text-center">
-            {tOr(t, 'deviceNoMics', 'Keine Desktop-Mikrofone konfiguriert — das Standard-Mikrofon wird genutzt.')}
+            {t('deviceNoMics')}
           </p>
         )
       )}
@@ -670,19 +664,19 @@ export function MirrorLibraryLite({
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center text-xl shrink-0" aria-hidden="true">🎉</div>
             <div className="flex-1 min-w-0">
               <p className="text-[10px] text-purple-300 font-semibold uppercase tracking-wider">
-                {tOr(t, 'unifiedSetup.mottoPartyLabel', 'Motto-Party')}
+                {t('unifiedSetup.mottoPartyLabel')}
               </p>
               <h4 className="text-white font-bold text-base truncate">
-                {gameState.mottoParty.name?.trim() || tOr(t, 'unifiedSetup.mottoPartyLabel', 'Motto-Party')}
+                {gameState.mottoParty.name?.trim() || t('unifiedSetup.mottoPartyLabel')}
               </h4>
               <p className="text-white/40 text-[11px] leading-snug">
-                {tOr(t, 'unifiedSetup.mottoPartySongs', '{n} von {m} Songs passen zum Motto')
+                {t('unifiedSetup.mottoPartySongs')
                   .replace('{n}', String(displaySongs.length))
                   .replace('{m}', String(songs.length))}
               </p>
             </div>
             <span className="shrink-0 rounded-full bg-purple-500/25 border border-purple-400/30 px-2 py-0.5 text-[10px] font-semibold text-purple-300">
-              🎉 {tOr(t, 'settingsMotto.activeBadge', 'Aktiv')}
+              🎉 {t('settingsMotto.activeBadge')}
             </span>
           </div>
         ) : (
@@ -715,7 +709,7 @@ export function MirrorLibraryLite({
         <div className="flex flex-wrap gap-1.5" data-testid="mirror-library-filter-row">
           {genres.length > 0 && (
             <FilterChip
-              label={tOr(t, 'mobile.filterGenreShort', 'Genre')}
+              label={t('mobile.filterGenreShort')}
               value={genreFilter}
               onChange={setGenreFilter}
               active={genreFilter !== 'all'}
@@ -731,7 +725,7 @@ export function MirrorLibraryLite({
 
           {languages.length > 1 && (
             <FilterChip
-              label={tOr(t, 'mobile.filterLanguageShort', 'Lang.')}
+              label={t('mobile.filterLanguageShort')}
               value={languageFilter}
               onChange={setLanguageFilter}
               active={languageFilter !== 'all'}
@@ -747,7 +741,7 @@ export function MirrorLibraryLite({
 
           {years.length > 0 && (
             <FilterChip
-              label={tOr(t, 'mobile.filterYearShort', 'Jahr')}
+              label={t('mobile.filterYearShort')}
               value={yearFilter}
               onChange={setYearFilter}
               active={yearFilter !== 'all'}
@@ -763,7 +757,7 @@ export function MirrorLibraryLite({
 
           {decades.length > 0 && (
             <FilterChip
-              label={tOr(t, 'mobile.filterEraShort', 'Ära')}
+              label={t('mobile.filterEraShort')}
               value={eraFilter}
               onChange={setEraFilter}
               active={eraFilter !== 'all'}
@@ -799,11 +793,11 @@ export function MirrorLibraryLite({
             <button
               onClick={() => { haptic(); setGenreFilter('all'); setLanguageFilter('all'); setYearFilter('all'); setEraFilter('all'); setFilterViral(false); }}
               className="flex-1 min-w-[56px] basis-0 flex items-center justify-center gap-1 rounded-lg px-1 py-2 text-[11px] font-medium bg-white/5 border border-white/10 text-white/50 active:scale-[0.98] transition-all"
-              aria-label={tOr(t, 'mobile.filterResetShort', 'Zurücksetzen')}
+              aria-label={t('mobile.filterResetShort')}
               data-testid="mirror-filter-reset"
             >
               <span>{'\u2715'}</span>
-              <span className="truncate">{tOr(t, 'mobile.filterResetShort', 'Reset')}</span>
+              <span className="truncate">{t('mobile.filterResetShort')}</span>
             </button>
           )}
         </div>
@@ -831,7 +825,7 @@ export function MirrorLibraryLite({
             <span className="text-3xl" aria-hidden="true">{gameState.mottoParty?.enabled ? '🎉' : '🎵'}</span>
             <p className="text-sm text-white/40 text-center">
               {gameState.mottoParty?.enabled
-                ? tOr(t, 'library.mottoNoSongs', 'Kein Song passt zum Motto — passe das Motto in den Settings an')
+                ? t('library.mottoNoSongs')
                 : (t('mobile.mirrorNoSongs') || 'Keine Songs gefunden')}
             </p>
           </div>
@@ -974,7 +968,7 @@ export function MirrorLibraryLite({
                       Ohne settingsSnapshot entfällt der Hinweis. */}
                   {settingsSnapshot?.defaultDifficulty && (
                     <span className="shrink-0 rounded-full bg-cyan-500/10 border border-cyan-400/25 px-2 py-0.5 text-[10px] font-semibold text-cyan-300/90">
-                      {'\u{1F5A5}\uFE0F '}{tOr(t, 'mobileViews.desktopDefaultDifficulty', 'Desktop-Standard')}:{' '}
+                      {'\u{1F5A5}\uFE0F '}{t('mobileViews.desktopDefaultDifficulty')}:{' '}
                       {DIFF_OPTIONS.find((d) => d.id === settingsSnapshot.defaultDifficulty)?.label || settingsSnapshot.defaultDifficulty}
                     </span>
                   )}
@@ -1028,10 +1022,10 @@ export function MirrorLibraryLite({
                   Duett; Companion vorausgewählt, wenn via Companion verbunden) */}
               <div className="mb-4 flex flex-col gap-2">
                 <h4 className="text-xs font-semibold uppercase tracking-wider text-white/40 px-1">
-                  {tOr(t, 'deviceSectionTitle', 'Gesangs-Gerät')}
+                  {t('deviceSectionTitle')}
                 </h4>
                 <DevicePicker
-                  label={tOr(t, 'deviceMe', 'Ich singe mit')}
+                  label={t('deviceMe')}
                   connectedViaCompanion
                   device={ovPlayerDevice}
                   onDeviceChange={setOvPlayerDevice}
@@ -1040,7 +1034,7 @@ export function MirrorLibraryLite({
                 />
                 {needsChallenge && ovPartnerId && (
                   <DevicePicker
-                    label={tOr(t, 'devicePartner', 'Partner singt mit')}
+                    label={t('devicePartner')}
                     name={allPartners.find(p => p.id === ovPartnerId)?.name}
                     connectedViaCompanion={opponents.some((o: { id: string }) => o.id === ovPartnerId)}
                     device={ovPartnerDevice}
@@ -1072,7 +1066,7 @@ export function MirrorLibraryLite({
                   className="w-full flex items-center justify-center gap-2.5 rounded-xl p-3.5 text-sm font-bold bg-gradient-to-r from-cyan-500/25 to-purple-500/25 border border-cyan-400/40 text-cyan-300 active:scale-[0.97] transition-all disabled:opacity-40"
                 >
                   <span className="text-base">{'\u{1F4CB}'}</span>
-                  <span>{tOr(t, 'mobileViews.queueAddAction', 'Zur Warteschlange hinzufügen')}</span>
+                  <span>{t('mobileViews.queueAddAction')}</span>
                   {ovAdding && <span className="animate-spin text-xs">{'\u23F3'}</span>}
                 </button>
 

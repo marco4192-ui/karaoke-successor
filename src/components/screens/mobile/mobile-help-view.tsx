@@ -3,12 +3,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from '@/lib/i18n/translations';
 
-// ===================== i18n-Hilfsfunktion (R33-Konvention) =====================
-// t(key) === key bedeutet "nicht übersetzt" → deutschen Fallback nutzen.
-function tOr(t: (key: string) => string, key: string, fallback: string): string {
-  return t(key) === key ? fallback : t(key);
-}
-
 // ===================== Props =====================
 
 interface MobileHelpViewProps {
@@ -388,7 +382,7 @@ export function MobileHelpView({ onClose }: MobileHelpViewProps) {
       className="fixed inset-0 z-[70] flex flex-col bg-gradient-to-br from-gray-900 via-purple-900 to-gray-900 text-white animate-[help-fade-in_0.2s_ease-out]"
       role="dialog"
       aria-modal="true"
-      aria-label={tOr(t, 'mobileHelp.title', 'Hilfe')}
+      aria-label={t('mobileHelp.title')}
     >
       {/* ===== Header ===== */}
       <div className="shrink-0 sticky top-0 z-10 bg-black/50 backdrop-blur-xl border-b border-white/10">
@@ -397,8 +391,8 @@ export function MobileHelpView({ onClose }: MobileHelpViewProps) {
             <button
               onClick={activeChapter ? backToList : onClose}
               aria-label={activeChapter
-                ? tOr(t, 'mobileTutorial.backToOverview', 'Zurück zur Übersicht')
-                : tOr(t, 'mobileHelp.close', 'Schließen')}
+                ? t('mobileTutorial.backToOverview')
+                : t('mobileHelp.close')}
               className="shrink-0 flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-lg text-white/70 active:scale-90 transition-transform"
             >
               {activeChapter ? '‹' : '✕'}
@@ -406,12 +400,12 @@ export function MobileHelpView({ onClose }: MobileHelpViewProps) {
             <div className="min-w-0">
               <h1 className="text-base font-bold text-white truncate">
                 {activeChapter
-                  ? tOr(t, activeChapter.titleKey, activeChapter.titleFallback)
-                  : tOr(t, 'mobileHelp.title', 'Hilfe')}
+                  ? t(activeChapter.titleKey)
+                  : t('mobileHelp.title')}
               </h1>
               {activeChapter && (
                 <p className="text-[11px] text-white/40">
-                  {tOr(t, 'mobileTutorial.stepOf', 'Schritt {n} von {m}')
+                  {t('mobileTutorial.stepOf')
                     .replace('{n}', String(stepIndex + 1))
                     .replace('{m}', String(totalSteps))}
                 </p>
@@ -440,7 +434,7 @@ export function MobileHelpView({ onClose }: MobileHelpViewProps) {
         <div className={`flex-1 min-h-0 ${SCROLL_AREA}`}>
           <div className="flex flex-col gap-3 px-4 py-4 pb-10">
             <p className="text-xs text-white/40 leading-relaxed px-1">
-              {tOr(t, 'mobileTutorial.intro', 'Begleitete Tutorials für die Companion-App — Kapitel für Kapitel in wenigen Minuten. Wie in der Haupt-App, nur für dein Handy.')}
+              {t('mobileTutorial.intro')}
             </p>
 
             {TUTORIAL_CHAPTERS.map((chapter, chIdx) => {
@@ -468,19 +462,19 @@ export function MobileHelpView({ onClose }: MobileHelpViewProps) {
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-2">
                       <span className="text-sm font-bold text-white truncate">
-                        {tOr(t, chapter.titleKey, chapter.titleFallback)}
+                        {t(chapter.titleKey)}
                       </span>
                       {done && <span className="shrink-0 text-xs text-emerald-400" aria-label="erledigt">✓</span>}
                     </span>
                     <span className="mt-0.5 block text-xs text-white/45 leading-snug">
-                      {tOr(t, chapter.descKey, chapter.descFallback)}
+                      {t(chapter.descKey)}
                     </span>
                     <span className="mt-1 block text-[10px] text-white/30">
-                      {tOr(t, 'mobileTutorial.stepCount', '{n} Schritte').replace('{n}', String(chapter.steps.length))}
+                      {t('mobileTutorial.stepCount').replace('{n}', String(chapter.steps.length))}
                     </span>
                   </span>
                   <span className="shrink-0 text-white/25 text-sm" aria-hidden="true">›</span>
-                  <span className="sr-only">{`${chIdx + 1}. ${tOr(t, chapter.titleKey, chapter.titleFallback)}`}</span>
+                  <span className="sr-only">{`${chIdx + 1}. ${t(chapter.titleKey)}`}</span>
                 </button>
               );
             })}
@@ -490,12 +484,12 @@ export function MobileHelpView({ onClose }: MobileHelpViewProps) {
                 onClick={resetTutorials}
                 className="mt-1 self-center rounded-full bg-white/5 border border-white/10 px-4 py-2 text-[11px] text-white/45 active:scale-95 transition-transform"
               >
-                ↺ {tOr(t, 'mobileTutorial.reset', 'Tutorials zurücksetzen')}
+                ↺ {t('mobileTutorial.reset')}
               </button>
             )}
 
             <p className="text-center text-[10px] text-white/25 px-6 pt-1 leading-relaxed">
-              {tOr(t, 'mobileHelp.localOnlyNote', 'Diese Hilfe läuft komplett auf deinem Handy — sie steuert den Desktop nicht.')}
+              {t('mobileHelp.localOnlyNote')}
             </p>
           </div>
         </div>
@@ -514,10 +508,10 @@ export function MobileHelpView({ onClose }: MobileHelpViewProps) {
                 {step.icon}
               </div>
               <h2 className="text-lg font-bold text-white leading-snug">
-                {tOr(t, step.titleKey, step.titleFallback)}
+                {t(step.titleKey)}
               </h2>
               <p className="text-sm text-white/65 leading-relaxed">
-                {tOr(t, step.bodyKey, step.bodyFallback)}
+                {t(step.bodyKey)}
               </p>
 
               {/* Mehr erfahren (aufklappbar) */}
@@ -529,7 +523,7 @@ export function MobileHelpView({ onClose }: MobileHelpViewProps) {
                     className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left"
                   >
                     <span className="text-xs font-semibold text-cyan-300">
-                      💡 {tOr(t, 'mobileTutorial.moreDetails', 'Mehr erfahren')}
+                      💡 {t('mobileTutorial.moreDetails')}
                     </span>
                     <span
                       className={'text-white/40 text-xs transition-transform duration-200 ' + (showDetails ? 'rotate-180' : '')}
@@ -546,7 +540,7 @@ export function MobileHelpView({ onClose }: MobileHelpViewProps) {
                   >
                     <div className="overflow-hidden">
                       <p className="px-4 pb-3.5 text-left text-xs text-white/55 leading-relaxed">
-                        {tOr(t, step.detailsKey, step.detailsFallback || '')}
+                        {t(step.detailsKey)}
                       </p>
                     </div>
                   </div>
@@ -575,7 +569,7 @@ export function MobileHelpView({ onClose }: MobileHelpViewProps) {
                   onClick={() => { setStepIndex(i => Math.max(0, i - 1)); setShowDetails(false); }}
                   className="flex-1 rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-sm font-semibold text-white/70 active:scale-[0.97] transition-transform"
                 >
-                  {tOr(t, 'mobileTutorial.back', 'Zurück')}
+                  {t('mobileTutorial.back')}
                 </button>
               )}
               <button
@@ -589,8 +583,8 @@ export function MobileHelpView({ onClose }: MobileHelpViewProps) {
                 }
               >
                 {isLastStep
-                  ? `✓ ${tOr(t, 'mobileTutorial.finish', 'Fertig')}`
-                  : tOr(t, 'mobileTutorial.next', 'Weiter')}
+                  ? `✓ ${t('mobileTutorial.finish')}`
+                  : t('mobileTutorial.next')}
               </button>
             </div>
           </div>

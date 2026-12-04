@@ -16,8 +16,6 @@
  * `@/lib/storage` snapshots `isBrowser` at module-load time.
  */
 
-/* eslint-disable no-restricted-syntax */
-
 if (typeof globalThis.localStorage === 'undefined') {
   const store = new Map<string, string>();
 

@@ -32,12 +32,6 @@ interface MirrorDailyLiteProps {
 
 // ===================== i18n-Hilfe =====================
 
-/** t(key) gibt den Key selbst zurück, wenn keine Übersetzung existiert. */
-function tOr(t: (key: string) => string, key: string, fallback: string): string {
-  const value = t(key);
-  return value === key ? fallback : value;
-}
-
 /** Gemeinsame Scroll-Klasse: schlanke Neon-Scrollbar (globals.css R38). */
 const SCROLL_AREA = 'overflow-y-auto overscroll-contain pr-1 kz-scroll';
 
@@ -170,13 +164,13 @@ export function MirrorDailyLite({
       <div className="flex flex-col items-center gap-3 rounded-xl border border-red-500/25 bg-red-500/10 p-5 text-center">
         <span className="text-3xl" aria-hidden>📡</span>
         <p className="text-sm text-red-300">
-          {tOr(t, 'mobile.mirrorLoadError', 'Daten konnten nicht geladen werden.')}
+          {t('mobile.mirrorLoadError')}
         </p>
         <button
           onClick={retry}
           className="min-h-[44px] rounded-lg border border-red-400/40 bg-red-500/20 px-5 py-2.5 text-sm font-semibold text-red-300 transition-transform active:scale-95"
         >
-          {tOr(t, 'mobile.mirrorRetry', 'Erneut versuchen')}
+          {t('mobile.mirrorRetry')}
         </button>
       </div>
     );
@@ -211,13 +205,13 @@ export function MirrorDailyLite({
                 </h3>
                 {slot.completed ? (
                   <span className="shrink-0 rounded border border-green-500/40 bg-green-500/20 px-1.5 py-0.5 text-[10px] font-bold text-green-300">
-                    ✓ {tOr(t, 'dailyChallengeScreen.slotDone', 'Fertig')}
+                    ✓ {t('dailyChallengeScreen.slotDone')}
                   </span>
                 ) : null}
               </div>
               {/* Ziel + XP */}
               <p className="mt-0.5 text-xs text-white/50">
-                {tOr(t, 'dailyChallengeScreen.target', 'Ziel')}:{' '}
+                {t('dailyChallengeScreen.target')}:{' '}
                 <span className="font-medium text-white/80">{targetText}</span>
                 <span className="ml-2 text-cyan-400/80">+{slot.xp} XP</span>
               </p>
@@ -227,10 +221,10 @@ export function MirrorDailyLite({
                   {DAILY_DIFFICULTIES.filter((d) => metSet.has(d.id)).map((d) => (
                     <span
                       key={d.id}
-                      title={tOr(t, 'dailyChallengeScreen.difficultyDoneHint', 'Heute auf dieser Stufe geschafft')}
+                      title={t('dailyChallengeScreen.difficultyDoneHint')}
                       className="rounded border border-green-500/30 bg-green-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-green-300"
                     >
-                      <span aria-hidden>{d.icon}</span> {tOr(t, d.labelKey, d.id)} ✓
+                      <span aria-hidden>{d.icon}</span> {t(d.labelKey)} ✓
                     </span>
                   ))}
                 </div>
@@ -241,7 +235,7 @@ export function MirrorDailyLite({
                   onClick={() => startSlot(slot.slot)}
                   className="mt-2 min-h-[44px] w-full rounded-lg border border-cyan-400/40 bg-cyan-500/20 px-3 py-2.5 text-sm font-semibold text-cyan-300 transition-transform active:scale-[0.97]"
                 >
-                  ▶ {tOr(t, 'dailyChallengeScreen.slotStart', 'Starten')}
+                  ▶ {t('dailyChallengeScreen.slotStart')}
                 </button>
               )}
             </div>
@@ -258,7 +252,7 @@ export function MirrorDailyLite({
           <div className="flex flex-col items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-6 text-center">
             <span className="text-4xl" aria-hidden>🎯</span>
             <p className="max-w-xs text-sm text-white/50">
-              {tOr(t, 'mobile.mirrorDailyNoData', 'Keine Daily-Daten für dein Profil vorhanden.')}
+              {t('mobile.mirrorDailyNoData')}
             </p>
           </div>
         );
@@ -270,7 +264,7 @@ export function MirrorDailyLite({
           <div className="flex flex-col gap-1.5 rounded-xl border border-white/10 bg-white/5 p-3">
             <div className="flex items-center justify-between text-xs">
               <span className="text-white/50">
-                {tOr(t, 'mobile.mirrorSlotsToday', '{n}/{m} Slots heute')
+                {t('mobile.mirrorSlotsToday')
                   .replace('{n}', String(completedCount))
                   .replace('{m}', String(myDaily.slots.length))}
               </span>
@@ -315,7 +309,7 @@ export function MirrorDailyLite({
           <div className="flex flex-col items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-6 text-center">
             <span className="text-4xl" aria-hidden>📅</span>
             <p className="max-w-xs text-sm text-white/50">
-              {tOr(t, 'mobile.mirrorDailyNoData', 'Keine Daily-Daten für dein Profil vorhanden.')}
+              {t('mobile.mirrorDailyNoData')}
             </p>
           </div>
         );
@@ -325,8 +319,8 @@ export function MirrorDailyLite({
         <div className="flex flex-col gap-2">
           {/* Hinweis wie am Desktop: Weeklys zählen automatisch */}
           <p className="rounded-xl border border-white/10 bg-white/5 p-3 text-xs leading-relaxed text-white/50">
-            {tOr(t, 'dailyChallengeScreen.weeklyCountsAutomatically', 'Jedes gesungene Lied zählt automatisch für die Weeklys')} ·{' '}
-            {tOr(t, 'dailyChallengeScreen.tierProgressWeek', 'Badge-Stufen diese Woche')}:{' '}
+            {t('dailyChallengeScreen.weeklyCountsAutomatically')} ·{' '}
+            {t('dailyChallengeScreen.tierProgressWeek')}:{' '}
             <span className="font-semibold text-white/80">{completedCount}/{myDaily.weekly.slots.length}</span>
           </p>
           {/* Die Weekly-Slots */}
@@ -339,20 +333,20 @@ export function MirrorDailyLite({
       <div className="flex flex-col gap-2">
         {/* Hinweis: Modi werden am Desktop gespielt */}
         <p className="rounded-xl border border-white/10 bg-white/5 p-3 text-xs leading-relaxed text-white/50">
-          {tOr(t, 'mobile.mirrorDailyModesHint', 'Challenge-Modi werden auf dem Desktop gespielt — hier siehst du den Katalog.')}
+          {t('mobile.mirrorDailyModesHint')}
         </p>
         {isControlling && (
           <button
             onClick={() => { haptic(); onSendDesktopCommand('dailyChallenge'); }}
             className="min-h-[44px] rounded-lg border border-cyan-400/40 bg-cyan-500/20 px-3 py-2.5 text-sm font-semibold text-cyan-300 transition-transform active:scale-[0.97]"
           >
-            {tOr(t, 'mobile.mirrorOpenOnDesktop', 'Auf Desktop öffnen')}
+            {t('mobile.mirrorOpenOnDesktop')}
           </button>
         )}
         {/* Katalog (read-only) */}
         {CHALLENGE_MODES.map((mode) => {
-          const name = tOr(t, mode.nameKey, mode.name);
-          const description = tOr(t, mode.descriptionKey, mode.description);
+          const name = t(mode.nameKey);
+          const description = t(mode.descriptionKey);
           const diffColor =
             mode.difficulty === 'extreme' ? 'border-red-500/40 text-red-400 bg-red-500/10'
             : mode.difficulty === 'hard' ? 'border-orange-500/40 text-orange-400 bg-orange-500/10'
@@ -385,7 +379,7 @@ export function MirrorDailyLite({
           <div className="flex flex-col items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-6 text-center">
             <span className="text-4xl" aria-hidden>🎖️</span>
             <p className="max-w-xs text-sm text-white/50">
-              {tOr(t, 'mobile.mirrorDailyNoData', 'Keine Daily-Daten für dein Profil vorhanden.')}
+              {t('mobile.mirrorDailyNoData')}
             </p>
           </div>
         );
@@ -400,20 +394,20 @@ export function MirrorDailyLite({
             <div className="rounded-xl border border-white/10 bg-white/5 p-3 text-center">
               <p className="text-2xl font-bold text-orange-400">🔥 {myDaily.streak ?? 0}</p>
               <p className="mt-0.5 text-[11px] text-white/50">
-                {tOr(t, 'dailyChallengeScreen.dayStreak', 'Tage in Folge')}
+                {t('dailyChallengeScreen.dayStreak')}
               </p>
             </div>
             <div className="rounded-xl border border-white/10 bg-white/5 p-3 text-center">
               <p className="text-2xl font-bold text-cyan-400">{myDaily.totalCompleted ?? 0}</p>
               <p className="mt-0.5 text-[11px] text-white/50">
-                {tOr(t, 'dailyChallengeScreen.completed', 'Abgeschlossen')}
+                {t('dailyChallengeScreen.completed')}
               </p>
             </div>
           </div>
 
           {unlockedCount === 0 && (
             <p className="rounded-xl border border-white/10 bg-white/5 p-3 text-center text-xs text-white/40">
-              {tOr(t, 'dailyChallengeScreen.completeForBadges', 'Schließe Herausforderungen ab, um Abzeichen zu verdienen!')}
+              {t('dailyChallengeScreen.completeForBadges')}
             </p>
           )}
 
@@ -422,7 +416,7 @@ export function MirrorDailyLite({
             {Object.values(DAILY_BADGES).map((badge) => {
               const unlockedAt = unlockedMap.get(badge.id);
               const isUnlocked = unlockedAt !== undefined;
-              const name = tOr(t, `dailyBadges.${badge.id}.name`, tOr(t, badge.nameKey, badge.name));
+              const name = t(`dailyBadges.${badge.id}.name`);
               const dateText = (() => {
                 if (!isUnlocked) return '';
                 const parsed = new Date(unlockedAt);
@@ -461,7 +455,7 @@ export function MirrorDailyLite({
         <div className="flex items-center gap-2 py-2">
           <span className="text-2xl" aria-hidden>📅</span>
           <h2 className="text-lg font-semibold text-white">
-            {tOr(t, 'mobile.mirrorDailyChallenge', 'Tägliche Herausforderung')}
+            {t('mobile.mirrorDailyChallenge')}
           </h2>
         </div>
 
@@ -470,7 +464,7 @@ export function MirrorDailyLite({
           <div className="flex flex-col items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-6 text-center">
             <span className="text-4xl" aria-hidden>👤</span>
             <p className="max-w-xs text-sm text-white/50">
-              {tOr(t, 'mobile.mirrorNoProfileLink', 'Kein Profil verknüpft. Verbinde die Companion-App mit einem Profil, um deine Daten zu sehen.')}
+              {t('mobile.mirrorNoProfileLink')}
             </p>
           </div>
         )}
@@ -484,7 +478,7 @@ export function MirrorDailyLite({
             <div className="flex gap-1.5 overflow-x-auto no-scrollbar" role="tablist">
               {DAILY_TABS.map((tab) => {
                 const isActive = activeTab === tab.id;
-                const label = tOr(t, tab.labelKey, tab.fallback);
+                const label = t(tab.labelKey);
                 return (
                   <button
                     key={tab.id}
@@ -516,7 +510,7 @@ export function MirrorDailyLite({
             {/* Steuerungs-Hinweis (nicht-steuerend: nur Anzeige) */}
             {!isControlling && (
               <p className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5 text-center text-[11px] leading-relaxed text-white/40">
-                {tOr(t, 'mobile.mirrorDailyControlHint', 'Nur Anzeige — übernimm die Steuerung, um Challenges zu starten.')}
+                {t('mobile.mirrorDailyControlHint')}
               </p>
             )}
           </>

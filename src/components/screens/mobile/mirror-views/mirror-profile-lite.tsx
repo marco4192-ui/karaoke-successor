@@ -37,12 +37,6 @@ interface MirrorProfileLiteProps {
 
 // ===================== i18n-Hilfe =====================
 
-/** t(key) gibt den Key selbst zurück, wenn keine Übersetzung existiert. */
-function tOr(t: (key: string) => string, key: string, fallback: string): string {
-  const value = t(key);
-  return value === key ? fallback : value;
-}
-
 /** Gemeinsame Scroll-Klasse: schlanke Neon-Scrollbar (globals.css R38). */
 const SCROLL_AREA = 'overflow-y-auto overscroll-contain pr-1 kz-scroll';
 
@@ -142,7 +136,7 @@ export function MirrorProfileLite({
       <div className="flex items-center gap-2 py-2">
         <span className="text-2xl" aria-hidden>👤</span>
         <h2 className="text-lg font-semibold text-white">
-          {tOr(t, 'characterScreen.title', 'Profiles')}
+          {t('characterScreen.title')}
         </h2>
       </div>
     );
@@ -159,13 +153,13 @@ export function MirrorProfileLite({
       <div className="flex flex-col items-center gap-3 rounded-xl border border-red-500/25 bg-red-500/10 p-5 text-center">
         <span className="text-3xl" aria-hidden>📡</span>
         <p className="text-sm text-red-300">
-          {tOr(t, 'mobile.mirrorLoadError', 'Daten konnten nicht geladen werden.')}
+          {t('mobile.mirrorLoadError')}
         </p>
         <button
           onClick={retry}
           className="min-h-[44px] rounded-lg border border-red-400/40 bg-red-500/20 px-5 py-2.5 text-sm font-semibold text-red-300 transition-transform active:scale-95"
         >
-          {tOr(t, 'mobile.mirrorRetry', 'Erneut versuchen')}
+          {t('mobile.mirrorRetry')}
         </button>
       </div>
     );
@@ -173,7 +167,7 @@ export function MirrorProfileLite({
     const renderProfileRow = (profile: HostProfileLite) => {
       const isActive = optimisticActive[profile.id] ?? (profile.isActive !== false);
       const isOwn = !!ownProfileId && profile.id === ownProfileId;
-      const levelLabel = tOr(t, 'playerProgression.lv', 'Lv. {n}').replace('{n}', String(profile.level ?? 1));
+      const levelLabel = t('playerProgression.lv').replace('{n}', String(profile.level ?? 1));
 
       // Innerer Zeilen-Inhalt (für Button UND reine Anzeige identisch)
       const content = (
@@ -187,7 +181,7 @@ export function MirrorProfileLite({
             style={{ backgroundColor: profile.color }}
           >
             {profile.avatar ? (
-              // eslint-disable-next-line @next/next/no-img-element -- Companion-Spiegel nutzt einfache data-URLs
+
               <img src={profile.avatar} alt={profile.name} className="h-full w-full rounded-full object-cover" />
             ) : (
               (profile.name?.[0] || '?').toUpperCase()
@@ -202,21 +196,21 @@ export function MirrorProfileLite({
               </p>
               {isOwn && (
                 <span className="shrink-0 rounded bg-cyan-500/20 px-1.5 py-0.5 text-[10px] font-bold text-cyan-300">
-                  {tOr(t, 'mobile.mirrorProfileYou', 'Du')}
+                  {t('mobile.mirrorProfileYou')}
                 </span>
               )}
             </div>
             <p className="truncate text-xs text-white/40">
               {levelLabel}
-              {typeof profile.xp === 'number' ? ` · ${profile.xp} ${tOr(t, 'playerProgression.xp', 'XP')}` : ''}
+              {typeof profile.xp === 'number' ? ` · ${profile.xp} ${t('playerProgression.xp')}` : ''}
               {typeof profile.songsPlayed === 'number' && profile.songsPlayed > 0
-                ? ` · ${profile.songsPlayed} ${tOr(t, 'mobile.mirrorSongsShort', 'Songs')}`
+                ? ` · ${profile.songsPlayed} ${t('mobile.mirrorSongsShort')}`
                 : ''}
             </p>
             <p className={'text-[11px] ' + (isActive ? 'text-green-400/70' : 'text-white/25')}>
               {isActive
-                ? tOr(t, 'mobile.mirrorProfileActive', 'Aktiv')
-                : tOr(t, 'mobile.mirrorProfileInactive', 'Inaktiv')}
+                ? t('mobile.mirrorProfileActive')
+                : t('mobile.mirrorProfileInactive')}
             </p>
           </div>
 
@@ -264,8 +258,8 @@ export function MirrorProfileLite({
             onClick={() => handleToggle(profile.id, isActive)}
             className={rowClass}
             aria-label={`${profile.name}: ${isActive
-              ? tOr(t, 'mobile.mirrorProfileActive', 'Aktiv')
-              : tOr(t, 'mobile.mirrorProfileInactive', 'Inaktiv')}`}
+              ? t('mobile.mirrorProfileActive')
+              : t('mobile.mirrorProfileInactive')}`}
           >
             {content}
           </button>
@@ -309,10 +303,10 @@ export function MirrorProfileLite({
           <div className="flex flex-col items-center gap-3 rounded-xl bg-white/5 border border-white/10 p-8">
             <span className="text-4xl" aria-hidden>👤</span>
             <h2 className="text-lg font-semibold text-white">
-              {tOr(t, 'characterScreen.title', 'Profiles')}
+              {t('characterScreen.title')}
             </h2>
             <p className="text-sm text-white/40">
-              {tOr(t, 'mobile.mirrorProfileNoProfiles', 'Keine Profile auf dem Desktop vorhanden')}
+              {t('mobile.mirrorProfileNoProfiles')}
             </p>
           </div>
         </div>
@@ -326,10 +320,10 @@ export function MirrorProfileLite({
         <div className="flex flex-col items-center gap-2 py-4">
           <span className="text-3xl" aria-hidden>👤</span>
           <h2 className="text-lg font-semibold text-white">
-            {tOr(t, 'characterScreen.title', 'Profiles')}
+            {t('characterScreen.title')}
           </h2>
           <p className="text-center text-xs text-white/40">
-            {tOr(t, 'mobile.mirrorProfileActiveCount', '{active} von {total} aktiv')
+            {t('mobile.mirrorProfileActiveCount')
               .replace('{active}', String(activeCount))
               .replace('{total}', String(profiles.length))}
           </p>
@@ -343,8 +337,8 @@ export function MirrorProfileLite({
         {/* Hinweis */}
         <p className="px-2 text-center text-[11px] leading-relaxed text-white/25">
           {isControlling
-            ? tOr(t, 'mobile.mirrorProfileSyncNote', 'Änderungen werden sofort auf dem Desktop übernommen')
-            : tOr(t, 'mobile.mirrorProfileControlHint', 'Nur Anzeige — übernimm die Steuerung, um Profile zu aktivieren oder zu deaktivieren.')}
+            ? t('mobile.mirrorProfileSyncNote')
+            : t('mobile.mirrorProfileControlHint')}
         </p>
       </div>
     );

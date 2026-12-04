@@ -49,7 +49,7 @@ export function EditorScreen({ onBack }: { onBack: () => void }) {
       }
     })();
     return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, []);
 
   // Item 4: visible loading state for library (re)loads — the Tauri folder

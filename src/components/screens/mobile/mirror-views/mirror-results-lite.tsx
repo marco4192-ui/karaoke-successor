@@ -47,12 +47,6 @@ function haptic() {
   }
 }
 
-/** i18n with a hard fallback (mirror views load a lite dictionary — keys
- *  can be missing; then the German fallback keeps the UI usable). */
-function tOr(t: (_key: string) => string, key: string, fallback: string): string {
-  return t(key) === key ? fallback : t(key);
-}
-
 /** Zulässige GameMode-Werte der HighscoreEntry-Typisierung. */
 const VALID_GAME_MODES: readonly GameMode[] = [
   'standard', 'pass-the-mic', 'companion-singalong', 'medley', 'missing-words',
@@ -99,7 +93,7 @@ export function MirrorResultsLite({ gameResults, onSendDesktopCommand, profile }
     // ── R60/4: Spieler-Identität — Merge aus Results-Payload (neu, R60:
     //    playerName/Color/Avatar/difficulty/gameMode werden vom Desktop
     //    mitgeschickt) und dem EIGENEN Companion-Profil als Fallback. ──
-    const playerName = ownEntry?.playerName || gameResults?.playerName || profile?.name || tOr(t, 'mobile.mirrorProfileYou', 'Du');
+    const playerName = ownEntry?.playerName || gameResults?.playerName || profile?.name || t('mobile.mirrorProfileYou');
     const playerColor = ownEntry?.playerColor || gameResults?.playerColor || profile?.color || '#06B6D4';
     const playerAvatar = ownEntry?.playerAvatar ?? gameResults?.playerAvatar ?? profile?.avatar ?? undefined;
     const difficulty: Difficulty = (gameResults?.difficulty && VALID_DIFFICULTIES.includes(gameResults.difficulty)
@@ -202,7 +196,7 @@ export function MirrorResultsLite({ gameResults, onSendDesktopCommand, profile }
       return {
         id: 'rival',
         playerId: opponentEntry.playerId || 'p2',
-        playerName: opponentEntry.playerName || tOr(t, 'prominentScore.player2', 'Player 2'),
+        playerName: opponentEntry.playerName || t('prominentScore.player2'),
         playerAvatar: opponentEntry.playerAvatar ?? undefined,
         playerColor: opponentEntry.playerColor || '#a78bfa',
         songId: gameResults.songId || '',
@@ -240,7 +234,7 @@ export function MirrorResultsLite({ gameResults, onSendDesktopCommand, profile }
       const b = createShareableCard(rivalOpponentEntry);
       const ok = await shareRivalScoreCard(a, b, rivalOpts);
       if (!ok) {
-        safeAlert(tOr(t, 'shareSection.sharingNotSupported', 'Teilen nicht unterstützt. Karte wurde stattdessen heruntergeladen.'));
+        safeAlert(t('shareSection.sharingNotSupported'));
         downloadRivalScoreCard(a, b, rivalOpts);
       }
     }, [scoreEntry, rivalOpponentEntry, rivalOpts, t]);
@@ -260,8 +254,8 @@ export function MirrorResultsLite({ gameResults, onSendDesktopCommand, profile }
         rivalOpts,
       );
       safeAlert(ok
-        ? tOr(t, 'shareSection.imageCopied', 'Punktekarte kopiert!')
-        : tOr(t, 'shareSection.imageCopyFailed', 'Bild kopieren fehlgeschlagen'));
+        ? t('shareSection.imageCopied')
+        : t('shareSection.imageCopyFailed'));
     }, [scoreEntry, rivalOpponentEntry, rivalOpts, t]);
 
     // Web-Share-API nur anbieten, wenn der Browser sie kennt (iOS/Android:
@@ -277,7 +271,7 @@ export function MirrorResultsLite({ gameResults, onSendDesktopCommand, profile }
       const card = createShareableCard(scoreEntry);
       const ok = await shareScoreCard(card);
       if (!ok) {
-        safeAlert(tOr(t, 'shareSection.sharingNotSupported', 'Teilen nicht unterstützt. Karte wurde stattdessen heruntergeladen.'));
+        safeAlert(t('shareSection.sharingNotSupported'));
         downloadScoreCard(card);
       }
     }, [scoreEntry, t]);
@@ -294,8 +288,8 @@ export function MirrorResultsLite({ gameResults, onSendDesktopCommand, profile }
       const card = createShareableCard(scoreEntry);
       const ok = await copyScoreImageToClipboard(card);
       safeAlert(ok
-        ? tOr(t, 'shareSection.imageCopied', 'Punktekarte kopiert!')
-        : tOr(t, 'shareSection.imageCopyFailed', 'Bild kopieren fehlgeschlagen'));
+        ? t('shareSection.imageCopied')
+        : t('shareSection.imageCopyFailed'));
     }, [scoreEntry, t]);
 
     if (!gameResults) {
@@ -369,7 +363,7 @@ export function MirrorResultsLite({ gameResults, onSendDesktopCommand, profile }
         <div className="flex flex-col gap-2 mt-2">
           {/* Hinweis: shareSection.*-Keys tragen ihre Emojis selbst (📸/🎬/📤) */}
           <p className="text-xs font-semibold uppercase tracking-wider text-white/40 px-1">
-            {tOr(t, 'shareSection.title', 'Ergebnis teilen')}
+            {t('shareSection.title')}
           </p>
           <div className="grid grid-cols-2 gap-2">
             <button
@@ -381,7 +375,7 @@ export function MirrorResultsLite({ gameResults, onSendDesktopCommand, profile }
                 'font-semibold active:scale-[0.97] transition-transform'
               }
             >
-              <span className="text-sm">{tOr(t, 'shareSection.scoreCard', 'Punktekarte')}</span>
+              <span className="text-sm">{t('shareSection.scoreCard')}</span>
             </button>
             <button
               onClick={() => { haptic(); setShareOverlay('video'); }}
@@ -392,7 +386,7 @@ export function MirrorResultsLite({ gameResults, onSendDesktopCommand, profile }
                 'font-semibold active:scale-[0.97] transition-transform'
               }
             >
-              <span className="text-sm">{tOr(t, 'shareSection.videoShort', 'Video-Short')}</span>
+              <span className="text-sm">{t('shareSection.videoShort')}</span>
             </button>
           </div>
           {/* R95/4: Rival-Card (⚔️) bei Duell/Duett — gleiche Karte wie in der
@@ -409,7 +403,7 @@ export function MirrorResultsLite({ gameResults, onSendDesktopCommand, profile }
               }
             >
               <span className="text-sm">
-                {tOr(t, 'shareSection.rivalCard', gameMode === 'duet' ? '🎤 Duett-Karte' : '⚔️ Duell-Karte')}
+                {t('shareSection.rivalCard')}
               </span>
             </button>
           )}
@@ -466,13 +460,13 @@ export function MirrorResultsLite({ gameResults, onSendDesktopCommand, profile }
               <button
                 onClick={() => { haptic(); setShareOverlay(null); }}
                 className="w-10 h-10 flex items-center justify-center rounded-full bg-white/10 text-white text-xl active:scale-95 transition-transform"
-                aria-label={tOr(t, 'mobile.mirrorCancel', 'Abbrechen')}
+                aria-label={t('mobile.mirrorCancel')}
                 data-testid="mirror-results-card-close"
               >
                 {'\u2715'}
               </button>
               <p className="text-sm font-semibold text-white">
-                {tOr(t, 'shareSection.scoreCard', 'Punktekarte')}
+                {t('shareSection.scoreCard')}
               </p>
             </div>
 
@@ -481,12 +475,12 @@ export function MirrorResultsLite({ gameResults, onSendDesktopCommand, profile }
               {cardPreviewUrl ? (
                 <img
                   src={cardPreviewUrl}
-                  alt={`${tOr(t, 'shareSection.scoreCard', 'Punktekarte')} — ${gameResults.songTitle}`}
+                  alt={`${t('shareSection.scoreCard')} — ${gameResults.songTitle}`}
                   className="max-w-full max-h-full object-contain rounded-xl border border-white/10 shadow-lg"
                 />
               ) : (
                 <p className="text-sm text-white/40 px-6 text-center">
-                  {tOr(t, 'shareSection.imageCopyFailed', 'Vorschau nicht verfügbar — nutze Download.')}
+                  {t('shareSection.imageCopyFailed')}
                 </p>
               )}
             </div>
@@ -502,7 +496,7 @@ export function MirrorResultsLite({ gameResults, onSendDesktopCommand, profile }
                     'active:scale-[0.97] transition-transform'
                   }
                 >
-                  <span>{tOr(t, 'shareSection.shareScore', 'Teilen')}</span>
+                  <span>{t('shareSection.shareScore')}</span>
                 </button>
               )}
               <button
@@ -513,7 +507,7 @@ export function MirrorResultsLite({ gameResults, onSendDesktopCommand, profile }
                   'active:scale-[0.97] transition-transform'
                 }
               >
-                <span>{tOr(t, 'shareSection.downloadCard', 'Karte herunterladen')}</span>
+                <span>{t('shareSection.downloadCard')}</span>
               </button>
               {canCopyImage && (
                 <button
@@ -524,7 +518,7 @@ export function MirrorResultsLite({ gameResults, onSendDesktopCommand, profile }
                     'active:scale-[0.97] transition-transform'
                   }
                 >
-                  <span>{tOr(t, 'shareSection.copyImage', 'Bild kopieren')}</span>
+                  <span>{t('shareSection.copyImage')}</span>
                 </button>
               )}
             </div>
@@ -541,13 +535,13 @@ export function MirrorResultsLite({ gameResults, onSendDesktopCommand, profile }
               <button
                 onClick={() => { haptic(); setShareOverlay(null); }}
                 className="w-10 h-10 flex items-center justify-center rounded-full bg-white/10 text-white text-xl active:scale-95 transition-transform"
-                aria-label={tOr(t, 'mobile.mirrorCancel', 'Abbrechen')}
+                aria-label={t('mobile.mirrorCancel')}
                 data-testid="mirror-results-rival-close"
               >
                 {'\u2715'}
               </button>
               <p className="text-sm font-semibold text-white">
-                {tOr(t, 'shareSection.rivalCard', gameMode === 'duet' ? '🎤 Duett-Karte' : '⚔️ Duell-Karte')}
+                {t('shareSection.rivalCard')}
               </p>
             </div>
 
@@ -556,12 +550,12 @@ export function MirrorResultsLite({ gameResults, onSendDesktopCommand, profile }
               {rivalPreviewUrl ? (
                 <img
                   src={rivalPreviewUrl}
-                  alt={`${tOr(t, 'shareSection.rivalCard', 'Duell-Karte')} — ${gameResults.songTitle}`}
+                  alt={`${t('shareSection.rivalCard')} — ${gameResults.songTitle}`}
                   className="max-w-full max-h-full object-contain rounded-xl border border-white/10 shadow-lg"
                 />
               ) : (
                 <p className="text-sm text-white/40 px-6 text-center">
-                  {tOr(t, 'shareSection.imageCopyFailed', 'Vorschau nicht verfügbar — nutze Download.')}
+                  {t('shareSection.imageCopyFailed')}
                 </p>
               )}
             </div>
@@ -577,7 +571,7 @@ export function MirrorResultsLite({ gameResults, onSendDesktopCommand, profile }
                     'active:scale-[0.97] transition-transform'
                   }
                 >
-                  <span>{tOr(t, 'shareSection.shareScore', 'Teilen')}</span>
+                  <span>{t('shareSection.shareScore')}</span>
                 </button>
               )}
               <button
@@ -588,7 +582,7 @@ export function MirrorResultsLite({ gameResults, onSendDesktopCommand, profile }
                   'active:scale-[0.97] transition-transform'
                 }
               >
-                <span>{tOr(t, 'shareSection.downloadCard', 'Karte herunterladen')}</span>
+                <span>{t('shareSection.downloadCard')}</span>
               </button>
               {canCopyImage && (
                 <button
@@ -599,7 +593,7 @@ export function MirrorResultsLite({ gameResults, onSendDesktopCommand, profile }
                     'active:scale-[0.97] transition-transform'
                   }
                 >
-                  <span>{tOr(t, 'shareSection.copyImage', 'Bild kopieren')}</span>
+                  <span>{t('shareSection.copyImage')}</span>
                 </button>
               )}
             </div>
@@ -618,13 +612,13 @@ export function MirrorResultsLite({ gameResults, onSendDesktopCommand, profile }
               <button
                 onClick={() => { haptic(); setShareOverlay(null); }}
                 className="w-10 h-10 flex items-center justify-center rounded-full bg-white/10 text-white text-xl active:scale-95 transition-transform"
-                aria-label={tOr(t, 'mobile.mirrorCancel', 'Abbrechen')}
+                aria-label={t('mobile.mirrorCancel')}
                 data-testid="mirror-results-video-close"
               >
                 {'\u2715'}
               </button>
               <p className="text-sm font-semibold text-white">
-                {tOr(t, 'shareSection.videoShort', 'Video-Short')}
+                {t('shareSection.videoShort')}
               </p>
             </div>
 
@@ -643,7 +637,7 @@ export function MirrorResultsLite({ gameResults, onSendDesktopCommand, profile }
 
             {/* Rechtlicher Hinweis — Video-Shorts sind immer stumm (wie Desktop) */}
             <p className="shrink-0 text-[10px] leading-snug text-white/40 text-center px-4 pt-2 pb-6 border-t border-white/10">
-              {tOr(t, 'shareSection.noAudioNote', '🔇 Video-Shorts werden zum Schutz vor Urheberrechtsverletzungen ohne Sound erstellt. Musik kannst du in der Social-Media-App wieder hinzufügen.')}
+              {t('shareSection.noAudioNote')}
             </p>
           </div>
         )}

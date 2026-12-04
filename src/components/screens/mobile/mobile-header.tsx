@@ -1,7 +1,6 @@
 'use client';
 
 import { useTranslation } from '@/lib/i18n/translations';
-import { tOr } from '@/lib/i18n/t-or';
 import type { MobileProfile } from './mobile-types';
 import type { PitchData } from './mobile-types';
 
@@ -58,8 +57,8 @@ export function MobileHeader({
           <button
             onClick={onOpenHelp}
             className="relative flex items-center justify-center w-8 h-8 rounded-full bg-white/10 active:scale-90 transition-transform font-bold text-sm"
-            title={tOr(t, 'mobileHelp.title', 'Hilfe')}
-            aria-label={tOr(t, 'mobileHelp.title', 'Hilfe')}
+            title={t('mobileHelp.title')}
+            aria-label={t('mobileHelp.title')}
           >
             ?
           </button>

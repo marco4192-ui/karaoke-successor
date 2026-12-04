@@ -30,6 +30,13 @@ export interface PassTheMicRoundResult {
   playerScores: Record<string, { score: number; notesHit: number; notesMissed: number; maxCombo: number }>;
 }
 
+/**
+ * Which pause/leave dialog is currently active (desktop-internal mirror is
+ * kept in karaoke-app; 'song-end-early' is a CPTM-internal signal that is
+ * never mirrored to companions).
+ */
+export type PauseDialogAction = null | 'song-pause' | 'party-leave' | 'song-end-early';
+
 export interface PartyStore {
   // Tournament
   tournamentBracket: TournamentBracket | null;
@@ -159,8 +166,8 @@ export interface PartyStore {
   setSetupDraft: (_draft: import('@/components/game/unified-party-setup.types').PartySetupDraft | null) => void;
 
   // Pause / Leave dialog management (shared between page.tsx and party components)
-  pauseDialogAction: null | 'song-pause' | 'party-leave' | 'song-end-early';
-  setPauseDialogAction: (_action: null | 'song-pause' | 'party-leave' | 'song-end-early') => void;
+  pauseDialogAction: PauseDialogAction;
+  setPauseDialogAction: (_action: PauseDialogAction) => void;
 
   // Flag set by party mode components to indicate a song is currently playing
   // (used by page.tsx to decide which dialog to show on Escape)

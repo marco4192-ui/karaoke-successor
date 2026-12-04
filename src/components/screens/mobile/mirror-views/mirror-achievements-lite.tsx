@@ -33,12 +33,6 @@ interface MirrorAchievementsLiteProps {
 
 // ===================== i18n-Hilfe =====================
 
-/** t(key) gibt den Key selbst zurück, wenn keine Übersetzung existiert. */
-function tOr(t: (key: string) => string, key: string, fallback: string): string {
-  const value = t(key);
-  return value === key ? fallback : value;
-}
-
 // ===================== Filter-Definitionen =====================
 
 type StatusFilter = 'all' | 'unlocked' | 'locked';
@@ -170,20 +164,20 @@ export function MirrorAchievementsLite({
       <div className="flex flex-col items-center gap-3 rounded-xl border border-red-500/25 bg-red-500/10 p-5 text-center">
         <span className="text-3xl" aria-hidden>📡</span>
         <p className="text-sm text-red-300">
-          {tOr(t, 'mobile.mirrorLoadError', 'Daten konnten nicht geladen werden.')}
+          {t('mobile.mirrorLoadError')}
         </p>
         <button
           onClick={retry}
           className="min-h-[44px] rounded-lg border border-red-400/40 bg-red-500/20 px-5 py-2.5 text-sm font-semibold text-red-300 transition-transform active:scale-95"
         >
-          {tOr(t, 'mobile.mirrorRetry', 'Erneut versuchen')}
+          {t('mobile.mirrorRetry')}
         </button>
       </div>
     );
 
     const renderProfileCard = () => {
       if (!ownProfile) return null;
-      const levelLabel = tOr(t, 'playerProgression.lv', 'Lv. {n}').replace('{n}', String(ownProfile.level ?? 1));
+      const levelLabel = t('playerProgression.lv').replace('{n}', String(ownProfile.level ?? 1));
       return (
         <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-gradient-to-r from-purple-500/15 to-pink-500/10 p-3">
           {/* Avatar / Initialen */}
@@ -192,7 +186,7 @@ export function MirrorAchievementsLite({
             style={{ backgroundColor: ownProfile.color }}
           >
             {ownProfile.avatar ? (
-              // eslint-disable-next-line @next/next/no-img-element -- Companion-Spiegel nutzt einfache data-URLs
+
               <img src={ownProfile.avatar} alt={ownProfile.name} className="h-full w-full rounded-full object-cover" />
             ) : (
               (ownProfile.name?.[0] || '?').toUpperCase()
@@ -202,14 +196,14 @@ export function MirrorAchievementsLite({
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold text-white">{ownProfile.name}</p>
             <p className="text-xs text-cyan-300">
-              {levelLabel} · {ownProfile.xp ?? 0} {tOr(t, 'playerProgression.xp', 'XP')}
+              {levelLabel} · {ownProfile.xp ?? 0} {t('playerProgression.xp')}
             </p>
           </div>
           {/* Fortschritt */}
           <div className="shrink-0 text-right">
             <p className="text-lg font-bold text-yellow-400">{unlockedCount}/{totalCount}</p>
             <p className="text-[10px] uppercase tracking-wide text-white/40">
-              {tOr(t, 'achievementsScreen.unlocked', 'Freigeschaltet')}
+              {t('achievementsScreen.unlocked')}
             </p>
           </div>
         </div>
@@ -222,10 +216,10 @@ export function MirrorAchievementsLite({
         <div className="flex flex-col gap-1.5 rounded-xl border border-white/10 bg-white/5 p-3">
           <div className="flex items-center justify-between text-xs">
             <span className="font-semibold text-yellow-400">
-              {unlockedCount}/{totalCount} {tOr(t, 'achievementsScreen.unlocked', 'Freigeschaltet')}
+              {unlockedCount}/{totalCount} {t('achievementsScreen.unlocked')}
             </span>
             <span className="text-white/50">
-              {totalXP} {tOr(t, 'achievementsScreen.xpEarned', 'XP verdient')}
+              {totalXP} {t('achievementsScreen.xpEarned')}
             </span>
             <span className="text-purple-300">{completionPct}%</span>
           </div>
@@ -247,7 +241,7 @@ export function MirrorAchievementsLite({
         <div className="flex items-center gap-2 py-2">
           <span className="text-2xl" aria-hidden>🏅</span>
           <h2 className="text-lg font-semibold text-white">
-            {tOr(t, 'mobile.mirrorAchievements', 'Erfolge')}
+            {t('mobile.mirrorAchievements')}
           </h2>
         </div>
 
@@ -262,7 +256,7 @@ export function MirrorAchievementsLite({
               <div className="flex flex-col items-center gap-3 rounded-xl border border-white/10 bg-white/5 p-6 text-center">
                 <span className="text-4xl" aria-hidden>👤</span>
                 <p className="max-w-xs text-sm text-white/50">
-                  {tOr(t, 'mobile.mirrorNoProfileLink', 'Kein Profil verknüpft. Verbinde die Companion-App mit einem Profil, um deine Daten zu sehen.')}
+                  {t('mobile.mirrorNoProfileLink')}
                 </p>
               </div>
             )}
@@ -272,7 +266,7 @@ export function MirrorAchievementsLite({
               <div className="flex flex-col items-center gap-3 rounded-xl border border-amber-500/25 bg-amber-500/10 p-6 text-center">
                 <span className="text-4xl" aria-hidden>🏅</span>
                 <p className="max-w-xs text-sm text-amber-200/80">
-                  {tOr(t, 'mobile.mirrorProfileMissing', 'Dein Profil wurde auf dem Desktop nicht gefunden. Deine Erfolge erscheinen hier, sobald das Desktop-Profil synchronisiert ist.')}
+                  {t('mobile.mirrorProfileMissing')}
                 </p>
               </div>
             )}
@@ -287,7 +281,7 @@ export function MirrorAchievementsLite({
                 <div className="flex gap-2">
                   {STATUS_FILTERS.map((f) => {
                     const isActive = statusFilter === f.id;
-                    const label = tOr(t, f.labelKey, f.fallback);
+                    const label = t(f.labelKey);
                     return (
                       <button
                         key={f.id}
@@ -309,7 +303,7 @@ export function MirrorAchievementsLite({
                 <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
                   {CATEGORY_FILTERS.map((c) => {
                     const isActive = categoryFilter === c.id;
-                    const label = tOr(t, c.labelKey, c.fallback);
+                    const label = t(c.labelKey);
                     return (
                       <button
                         key={c.id}
@@ -333,16 +327,16 @@ export function MirrorAchievementsLite({
                     <div className="flex flex-col items-center gap-2 py-10 text-center">
                       <span className="text-4xl" aria-hidden>🔍</span>
                       <p className="text-sm text-white/40">
-                        {tOr(t, 'achievementsScreen.noMatches', 'Keine Erfolge für diese Filter')}
+                        {t('achievementsScreen.noMatches')}
                       </p>
                     </div>
                   ) : (
                     filteredAchievements.map((achievement) => {
                       const isUnlocked = unlockedIds.has(achievement.id);
                       const rarityColor = getRarityColor(achievement.rarity);
-                      const name = tOr(t, achievement.nameKey, achievement.name);
-                      const description = tOr(t, achievement.descriptionKey, achievement.description);
-                      const rarityLabel = tOr(t, `achievements.${achievement.rarity}`, achievement.rarity);
+                      const name = t(`achievements.${achievement.id}.name`);
+                      const description = t(`achievements.${achievement.id}.description`);
+                      const rarityLabel = t(`achievements.${achievement.rarity}`);
                       return (
                         <div
                           key={achievement.id}
@@ -363,7 +357,7 @@ export function MirrorAchievementsLite({
                               {achievement.icon}
                             </span>
                             {!isUnlocked && (
-                              <span className="absolute -bottom-1.5 -right-2 text-[11px]" aria-label={tOr(t, 'achievementsScreen.locked', 'Gesperrt')}>🔒</span>
+                              <span className="absolute -bottom-1.5 -right-2 text-[11px]" aria-label={t('achievementsScreen.locked')}>🔒</span>
                             )}
                           </div>
 
@@ -392,7 +386,7 @@ export function MirrorAchievementsLite({
                               </span>
                               {isUnlocked && (
                                 <span className="rounded bg-green-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-green-400">
-                                  ✓ {tOr(t, 'achievements.unlocked', 'Freigeschaltet')}
+                                  ✓ {t('achievements.unlocked')}
                                 </span>
                               )}
                             </div>
@@ -406,7 +400,7 @@ export function MirrorAchievementsLite({
                 {/* Hinweis bei 0 freigeschalteten Erfolgen */}
                 {unlockedCount === 0 && (
                   <p className="text-center text-xs text-white/30">
-                    {tOr(t, 'achievements.playToUnlock', 'Spiele Songs um Erfolge freizuschalten!')}
+                    {t('achievements.playToUnlock')}
                   </p>
                 )}
               </>
@@ -423,7 +417,7 @@ export function MirrorAchievementsLite({
             'active:scale-[0.97] transition-transform'
           }
         >
-          {tOr(t, 'mobile.mirrorOpenOnDesktop', 'Auf Desktop öffnen')}
+          {t('mobile.mirrorOpenOnDesktop')}
         </button>
       </div>
     );

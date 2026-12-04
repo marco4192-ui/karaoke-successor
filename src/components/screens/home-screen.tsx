@@ -443,7 +443,6 @@ export function HomeScreen({ onNavigate, onLaunchMode }: HomeScreenProps) {
             keyed from the brand image). Replaces icon box + gradient title.
             The h1 stays for semantics/screen readers (and the i18n title).
             R92: swaps with the active theme's color variant. */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={lockupSrc}
           alt={t('home.title')}
