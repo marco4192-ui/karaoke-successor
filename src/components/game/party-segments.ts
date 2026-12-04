@@ -102,11 +102,12 @@ export function generateBalancedPartySegments(
 
   // ── Phrase-boundary candidates (lyric-line ends with the pause after) ──
   const lineEnds: Array<{ time: number; gapAfter: number }> = [];
-  for (let i = 0; i < (song.lyrics ?? []).length; i++) {
-    const line = song.lyrics![i];
+  const lyrics = song.lyrics ?? [];
+  for (let i = 0; i < lyrics.length; i++) {
+    const line = lyrics[i];
     if (line.endTime <= 0) continue;
-    const gapAfter = i < song.lyrics!.length - 1
-      ? Math.max(0, song.lyrics![i + 1].startTime - line.endTime)
+    const gapAfter = i < lyrics.length - 1
+      ? Math.max(0, lyrics[i + 1].startTime - line.endTime)
       : 0;
     lineEnds.push({ time: line.endTime, gapAfter });
   }

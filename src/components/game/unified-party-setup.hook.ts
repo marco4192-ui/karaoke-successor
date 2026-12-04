@@ -757,6 +757,10 @@ export function usePartySetup({
       }
       return;
     }
+    // Invariant: readyToPlay → songReady → songSelection is set (every
+    // songReady path checks it). Explicit guard replaces the former
+    // songSelection! non-null assertion below.
+    if (!songSelection) return;
 
     const result: GameSetupResult = {
       mode: gameMode,
@@ -781,7 +785,7 @@ export function usePartySetup({
           ),
         } : {}),
       } as GameModeSettingsMap[typeof gameMode],
-      songSelection: songSelection!,
+      songSelection,
       difficulty,
       inputMode: derivedInputMode,
       selectedSong: songSelection === 'library' || songSelection === 'vote' ? resolvedSong : null,

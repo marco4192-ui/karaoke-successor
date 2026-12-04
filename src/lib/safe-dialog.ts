@@ -22,10 +22,12 @@ try {
     iframe.style.cssText = 'position:fixed;width:0;height:0;border:none;opacity:0;pointer-events:none;';
     iframe.setAttribute('aria-hidden', 'true');
     document.head.appendChild(iframe);
-    const win = iframe.contentWindow!;
-    _originalAlert = win.alert.bind(win);
-    _originalConfirm = win.confirm.bind(win);
-    _originalPrompt = win.prompt.bind(win);
+    const win = iframe.contentWindow;
+    if (win) {
+      _originalAlert = win.alert.bind(win);
+      _originalConfirm = win.confirm.bind(win);
+      _originalPrompt = win.prompt.bind(win);
+    }
     // Intentionally keep iframe in DOM — do NOT removeChild
   }
 } catch {

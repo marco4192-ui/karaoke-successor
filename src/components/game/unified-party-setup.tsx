@@ -135,6 +135,9 @@ export function UnifiedPartySetup({
     // Logik (400 ms, deps nur bei echten Änderungen) verhindert Spam.
     const connectedIds = connectedKey ? connectedKey.split(',') : [];
     const timer = setTimeout(() => {
+      // Alias once — replaces the former (preSelectedSong ?? resolvedSong)!
+      // non-null assertions in the selectedSong payload below.
+      const selectedSongInfo = preSelectedSong ?? resolvedSong;
       const payload = {
         partySetupState: {
           selectedPlayers: selectedPlayers.map(pid => {
@@ -155,8 +158,8 @@ export function UnifiedPartySetup({
           difficulty,
           settings,
           songSelection: songSelection ?? undefined,
-          selectedSong: (preSelectedSong ?? resolvedSong)
-            ? { id: (preSelectedSong ?? resolvedSong)!.id, title: (preSelectedSong ?? resolvedSong)!.title, artist: (preSelectedSong ?? resolvedSong)!.artist }
+          selectedSong: selectedSongInfo
+            ? { id: selectedSongInfo.id, title: selectedSongInfo.title, artist: selectedSongInfo.artist }
             : null,
           filterGenre,
           filterLanguage,

@@ -304,10 +304,10 @@ export function VideoSyncOverlay({
               onError={() => console.warn('[VideoSyncOverlay] Video failed to load:', html5Src)}
             />
           )}
-          {isYouTube && (
+          {ytId && (
             <YouTubePlayer
               ref={ytRef}
-              videoId={ytId!}
+              videoId={ytId}
               videoGap={0}
               isPlaying={isPlaying}
               startTime={0}

@@ -32,6 +32,13 @@ interface CompanionSocket extends Socket {
 // ─── Socket.IO Server Instance ───
 let io: SocketIOServer | null = null;
 
+/** Broadcast to all companions — no-op while the server is not initialized
+ *  (io null: there are no sockets to reach anyway). Replaces the previous
+ *  `emitToCompanions(...)` non-null assertions. */
+function emitToCompanions(event: string, payload: unknown): void {
+  io?.to('companions').emit(event, payload);
+}
+
 /** Connected Desktop host sockets.
  *
  * R33/P1 FIX: The desktop app opens MULTIPLE Socket.IO connections that all
@@ -215,7 +222,7 @@ export function initSocketIO(httpServer: HTTPServer): SocketIOServer {
       mutableState.gameState = { ...mutableState.gameState, ...data.gameState };
 
       // Push to all companions instantly
-      io!.to('companions').emit('gamestate', {
+      emitToCompanions('gamestate', {
         gameState: {
           ...mutableState.gameState,
           queueLength: mutableState.songQueue.filter(q => q.status === 'pending').length,
@@ -231,7 +238,7 @@ export function initSocketIO(httpServer: HTTPServer): SocketIOServer {
       (mutableState.gameState as unknown as Record<string, unknown>).difficulty = data.difficulty;
 
       // Push to all companions
-      io!.to('companions').emit('difficulty', { difficulty: data.difficulty });
+      emitToCompanions('difficulty', { difficulty: data.difficulty });
       // eslint-disable-next-line no-console
       console.log(`[Socket.IO] Difficulty pushed: ${data.difficulty}`);
     });
@@ -243,7 +250,7 @@ export function initSocketIO(httpServer: HTTPServer): SocketIOServer {
       (mutableState.gameState as unknown as Record<string, unknown>).isPlaying = !data.isPaused;
       (mutableState.gameState as unknown as Record<string, unknown>).pauseInitiator = data.pauseInitiator;
 
-      io!.to('companions').emit('pause-state', data);
+      emitToCompanions('pause-state', data);
     });
 
     socket.on('host:dialog', (data: { dialog: string | null; dialogData?: Record<string, unknown> }) => {
@@ -252,14 +259,14 @@ export function initSocketIO(httpServer: HTTPServer): SocketIOServer {
 
       (mutableState.gameState as unknown as Record<string, unknown>).desktopDialog = data.dialog;
 
-      io!.to('companions').emit('desktop-dialog', data);
+      emitToCompanions('desktop-dialog', data);
     });
 
     socket.on('host:party-leave', (data: { show: boolean }) => {
       // Desktop pushes party-leave overlay to companions
       if (!(socket as HostSocket)._isHost) return;
 
-      io!.to('companions').emit('party-leave', data);
+      emitToCompanions('party-leave', data);
     });
 
     socket.on('host:ptm-phase', (data: { phase: string; introData?: Record<string, unknown> }) => {
@@ -271,7 +278,7 @@ export function initSocketIO(httpServer: HTTPServer): SocketIOServer {
         (mutableState.gameState as unknown as Record<string, unknown>).ptmIntroData = data.introData;
       }
 
-      io!.to('companions').emit('ptm-phase', data);
+      emitToCompanions('ptm-phase', data);
     });
 
     // ─── Companion Events ───
@@ -514,7 +521,7 @@ export function initSocketIO(httpServer: HTTPServer): SocketIOServer {
   // ─── Subscribe to events from API routes ───
   // When Desktop POSTs gamestate via HTTP, also push via Socket.IO
   mobileEvents.on(EVENTS.GAMESTATE_UPDATE, (data: { gameState: Record<string, unknown> }) => {
-    io!.to('companions').emit('gamestate', {
+    emitToCompanions('gamestate', {
       gameState: {
         ...data.gameState,
         queueLength: mutableState.songQueue.filter(q => q.status === 'pending').length,
@@ -523,7 +530,7 @@ export function initSocketIO(httpServer: HTTPServer): SocketIOServer {
   });
 
   mobileEvents.on(EVENTS.DIFFICULTY_UPDATE, (data: { difficulty: 'easy' | 'medium' | 'hard' }) => {
-    io!.to('companions').emit('difficulty', data);
+    emitToCompanions('difficulty', data);
   });
 
   // R33/P16+: Desktop pushed a CHANGED settings snapshot (dedicated push-on-
@@ -531,26 +538,26 @@ export function initSocketIO(httpServer: HTTPServer): SocketIOServer {
   // companion so open Settings mirrors update instantly. Companions that
   // (re)connect later PULL it via GET action=settingssnapshot instead.
   mobileEvents.on(EVENTS.SETTINGS_SNAPSHOT, (data: { snapshot: Record<string, unknown> }) => {
-    io!.to('companions').emit('settings-snapshot', data);
+    emitToCompanions('settings-snapshot', data);
   });
 
   // Desktop pushes live Battle-Royale singing feedback (per-player
   // pitch/hit/miss monitor, ~2 Hz) → straight through to the companions.
   // Ephemeral data — nothing is persisted in mutableState.
   mobileEvents.on(EVENTS.BR_SINGING_UPDATE, (data: { players: unknown[]; serverTime: number }) => {
-    io!.to('companions').emit('br-singing', data);
+    emitToCompanions('br-singing', data);
   });
 
   mobileEvents.on(EVENTS.DESKTOP_DIALOG, (data: { dialog: string | null; dialogData?: Record<string, unknown> }) => {
-    io!.to('companions').emit('desktop-dialog', data);
+    emitToCompanions('desktop-dialog', data);
   });
 
   mobileEvents.on(EVENTS.PARTY_LEAVE, (data: { show: boolean }) => {
-    io!.to('companions').emit('party-leave', data);
+    emitToCompanions('party-leave', data);
   });
 
   mobileEvents.on(EVENTS.PAUSE_STATE, (data: { isPaused: boolean; pauseInitiator: string | null }) => {
-    io!.to('companions').emit('pause-state', data);
+    emitToCompanions('pause-state', data);
   });
 
   // R34: A companion's profile was assigned/cleared server-side (party setup

@@ -79,10 +79,11 @@ export function BattleRoyaleGameView({ game, songs, onUpdateGame, onEndGame, onB
 
   // Winner celebration
   if (game.status === 'completed' && game.winner) {
+    const winner = game.winner; // alias — narrows into the reduce callback
     // R19 (per-round scores): the winner's best single round — replaces the
     // meaningless cumulative "Final Score" (the last round can be 0).
     const winnerBestRoundScore = game.rounds.reduce(
-      (best, r) => Math.max(best, r.roundScoreDeltas[game.winner!.id] ?? 0),
+      (best, r) => Math.max(best, r.roundScoreDeltas[winner.id] ?? 0),
       0,
     );
     return (

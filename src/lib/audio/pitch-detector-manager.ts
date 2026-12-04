@@ -131,10 +131,14 @@ export class PitchDetectorManager {
    * Re-run after every add/remove of a local player.
    */
   private updateDetectorStrides(): void {
-    const localPlayers = Array.from(this.players.values()).filter(p => p.type === 'local' && p.detector);
+    // Type predicate narrows detector to non-null (replaces the former
+    // p.detector! non-null assertion — the filter condition is the guard).
+    const localPlayers = Array.from(this.players.values()).filter(
+      (p): p is ManagedPlayer & { detector: PitchDetector } => p.type === 'local' && p.detector !== null,
+    );
     const stride = 1;
     localPlayers.forEach((p) => {
-      p.detector!.setFrameStride(stride, 0);
+      p.detector.setFrameStride(stride, 0);
     });
   }
 

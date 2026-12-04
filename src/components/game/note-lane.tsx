@@ -180,10 +180,15 @@ const CurrentLyrics = React.memo(function CurrentLyrics({
   if (!currentLine) return null;
 
   // Missing-words mode: replace hidden words with underscores
-  const isMissingWords = gameMode === 'missing-words' && missingWordsIndices && missingWordsIndices.length > 0;
+  // Narrowed alias (replaces the former missingWordsIndices! assertions —
+  // isMissingWords guarantees non-null AND non-empty)
+  const mwIndices = gameMode === 'missing-words' && missingWordsIndices && missingWordsIndices.length > 0
+    ? missingWordsIndices
+    : null;
+  const isMissingWords = mwIndices !== null;
   const isHardcoreMW = isMissingWords && hardcoreMissingWords;
   // Entire line is a hidden passage → show fully blanked
-  const isLineHidden = isMissingWords && missingWordsIndices!.includes(currentLine.startTime);
+  const isLineHidden = isMissingWords && mwIndices.includes(currentLine.startTime);
 
   let displayText: string;
   if (isLineHidden) {
@@ -192,7 +197,7 @@ const CurrentLyrics = React.memo(function CurrentLyrics({
   } else if (isMissingWords) {
     // Individual words hidden — replace only matching notes
     displayText = currentLine.notes.map(n => {
-      if (missingWordsIndices!.includes(n.startTime)) {
+      if (mwIndices.includes(n.startTime)) {
         return n.lyric.replace(/[^-\s]/g, '_');
       }
       return n.lyric;

@@ -119,18 +119,18 @@ export function PartyStartingScreen({
               <div className="absolute -inset-y-4 w-16 rotate-12 bg-white/15 blur-md" style={{ left: '55%' }} />
             </div>
             <div className="relative text-xs text-white/80 uppercase tracking-[0.2em] mb-1">{t('partyStarting.song')}</div>
-            {showSong ? (
+            {song ? (
               <>
-                <div className="relative text-xl font-bold text-white truncate">🎵 {song!.title}</div>
-                <div className="relative text-sm text-white/75 truncate">{song!.artist}</div>
+                <div className="relative text-xl font-bold text-white truncate">🎵 {song.title}</div>
+                <div className="relative text-sm text-white/75 truncate">{song.artist}</div>
               </>
             ) : (
               <div className="relative text-lg font-bold text-white">🎵 {songLabel}</div>
             )}
           </div>
         )}
-        {showSong && song!.duration > 0 && (
-          <p className="text-white/40 text-xs mb-4 -mt-2">{formatDuration(song!.duration)} {t('partyStarting.minutes')}</p>
+        {song && song.duration > 0 && (
+          <p className="text-white/40 text-xs mb-4 -mt-2">{formatDuration(song.duration)} {t('partyStarting.minutes')}</p>
         )}
 
         {/* Participants */}

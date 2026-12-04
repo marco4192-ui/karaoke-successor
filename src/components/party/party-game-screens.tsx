@@ -713,7 +713,11 @@ export function PartyGameScreens({ screen, setScreen }: PartyGameScreensProps) {
       )}
 
       {/* Tournament Song Voting Overlay (#8) — unified design (VS header, animated cards, keyboard picking) */}
-      {tournamentVotingActive && party.tournamentVotingSongs.length > 0 && party.tournamentVotingMatch && (
+      {tournamentVotingActive && party.tournamentVotingSongs.length > 0 && party.tournamentVotingMatch ? (() => {
+        // Alias — narrows into the onPick callback (replaces the former
+        // party.tournamentVotingMatch! non-null assertion)
+        const votingMatch = party.tournamentVotingMatch;
+        return (
         <TournamentSongVoteOverlay
           match={party.tournamentVotingMatch}
           roundLabel={t('tournament.roundOfOf')
@@ -725,7 +729,7 @@ export function PartyGameScreens({ screen, setScreen }: PartyGameScreensProps) {
             party.setTournamentVotingSongs([]);
             party.setTournamentVotedSong(song);
             party.addTournamentUsedSongId(song.id);
-            startMatchWithMicOverlay(party.tournamentVotingMatch!, song);
+            startMatchWithMicOverlay(votingMatch, song);
           }}
           onSkip={() => {
             setTournamentVotingActive(false);
@@ -733,7 +737,7 @@ export function PartyGameScreens({ screen, setScreen }: PartyGameScreensProps) {
             party.setTournamentVotingMatch(null);
           }}
         />
-      )}
+        ); })() : null}
 
       {/* Tournament Game Screen */}
       {screen === 'tournament-game' && party.tournamentBracket && !showTournamentResults && (

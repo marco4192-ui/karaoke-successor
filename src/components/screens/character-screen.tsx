@@ -99,19 +99,22 @@ export function CharacterScreen() {
 
     // Background registration of the optional online account
     if (options.auth && options.storageMode === 'online' && onlineEnabled) {
+      // Alias — narrows into the async closure (replaces the former
+      // options.auth! non-null assertions below)
+      const auth = options.auth;
       toast({ title: t('profileAuth.registrationSuccessTitle'), description: t('profileAuth.registrationPending') });
       void (async () => {
         try {
           const { leaderboardService } = await import('@/lib/api/leaderboard-service');
           const result = await leaderboardService.registerAccount({
             profile,
-            email: options.auth!.email,
-            password: options.auth!.password,
+            email: auth.email,
+            password: auth.password,
           });
           if (result.ok) {
             updateProfile(profile.id, {
               ...(result.sync_code ? { syncCode: result.sync_code } : {}),
-              authEmail: options.auth!.email,
+              authEmail: auth.email,
             });
             toast({ title: t('profileAuth.registrationSuccessTitle'), description: t('profileAuth.registrationSuccess') });
             // R69: the server issued a one-time recovery code — show it

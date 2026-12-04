@@ -79,17 +79,20 @@ export async function playAudioFile(
   // Create Tauri Channels for streaming events
   const onTimeUpdate = new Channel<number>();
   if (callbacks?.onTimeUpdate) {
-    onTimeUpdate.onmessage = (positionMs) => callbacks.onTimeUpdate!(positionMs);
+    const cb = callbacks.onTimeUpdate;
+    onTimeUpdate.onmessage = (positionMs) => cb(positionMs);
   }
 
   const onEnded = new Channel<void>();
   if (callbacks?.onEnded) {
-    onEnded.onmessage = () => callbacks.onEnded!();
+    const cb = callbacks.onEnded;
+    onEnded.onmessage = () => cb();
   }
 
   const onError = new Channel<string>();
   if (callbacks?.onError) {
-    onError.onmessage = (message) => callbacks.onError!(message);
+    const cb = callbacks.onError;
+    onError.onmessage = (message) => cb(message);
   }
 
   return tauriInvoke<void>('audio_play_file', {

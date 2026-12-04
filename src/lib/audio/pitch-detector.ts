@@ -127,10 +127,14 @@ export class PitchDetector {
    * R118 — allocate every analysis buffer for the connected analyser.
    * Called once per initialization path (own stream, shared stream, shared
    * analyser, both retry paths) — replaces the per-path buffer triples.
+   * No-op when the analyser/context is gone (callers initialize both right
+   * before calling; downstream detect() guards the buffers).
    */
   private allocAnalysisBuffers(): void {
-    const analyser = this.analyser!;
-    const sampleRate = this.audioContext!.sampleRate;
+    const analyser = this.analyser;
+    const audioContext = this.audioContext;
+    if (!analyser || !audioContext) return;
+    const sampleRate = audioContext.sampleRate;
     this.buffer = new Float32Array(analyser.fftSize);
     this.frequencyBuffer = new Float32Array(analyser.frequencyBinCount);
     // Legacy full-rate YIN scratch — used when decimation is off (D = 1,
@@ -193,10 +197,17 @@ export class PitchDetector {
    * sample, no allocation.
    */
   private decimateWindow(): void {
-    const src = this.buffer!;
-    const out = this.dsBuffer!;
+    // Invariant: buffer/dsBuffer/dsFilterCoeffs are allocated together when
+    // decimation is configured (allocAnalysisBuffers) and cleared together —
+    // the caller checks dsBuffer/dsYinBuffer/dsSampleRate before calling.
+    // Guard instead of asserting: a missing triple simply skips the
+    // decimation stage (the full-rate fallback path takes over).
+    const src = this.buffer;
+    const out = this.dsBuffer;
+    const coeffs = this.dsFilterCoeffs;
+    if (!src || !out || !coeffs) return;
     const D = this.decimationFactor;
-    const { b0, b1, b2, a1, a2 } = this.dsFilterCoeffs!;
+    const { b0, b1, b2, a1, a2 } = coeffs;
     let x1 = 0, x2 = 0, y1 = 0, y2 = 0;   // first biquad
     let u1 = 0, u2 = 0, v1 = 0, v2 = 0;  // second biquad
     let o = 0;
@@ -703,12 +714,12 @@ export class PitchDetector {
       stride: this.frameStride,
     });
 
-    if (detectedNote !== null) {
+    if (detectedNote !== null && frequency !== null) {
       const note = detectedNote;
       // Clarity on the (decimated) analysis buffer — identical meaning at a
       // fraction of the cost: autocorrelation at the detected period over
       // the same 85 ms of signal.
-      const clarity = calculateClarity(clarityBuffer, frequency!, clarityRate);
+      const clarity = calculateClarity(clarityBuffer, frequency, clarityRate);
 
       // Pitch stability check
       const stablePitch = this.pitchStabilizer.process(note);

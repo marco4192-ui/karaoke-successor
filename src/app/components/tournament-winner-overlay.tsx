@@ -16,6 +16,10 @@ interface TournamentWinnerOverlayProps {
 }
 
 export function TournamentWinnerOverlay({ match, t, onPickWinner, onCancel }: TournamentWinnerOverlayProps) {
+  // Const aliases narrow into the JSX conditionals (replaces the former
+  // match.player1!/player2! non-null assertions)
+  const p1 = match.player1;
+  const p2 = match.player2;
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm">
       <div className="bg-zinc-900 border border-amber-500/30 rounded-2xl p-6 max-w-md w-full mx-4 shadow-2xl">
@@ -27,35 +31,35 @@ export function TournamentWinnerOverlay({ match, t, onPickWinner, onCancel }: To
           </p>
         </div>
         <div className="space-y-3">
-          {match.player1 && (
+          {p1 && (
             <button
-              onClick={() => onPickWinner(match.player1!.id)}
+              onClick={() => onPickWinner(p1.id)}
               className="w-full py-4 text-sm bg-white/5 hover:bg-white/10 border border-white/20 rounded-xl flex items-center gap-3 px-4 transition-all"
             >
-              {match.player1!.avatar ? (
-                <img src={match.player1.avatar} alt="" className="w-10 h-10 rounded-full object-cover" />
+              {p1.avatar ? (
+                <img src={p1.avatar} alt="" className="w-10 h-10 rounded-full object-cover" />
               ) : (
-                <div className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold" style={{ backgroundColor: match.player1.color }}>
-                  {match.player1.name.charAt(0).toUpperCase()}
+                <div className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold" style={{ backgroundColor: p1.color }}>
+                  {p1.name.charAt(0).toUpperCase()}
                 </div>
               )}
-              <span className="font-medium flex-1 text-left">{match.player1.name}</span>
+              <span className="font-medium flex-1 text-left">{p1.name}</span>
               <span className="text-amber-400 font-bold">{t('matchAbort.asWinner')}</span>
             </button>
           )}
-          {match.player2 && (
+          {p2 && (
             <button
-              onClick={() => onPickWinner(match.player2!.id)}
+              onClick={() => onPickWinner(p2.id)}
               className="w-full py-4 text-sm bg-white/5 hover:bg-white/10 border border-white/20 rounded-xl flex items-center gap-3 px-4 transition-all"
             >
-              {match.player2!.avatar ? (
-                <img src={match.player2.avatar} alt="" className="w-10 h-10 rounded-full object-cover" />
+              {p2.avatar ? (
+                <img src={p2.avatar} alt="" className="w-10 h-10 rounded-full object-cover" />
               ) : (
-                <div className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold" style={{ backgroundColor: match.player2.color }}>
-                  {match.player2.name.charAt(0).toUpperCase()}
+                <div className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold" style={{ backgroundColor: p2.color }}>
+                  {p2.name.charAt(0).toUpperCase()}
                 </div>
               )}
-              <span className="font-medium flex-1 text-left">{match.player2.name}</span>
+              <span className="font-medium flex-1 text-left">{p2.name}</span>
               <span className="text-amber-400 font-bold">{t('matchAbort.asWinner')}</span>
             </button>
           )}

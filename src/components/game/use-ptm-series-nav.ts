@@ -50,7 +50,7 @@ export function usePtmSeriesNav({
   // ── Continue series: reset per-song scores, pick next song ──
   const handleContinue = useCallback(() => {
     try { stop(); } catch { /* ignore */ }
-    const resetPlayers = playersRef.current!.map(p => ({
+    const resetPlayers = (playersRef.current ?? []).map(p => ({
       ...p, ...EMPTY_PLAYER_SCORE, segmentsSung: 0,
     }));
     setPassTheMicPlayers(resetPlayers);
@@ -82,7 +82,7 @@ export function usePtmSeriesNav({
   // ── Continue with same players (after winner ceremony) ──
   const handleContinueWithPlayers = useCallback(() => {
     try { stop(); } catch { /* ignore */ }
-    const resetPlayers = playersRef.current!.map(p => ({
+    const resetPlayers = (playersRef.current ?? []).map(p => ({
       ...p, ...EMPTY_PLAYER_SCORE, segmentsSung: 0,
     }));
     setPassTheMicPlayers(resetPlayers);

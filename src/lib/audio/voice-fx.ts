@@ -302,7 +302,8 @@ export class VoiceFxChain {
     // Harmonizer
     if (this.shifterHarmony) {
       const interval = Math.max(-12, Math.min(12, Math.round(s.harmonyInterval)));
-      this.shifterHarmony.parameters.get('semitones')!.value = interval;
+      const harmonyParam = this.shifterHarmony.parameters.get('semitones');
+      if (harmonyParam) harmonyParam.value = interval;
     }
     this.harmGain.gain.value =
       s.harmonyInterval !== 0 && s.harmonyMix > 0 ? s.harmonyMix : 0;
@@ -322,7 +323,8 @@ export class VoiceFxChain {
     if (Math.abs(target - this.lastCorrectionSemitones) < 0.0005) return;
     this.lastCorrectionSemitones = target;
 
-    const param = this.shifterCorrection.parameters.get('semitones')!;
+    const param = this.shifterCorrection.parameters.get('semitones');
+    if (!param) return;
     const now = this.ctx.currentTime;
     param.cancelScheduledValues(now);
     param.setValueAtTime(param.value, now);

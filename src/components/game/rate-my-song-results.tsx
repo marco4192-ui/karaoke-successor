@@ -400,13 +400,14 @@ export function RateMySongResultsScreen({
                   </div>
                 )}
 
-                {/* Category breakdown */}
-                {categoriesEnabled && r.categories && (
+                {/* Category breakdown — cats alias narrows into the map callbacks
+                    (replaces the former r.categories! non-null assertions) */}
+                {(() => { const cats = r.categories; return categoriesEnabled && cats ? (
                   <div className="mt-3 pt-3 border-t border-white/10">
                     <div className="grid grid-cols-2 gap-2">
                       {CATEGORY_KEYS.map(cat => {
                         const catLabel = categoryLabels[cat];
-                        const value = r.categories![cat];
+                        const value = cats[cat];
                         return (
                           <div key={cat} className="flex items-center justify-between text-xs">
                             <span className="text-gray-400">{catLabel.icon} {catLabel.label}</span>
@@ -421,13 +422,13 @@ export function RateMySongResultsScreen({
                         <div
                           key={cat}
                           className="bg-amber-400 rounded-full"
-                          style={{ width: `${r.categories![cat] * 10}%` }}
-                          title={`${categoryLabels[cat].label}: ${r.categories![cat].toFixed(1)}`}
+                          style={{ width: `${cats[cat] * 10}%` }}
+                          title={`${categoryLabels[cat].label}: ${cats[cat].toFixed(1)}`}
                         />
                       ))}
                     </div>
                   </div>
-                )}
+                ) : null; })()}
               </div>
             );
           })}

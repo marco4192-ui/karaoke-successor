@@ -177,7 +177,7 @@ function getCustomSongs(): Song[] {
         // eslint-disable-next-line no-console
         }).catch(error => { console.debug('[SongLibrary] Background migration to IndexedDB failed:', error); });
       }
-      return customSongsCache!;
+      return songs;
     }
   } catch (e) {
     // eslint-disable-next-line no-console
@@ -697,8 +697,13 @@ function filterSongsStandard(
   era?: string,
   search?: string
 ): Song[] {
-  const hasGenre = genre && genre !== 'all';
-  const hasLanguage = language && language !== 'all';
+  // Narrowed active filters (null = inactive) — the booleans keep the
+  // early-return compact, the narrowed strings replace the former
+  // genre!/language! non-null assertions.
+  const activeGenre = genre && genre !== 'all' ? genre : null;
+  const activeLanguage = language && language !== 'all' ? language : null;
+  const hasGenre = activeGenre != null;
+  const hasLanguage = activeLanguage != null;
   const hasYear = releaseYear && releaseYear !== 'all';
   const hasEra = era && era !== 'all';
   const searchQuery = search?.trim() ?? '';
@@ -738,17 +743,17 @@ function filterSongsStandard(
   let filtered = searchFiltered;
   if (combined === false && hasGenre && hasLanguage) {
     filtered = searchFiltered.filter(s =>
-      songGenreMatches(s, genre!) ||
-      songLanguageMatches(s, language!)
+      songGenreMatches(s, activeGenre) ||
+      songLanguageMatches(s, activeLanguage)
     );
   } else {
     // Default (combined=true or only one filter): AND logic — both must match
     if (hasGenre) {
-      filtered = filtered.filter(s => songGenreMatches(s, genre!));
+      filtered = filtered.filter(s => songGenreMatches(s, activeGenre));
     }
 
     if (hasLanguage) {
-      filtered = filtered.filter(s => songLanguageMatches(s, language!));
+      filtered = filtered.filter(s => songLanguageMatches(s, activeLanguage));
     }
   }
 

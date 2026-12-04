@@ -45,15 +45,19 @@ export function installBlobUrlGuard(): boolean {
   const original = rawRevokeObjectURL;
   URL.revokeObjectURL = function revokeObjectURLGuarded(url: string | URL): void {
     const u = typeof url === 'string' ? url : url.toString();
-    if (sharedUrls?.has(u)) {
-      const entry = sharedUrls.get(u)!;
-      // eslint-disable-next-line no-console
-      console.warn(
-        `[BlobUrlGuard] BLOCKIERT: Fremd-Revoke einer geteilten blob:-URL (${entry.owner}) — ` +
-          `die URL ist noch in Song-Objekten im Umlauf. Eigentümer verwaltet den Lebenszyklus selbst.\n` +
-          `Stack: ${(new Error().stack || '').split('\n').slice(2, 6).join('\n')}`,
-      );
-      return; // Ignorieren — die URL bleibt am Leben.
+    // Narrow via the same reference (has() does not narrow the nullable
+    // holder for TS) — replaces the former .get(u)! non-null assertion.
+    if (sharedUrls && sharedUrls.has(u)) {
+      const entry = sharedUrls.get(u);
+      if (entry) {
+        // eslint-disable-next-line no-console
+        console.warn(
+          `[BlobUrlGuard] BLOCKIERT: Fremd-Revoke einer geteilten blob:-URL (${entry.owner}) — ` +
+            `die URL ist noch in Song-Objekten im Umlauf. Eigentümer verwaltet den Lebenszyklus selbst.\n` +
+            `Stack: ${(new Error().stack || '').split('\n').slice(2, 6).join('\n')}`,
+        );
+        return; // Ignorieren — die URL bleibt am Leben.
+      }
     }
     original(u);
   } as typeof URL.revokeObjectURL;

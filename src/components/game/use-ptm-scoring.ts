@@ -321,9 +321,14 @@ export function usePtmScoring({
         lastVisualSungPitchRef.current = sungPitchRaw;
       }
 
-      const tick = evaluateTick(sungPitch!, activeNote.pitch, difficulty);
-      accuracy = tick.accuracy;
-      hit = tick.isHit;
+      // sungPitch is non-null here (vibrato branch copies the checked
+      // non-null lastAccepted, otherwise it keeps the non-null sungPitchRaw)
+      // — narrowed explicitly instead of a non-null assertion.
+      if (sungPitch !== null) {
+        const tick = evaluateTick(sungPitch, activeNote.pitch, difficulty);
+        accuracy = tick.accuracy;
+        hit = tick.isHit;
+      }
     } else {
       sungPitch = null;
       lastVisualSungPitchRef.current = null;
