@@ -13,7 +13,6 @@ import { HomeHotkeysCard } from '@/components/home/home-hotkeys-card';
 import { TourController } from '@/components/tutorial/tour-manager';
 import { HelpMenu } from '@/components/tutorial/help-menu';
 import { PerfDiagnosticsOverlay } from '@/components/game/perf-diagnostics-overlay';
-import { useGlobalRemoteControl } from '@/hooks/use-global-remote-control';
 import { useMobileClient } from '@/hooks/use-mobile-client';
 import { getAllSongs } from '@/lib/game/song-library';
 import { generatePtmSegments } from '@/lib/game/ptm-segments';
@@ -70,7 +69,7 @@ import { TournamentWinnerOverlay } from '@/app/components/tournament-winner-over
 // ===================== MAIN APP =====================
 export default function AfterTenKaraoke() {
   // ── Store hooks (must be called before any conditional returns) ──
-  const { gameState, setSong, setGameMode, setDifficulty, setChallengeMode, profiles, queue, resetGame, addPlayer, setResults, pauseGame, resumeGame } = useGameStore();
+  const { gameState, setSong, setGameMode, setChallengeMode, profiles, queue, resetGame, addPlayer, setResults, pauseGame, resumeGame } = useGameStore();
   const party = usePartyStore();
   const { t } = useTranslation();
   const viralCharts = useViralCharts();
@@ -636,7 +635,7 @@ export default function AfterTenKaraoke() {
               } as GameSetupResult : null);
             }
             // Clear old players — zustand stores expose setState directly
-            (useGameStore as any).setState?.((state: any) => ({ gameState: { ...state.gameState, players: [] } }));
+            useGameStore.setState((state) => ({ gameState: { ...state.gameState, players: [] } }));
             players.forEach(player => {
               const profile = profiles.find(p => p.id === player.id);
               if (profile) {

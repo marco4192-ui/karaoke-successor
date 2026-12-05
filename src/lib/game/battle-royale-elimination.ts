@@ -2,7 +2,6 @@
 
 import type {
   BattleRoyaleGame,
-  BattleRoyalePlayer,
   RoundHighlight,
 } from './battle-royale-types';
 import { getActivePlayers, updateGameStats } from './battle-royale-stats';
@@ -237,7 +236,6 @@ export function resolveTieBreakElimination(
  * status 'elimination' so advanceToNextRound can transition.
  */
 export function endRoundWithoutElimination(game: BattleRoyaleGame): BattleRoyaleGame {
-  const activePlayers = getActivePlayers(game);
   if (game.rounds.length === 0) return game;
 
   // Score deltas for this round (R19: scores are per-round — the snapshot

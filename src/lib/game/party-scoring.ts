@@ -10,7 +10,6 @@
  */
 
 import type { Note, LyricLine, Difficulty } from '@/types/game';
-import { DIFFICULTY_SETTINGS } from '@/types/game';
 import {
   evaluateTick,
   ScoringMetadata,

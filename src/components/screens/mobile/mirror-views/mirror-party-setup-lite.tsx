@@ -2,6 +2,7 @@
 
 import React, { useCallback, useMemo, useState, useEffect } from 'react';
 import type { GameState, MobileView } from '../mobile-types';
+import type { OpponentProfile } from '@/hooks/use-mobile-data';
 import { useTranslation } from '@/lib/i18n/translations';
 import { decadeShortLabel } from '@/lib/game/era-filter';
 import { Search, X } from 'lucide-react';
@@ -15,7 +16,7 @@ interface MirrorPartySetupLiteProps {
   gameState: GameState;
   onNavigate: (v: MobileView) => void;
   onSendDesktopCommand: (command: string) => void;
-  availableProfiles: any[];
+  availableProfiles: OpponentProfile[];
 }
 
 // ===================== Typen =====================
@@ -616,7 +617,7 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
       }
       // Fallback auf den Prop (sollte selten vorkommen)
       if (!Array.isArray(_availableProfiles)) return [];
-      return _availableProfiles.filter((p: any) => p.isActive !== false); // eslint-disable-line @typescript-eslint/no-explicit-any
+      return _availableProfiles.filter((p) => p.isActive !== false);
     }, [allHostProfiles, _availableProfiles]);
 
     // Player-Toggle (setzt auch eine Default-Device-Wahl wie auf dem Desktop)
@@ -832,7 +833,7 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
             {t('partySetup.players') || 'Spieler'} ({selectedPlayers.length}/{modeInfo.minPlayers}-{modeInfo.maxPlayers})
           </SectionHeader>
           <div className="grid grid-cols-2 gap-2">
-            {activeProfiles.map((profile: any, idx: number) => {
+            {activeProfiles.map((profile, idx: number) => {
               const isSelected = selectedPlayers.includes(profile.id);
               const colors = ['#06B6D4', '#8B5CF6', '#EC4899', '#F59E0B', '#10B981', '#EF4444', '#3B82F6', '#F97316'];
               const color = profile.color || colors[idx % colors.length];

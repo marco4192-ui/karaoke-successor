@@ -17,7 +17,7 @@ import {
 } from 'react';
 import { useTranslation } from '@/lib/i18n/translations';
 import { TOURS } from '@/lib/tutorial/tours';
-import { isTourDone, markTourDone, wasTourOffered, markTourOffered } from '@/lib/tutorial/storage';
+import { markTourDone, wasTourOffered, markTourOffered } from '@/lib/tutorial/storage';
 import type { ActiveTour, TourId } from '@/lib/tutorial/types';
 import type { Screen } from '@/types/screens';
 import { TourOverlay } from './tour-overlay';

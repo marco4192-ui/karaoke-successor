@@ -15,7 +15,7 @@ import { LANGUAGE_FILTER_OTHERS } from '@/lib/game/language-filter';
 import type { Language } from '@/lib/i18n/translations';
 import { useTranslation } from '@/lib/i18n/translations';
 import { decadeShortLabel } from '@/lib/game/era-filter';
-import { FILTER_ACTIVE_FRAME, FILTER_ACTIVE_FRAME_SELECT, SEARCH_ACTIVE_FRAME } from '@/lib/game/filter-highlight';
+import { FILTER_ACTIVE_FRAME_SELECT, SEARCH_ACTIVE_FRAME } from '@/lib/game/filter-highlight';
 import { ConnectionStatusBadge } from './connection-status-badge';
 import { useRovingFocus } from '@/hooks/use-roving-focus';
 import type { PlayerDeviceChoice } from './unified-party-setup.types';

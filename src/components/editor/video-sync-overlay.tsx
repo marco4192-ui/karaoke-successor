@@ -301,6 +301,7 @@ export function VideoSyncOverlay({
               muted
               playsInline
               preload="auto"
+              // eslint-disable-next-line no-console -- error surfacing, project convention
               onError={() => console.warn('[VideoSyncOverlay] Video failed to load:', html5Src)}
             />
           )}

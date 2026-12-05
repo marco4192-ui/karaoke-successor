@@ -5,6 +5,7 @@ import { useTranslation } from '@/lib/i18n/translations';
 import { getAvailableDecades, songMatchesEra, decadeShortLabel } from '@/lib/game/era-filter';
 import { filterSongsByMotto } from '@/lib/game/motto-party';
 import type { MobileSong, GameMode, GameState, MobileView, DesktopSettingsSnapshot } from '../mobile-types';
+import type { OpponentProfile } from '@/hooks/use-mobile-data';
 import { SongCoverTile } from './mirror-cover-tile';
 // R60/12: FilterChip jetzt geteilt (Bibliothek + Party-Setup) — vorher privat hier.
 import { FilterChip } from '../filter-chip';
@@ -22,8 +23,8 @@ interface MirrorLibraryLiteProps {
   selectedGameMode: GameMode;
   selectedPartner: { id: string; name: string } | null;
   availablePartners: Array<{ id: string; name: string; code: string }>;
-  opponents: any[];
-  availableProfiles: any[];
+  opponents: OpponentProfile[];
+  availableProfiles: OpponentProfile[];
   clientId: string | null;
   onShowSongOptions: (s: MobileSong | null) => void;
   onSelectGameMode: (m: GameMode) => void;

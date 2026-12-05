@@ -31,7 +31,6 @@ import {
   getActiveDailySlot,
   getDailyBadgeTierToday,
   getPlayerDailyStats,
-  type DailyDifficulty,
 } from '@/lib/game/daily-challenge';
 import { matchesDailyCategory } from '@/lib/game/challenge-pools';
 import { FlagAwareEmoji } from '@/components/screens/character/country-picker';

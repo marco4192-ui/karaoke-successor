@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DIFFICULTY_SETTINGS, Note, LyricLine, Player, PitchDetectionResult } from '@/types/game';
+import { Note, LyricLine, Player, PitchDetectionResult } from '@/types/game';
 import { NoteProgress, ScoringMetadata, ComboScoringState, createComboScoringState, evaluateTick, type TickNoteKind } from '@/lib/game/scoring';
 import { isFreestyleNote } from '@/types/game';
 import { runScoringPass, BlindScoringState } from '@/lib/game/run-scoring-pass';

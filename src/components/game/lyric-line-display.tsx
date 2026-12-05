@@ -41,8 +41,6 @@ interface LyricLineDisplayProps {
  * - No space = syllable connected to next note
  * - Hyphen in lyric = word break / visual separator
  */
-// Shared empty Map to avoid creating a new one on every render (defeats React.memo)
-const EMPTY_NOTE_PERFORMANCE = new Map<string, Array<{ time: number; hit: boolean; accuracy: number }>>();
 
 /**
  * R117 comparator — LyricLineDisplay re-renders ONLY when a visual boundary
@@ -85,7 +83,6 @@ export const LyricLineDisplay = memo(function LyricLineDisplay({
   line,
   currentTime,
   playerColor,
-  notePerformance = EMPTY_NOTE_PERFORMANCE,
   gameMode = 'standard',
   missingWordsIndices = [],
   isBlindSection = false,

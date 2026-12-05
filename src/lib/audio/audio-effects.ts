@@ -6,7 +6,7 @@
 
 import {
   VoiceFxChain, DEFAULT_VOICE_FX,
-  type VoiceFxSettings, type VoiceFxMode,
+  type VoiceFxSettings,
 } from './voice-fx';
 
 export type { VoiceFxMode, VoiceFxSettings } from './voice-fx';

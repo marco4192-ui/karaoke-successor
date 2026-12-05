@@ -8,7 +8,7 @@ import { useState, useMemo, useCallback, useEffect } from 'react';
 import { useTranslation } from '@/lib/i18n/translations';
 import type { RateMySongRating } from './rate-my-song-types';
 import type { RateMySongRatingScreenProps } from './rate-my-song-types';
-import { CATEGORY_WEIGHTS, CATEGORY_KEYS, type CategoryKey, type RateMySongPlayMode, calcWeightedTotal } from './rate-my-song-types';
+import { CATEGORY_WEIGHTS, CATEGORY_KEYS, type CategoryKey, calcWeightedTotal } from './rate-my-song-types';
 
 // ===================== RATING SCREEN =====================
 // R102: duel/duet-specific rating UI — duel shows a live VS scoreboard

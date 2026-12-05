@@ -61,8 +61,6 @@ function GameModeTiles({
     icon: string;
     labelKey: string;
     subKey: string;
-    fallbackLabel: string;
-    fallbackSub: string;
     activeClass: string;
   }> = [
     {
@@ -70,8 +68,6 @@ function GameModeTiles({
       icon: '🎤',
       labelKey: 'homeScreen.launchSingle',
       subKey: 'homeScreen.launchSingleSub',
-      fallbackLabel: 'Single',
-      fallbackSub: '1 Spieler',
       activeClass: 'border-cyan-400/40 bg-cyan-500/15',
     },
     {
@@ -79,8 +75,6 @@ function GameModeTiles({
       icon: '⚔️',
       labelKey: 'homeScreen.launchDuell',
       subKey: 'homeScreen.launchDuellSub',
-      fallbackLabel: 'Duell',
-      fallbackSub: '2 Mics · Punkteduell',
       activeClass: 'border-pink-400/40 bg-pink-500/15',
     },
     {
@@ -88,8 +82,6 @@ function GameModeTiles({
       icon: '🎭',
       labelKey: 'homeScreen.launchDuett',
       subKey: 'homeScreen.launchDuettSub',
-      fallbackLabel: 'Duett',
-      fallbackSub: '2 Stimmen · Duett-Songs',
       activeClass: 'border-yellow-400/40 bg-yellow-500/15',
     },
   ];
@@ -110,7 +102,7 @@ function GameModeTiles({
 
       {/* Solo / Duell / Duett — 3er-Raster wie in der Haupt-App */}
       <div className="grid grid-cols-3 gap-2">
-        {modes.map(({ mode, icon, labelKey, subKey, fallbackLabel, fallbackSub, activeClass }) => (
+        {modes.map(({ mode, icon, labelKey, subKey, activeClass }) => (
           <button
             key={mode}
             type="button"
@@ -163,7 +155,6 @@ export function MirrorHomeLite({
     gameState,
     queue,
     onSendDesktopCommand,
-    isRemoteLocked,
     remoteLockedBy,
     lockedByMe,
     isControlling,

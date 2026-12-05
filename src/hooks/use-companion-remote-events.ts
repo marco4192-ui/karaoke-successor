@@ -41,7 +41,6 @@ export function useCompanionRemoteEvents({
   screen,
   setScreen,
   navigateWithGuard,
-  closeDialog,
   toggleFullscreen,
   setPauseInitiator,
   setAutoPlayNext,

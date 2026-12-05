@@ -76,7 +76,7 @@ function localDateISO(): string {
 
 // R81: moved to the shared module — the highscore boards and the song modal
 // filter party games with the same list.
-import { PARTY_GAME_MODES, isPartyGameMode } from '@/lib/game/party-modes';
+import { PARTY_GAME_MODES } from '@/lib/game/party-modes';
 
 /** Count duet games from the highscore history for a player. */
 function countDuetGames(highscores: HighscoreEntry[], playerId: string): number {

@@ -6,7 +6,7 @@ import { getSongMediaUrls, revokeAllSongMediaUrls } from '@/lib/db/media-db';
 import { saveCustomSongsToDB, loadCustomSongsFromDB, migrateFromLocalStorage, clearCustomSongsFromDB } from '@/lib/db/custom-songs-db';
 // IDs use crypto.randomUUID() for collision-free 128-bit random IDs
 import { isAbsolutePath, resolveSongsBaseFolder, normalizeSongPathFields } from './song-paths';
-import { normalizeLanguage, splitGenres, normalizeGenreName } from '@/lib/parsers/meta-normalizer';
+import { splitGenres, normalizeGenreName } from '@/lib/parsers/meta-normalizer';
 import { getBigLanguages, getLanguageFilterEntries, songMatchesLanguageFilter } from './language-filter';
 import { lyricsIndicateDuet } from '@/lib/parsers/duet-markers';
 import { getAvailableDecades, songMatchesEra } from '@/lib/game/era-filter';
@@ -466,6 +466,7 @@ export async function getSongByIdWithLyrics(id: string): Promise<Song | undefine
           duetPlayerNames: merged.duetPlayerNames ?? ['Player 1', 'Player 2'],
         };
         try { updateSong(id, { isDuet: true, duetPlayerNames: merged.duetPlayerNames }); } catch (e) {
+          // eslint-disable-next-line no-console -- best-effort repair debug, project convention
           console.debug('[SongLibrary] Failed to repair duet flag:', e);
         }
       }

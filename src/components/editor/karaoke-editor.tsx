@@ -401,22 +401,6 @@ export function KaraokeEditor({ song: initialSong, onSave, onCancel }: KaraokeEd
     applyLyrics(finalLyrics, mode);
   }, [applyLyrics, reassignNoteLine]);
 
-  const handleNoteDelete = useCallback((noteId: string) => {
-    const prev = currentSongRef.current;
-    const newLyrics = prev.lyrics
-      .map(line => ({ ...line, notes: line.notes.filter(note => note.id !== noteId) }))
-      .filter(line => line.notes.length > 0)
-      .map(finalizeLine);
-    applyLyrics(newLyrics, 'push');
-    if (selectedNoteId === noteId) setSelectedNoteId(undefined);
-    setSelectedNoteIds(prevIds => {
-      if (!prevIds.has(noteId)) return prevIds;
-      const next = new Set(prevIds);
-      next.delete(noteId);
-      return next;
-    });
-  }, [applyLyrics, selectedNoteId]);
-
   /** Delete ALL notes in the effective selection (single undo step). */
   const handleSelectionDelete = useCallback(() => {
     const ids = effectiveSelection;

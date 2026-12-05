@@ -236,9 +236,7 @@ export function SingingDeviceAssignment({
   onRemoveMic,
   onSetPlayerDevice,
   tournamentMic1Id,
-  tournamentMic1Name,
   tournamentMic2Id,
-  tournamentMic2Name,
   onTournamentMicChange,
 }: SingingDeviceAssignmentProps) {
   const { t } = useTranslation();

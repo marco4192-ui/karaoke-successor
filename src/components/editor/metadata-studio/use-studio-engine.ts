@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import type { Song } from '@/types/game';
 import { updateSong, updateSongs, getSongByIdWithLyrics } from '@/lib/game/song-library';
 import { normalizeGenreName, normalizeLanguage } from '@/lib/parsers/meta-normalizer';

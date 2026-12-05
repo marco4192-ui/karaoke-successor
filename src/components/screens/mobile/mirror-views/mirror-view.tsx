@@ -20,6 +20,7 @@ import type {
   JukeboxMirrorState,
 } from '../mobile-types';
 import type { BrNoteTuple, BrNoteVisuals } from '@/hooks/use-mobile-br-scoring';
+import type { OpponentProfile } from '@/hooks/use-mobile-data';
 
 // ===================== Lite-Ansichten =====================
 import { MirrorHomeLite } from './mirror-home-lite';
@@ -89,8 +90,8 @@ export interface MirrorViewProps {
   selectedGameMode: GameMode;
   selectedPartner: { id: string; name: string } | null;
   availablePartners: Array<{ id: string; name: string; code: string }>;
-  opponents: any[];
-  availableProfiles: any[];
+  opponents: OpponentProfile[];
+  availableProfiles: OpponentProfile[];
   onShowSongOptions: (s: MobileSong | null) => void;
   onSelectGameMode: (m: GameMode) => void;
   onSelectPartner: (p: { id: string; name: string } | null) => void;

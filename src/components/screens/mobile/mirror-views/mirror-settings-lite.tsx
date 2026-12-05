@@ -1047,7 +1047,6 @@ export function MirrorSettingsLite({ onSendDesktopCommand, settingsSnapshot, isC
       // Webcam ist seit R33/P6 voll steuerbar und gehört NICHT mehr dazu.
       if (['microphone', 'library'].includes(activeSection)) {
         const descKey = sectionInfo?.descKey || '';
-        const descFallback = sectionInfo?.descFallback || '';
         return (
           <div className="flex flex-col gap-3 px-4 pb-8">
             <SubViewHeader icon={sectionIcon} label={sectionLabel} onBack={handleBack} />

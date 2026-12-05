@@ -950,7 +950,6 @@ function wcat(
 }
 
 const SUM_SONGS = T(2, 3, 4, 5, 6);
-const SUM_SONGS_HIGH = T(3, 5, 6, 8, 10);
 
 // R82 reform (user feedback 2026-11): "8.200 Punkte als easy zu bezeichnen
 // ist schon sehr knackig — sonst wenden sich viele komplett von den Dailys

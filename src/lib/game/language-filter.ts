@@ -44,7 +44,7 @@ export function splitLanguageParts(raw: string): string[] {
 
   const seen = new Set<string>();
   const parts: string[] = [];
-  for (const piece of withoutParens.split(/\s*[\/+&,]\s*/)) {
+  for (const piece of withoutParens.split(/\s*[/+&,]\s*/)) {
     const canonical = normalizeLanguage(piece.trim());
     if (!canonical) continue;
     const key = canonical.toLowerCase();
