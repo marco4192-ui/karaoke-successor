@@ -83,12 +83,16 @@ export function NewSongDialog({ onSave, onCancel }: NewSongDialogProps) {
   // Audio analysis for BPM detection
   const { bpmResult, status: bpmStatus, error: bpmError, detectBpm } = useAudioAnalysis();
 
-  // Auto-fill BPM when detection completes
-  useEffect(() => {
+  // Auto-fill BPM when detection completes — adjust-during-render
+  // (React-Compiler: kein setState-in-Effect; bpmResult startet bei null,
+  // der frühere Mount-Effect war ein No-op).
+  const [prevBpmResult, setPrevBpmResult] = useState(bpmResult);
+  if (bpmResult !== prevBpmResult) {
+    setPrevBpmResult(bpmResult);
     if (bpmResult) {
       setBpm(Math.round(bpmResult.bpm));
     }
-  }, [bpmResult]);
+  }
 
   // Auto-fill duration when BPM detection completes
   const detectedDurationMs = bpmResult?.duration_ms ?? null;

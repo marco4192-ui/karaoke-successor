@@ -121,12 +121,17 @@ export function DailyChallengeScreen({ onPlayChallenge }: { onPlayChallenge: (_s
   const challengeXP = Math.round((playSlot === 0 ? XP_REWARDS.CHALLENGE_COMPLETE : DAILY_SLOT_XP_BONUS[Math.min(playSlot - 1, DAILY_SLOT_XP_BONUS.length - 1)]) * getDailyDifficultyMultiplier(selectedDifficulty));
   const timeLeft = getTimeUntilReset();
 
-  // Keep the selected slot valid (follows the active slot until the user picks another)
-  useEffect(() => {
+  // Keep the selected slot valid (follows the active slot until the user picks
+  // another) — adjust-during-render mit Sentinel (feuert beim Mount wie der
+  // frühere Effect); der Key kombiniert dieselben Werte wie das Dep-Array.
+  const slotValidKey = `${activeSlot}:${selectedSlot}:${slotProgress.completedSlots.join(',')}`;
+  const [prevSlotValidKey, setPrevSlotValidKey] = useState<string | null>(null);
+  if (slotValidKey !== prevSlotValidKey) {
+    setPrevSlotValidKey(slotValidKey);
     if (activeSlot !== null && slotProgress.completedSlots.includes(selectedSlot)) {
       setSelectedSlot(activeSlot);
     }
-  }, [activeSlot, selectedSlot, slotProgress.completedSlots]);
+  }
 
   // Song choices for the played slot — category slots get MATCHING songs
   const songChoices = useMemo(() => {

@@ -36,7 +36,9 @@ export function MobileScreen() {
     if (typeof window !== 'undefined') {
       const completed = localStorage.getItem('mobile-onboarding-completed');
       if (!completed) {
-        setShowOnboarding(true);
+        // React-Compiler (set-state-in-effect): Microtask — läuft nach dem
+        // Commit (SSR/Hydration-safe), vor dem Paint.
+        void Promise.resolve().then(() => setShowOnboarding(true));
       }
     }
   }, []);

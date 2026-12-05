@@ -95,9 +95,14 @@ export function MetadataStudio({
 
   // Opening from the select bar switches to the selection scope (token-based
   // so it also fires when the scope was already "selection")
-  useEffect(() => {
+  // Adjust-during-render mit Sentinel-Startwert (null): feuert beim Mount
+  // (falls das Studio bereits mit Fokus-Token geöffnet wird) und bei jedem
+  // Token-Wechsel — exakt wie der frühere Effect, ohne setState-in-Effect.
+  const [prevSelectionFocusToken, setPrevSelectionFocusToken] = useState<number | null>(null);
+  if (selectionFocusToken !== prevSelectionFocusToken) {
+    setPrevSelectionFocusToken(selectionFocusToken);
     if (selectionFocusToken > 0) setScope('selection');
-  }, [selectionFocusToken]);
+  }
 
   // ── Scope / mode helpers ──
   const selectedSongs = useMemo(
@@ -224,9 +229,13 @@ export function MetadataStudio({
    *  so it is IMMEDIATELY obvious the harmonization ran — dismissed
    *  manually, auto-reset whenever a new job starts. */
   const [ruleDoneDismissed, setRuleDoneDismissed] = useState(false);
-  useEffect(() => {
+  // Auto-Reset bei Job-Start via adjust-during-render (Sentinel: null →
+  // feuert auch beim Mount wie der frühere Effect).
+  const [prevRuleJobStatus, setPrevRuleJobStatus] = useState<string | null>(null);
+  if (ruleJob.status !== prevRuleJobStatus) {
+    setPrevRuleJobStatus(ruleJob.status);
     if (ruleJob.status === 'running') setRuleDoneDismissed(false);
-  }, [ruleJob.status]);
+  }
   const ruleDoneVisible =
     (ruleJob.status === 'done' || ruleJob.status === 'aborted') &&
     ruleJob.total > 0 && !ruleDoneDismissed;

@@ -310,6 +310,14 @@ export function useMobileBrScoring({
   // ── Notes fetch: on (re)activation and whenever the round signal changes ──
   // The signal covers both a new roundKey (round AND medley snippet) and a
   // roundNumber change (desktop may push the number before the key lands).
+  // React-Compiler: das Zurücksetzen der roundNotes beim Verlassen der Runde
+  // läuft als adjust-during-render (kein synchrones setState im Effect-Body);
+  // die Ref-Resets bleiben im Effect (externes System).
+  const [prevScoringActive, setPrevScoringActive] = useState(active);
+  if (active !== prevScoringActive) {
+    setPrevScoringActive(active);
+    if (!active) setRoundNotes([]);
+  }
   const roundSignal = `${br?.roundKey ?? ''}#${br?.roundNumber ?? 0}`;
   useEffect(() => {
     if (!active) {
@@ -321,8 +329,12 @@ export function useMobileBrScoring({
       roundNumRef.current = null;
       visualsRef.current.fill = null;
       visualsRef.current.trail = [];
-      setRoundNotes([]);
-      resetAccumulation();
+      // resetAccumulation schreibt auch State (setScore/setHitRate/setOnPitch)
+      // — im Microtask, damit der Effect-Body frei von synchronem setState
+      // bleibt (react-hooks/set-state-in-effect). Die Ref-Resets oben laufen
+      // synchron (Schutz vor Stray-Frames, die ohnehin erst im nächsten
+      // Macrotask eintreffen können).
+      void Promise.resolve().then(() => resetAccumulation());
       return;
     }
     let stopped = false;

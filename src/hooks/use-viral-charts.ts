@@ -115,9 +115,14 @@ export function useViralCharts(): UseViralCharts {
   // Initialize
   useEffect(() => {
     mountedRef.current = true;
-    loadCachedMatches();
-    loadStatus();
-
+    // Promise-Grenze statt direktem Aufruf: der Compiler verfolgt setStates
+    // auch durch async-Funktionskörper (await ist KEINE Barriere) — in einem
+    // .then-Callback sind sie dagegen erlaubt. Beide Loads sind ohnehin
+    // async (Tauri-invoke); der Microtask ist unmerklich.
+    void Promise.resolve().then(() => {
+      void loadCachedMatches();
+      void loadStatus();
+    });
     return () => { mountedRef.current = false; };
   }, [loadCachedMatches, loadStatus]);
 

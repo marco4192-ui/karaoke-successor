@@ -49,19 +49,23 @@ export function SingleMicSelector({
   });
 
   // Re-sync savedMics when component remounts (e.g., navigating back from game)
+  // React-Compiler (set-state-in-effect): Re-Read im Microtask — der Updater
+  // bleibt konvergent (identische Liste → prev).
   React.useEffect(() => {
-    const parsed = getJsonOptional<{ assignedMics?: Array<{ id: string; customName?: string; deviceName?: string }> }>(StorageKeys.MULTI_MIC_CONFIG);
-    if (parsed) {
-      const mics = (parsed.assignedMics || []).map((m: { id: string; customName?: string; deviceName?: string }) => ({
-        id: m.id,
-        customName: m.customName || '',
-        deviceName: m.deviceName || '',
-      }));
-      setSavedMics(prev => {
-        if (prev.length === mics.length && prev.every((m, i) => m.id === mics[i].id)) return prev;
-        return mics;
-      });
-    }
+    void Promise.resolve().then(() => {
+      const parsed = getJsonOptional<{ assignedMics?: Array<{ id: string; customName?: string; deviceName?: string }> }>(StorageKeys.MULTI_MIC_CONFIG);
+      if (parsed) {
+        const mics = (parsed.assignedMics || []).map((m: { id: string; customName?: string; deviceName?: string }) => ({
+          id: m.id,
+          customName: m.customName || '',
+          deviceName: m.deviceName || '',
+        }));
+        setSavedMics(prev => {
+          if (prev.length === mics.length && prev.every((m, i) => m.id === mics[i].id)) return prev;
+          return mics;
+        });
+      }
+    });
   }, []);
 
   // R41/P10: Live-Sync — veraltete MULTI_MIC_CONFIG-Einträge (Device

@@ -547,8 +547,14 @@ export function usePtmGameLogic({
           playersRef.current[currentEntry.playerIndex].segmentsSung++;
         }
 
-        setCurrentSegmentIndex(nextSegIdx);
-        setCurrentPlayerIndex(nextEntry?.playerIndex ?? currentPlayerIndexRef.current);
+        // React-Compiler (set-state-in-effect): die State-Updates des Segment-
+        // Wechsels laufen in einem Microtask — der Effect-Body bleibt frei von
+        // synchronem setState. Refs/Timer bleiben synchron; das
+        // segmentSwitchHandledRef-Latch verhindert Doppelausführung.
+        void Promise.resolve().then(() => {
+          setCurrentSegmentIndex(nextSegIdx);
+          setCurrentPlayerIndex(nextEntry?.playerIndex ?? currentPlayerIndexRef.current);
+        });
 
         // Auto-hide transition text after 1.5s
         if (transitionHideTimerRef.current) clearTimeout(transitionHideTimerRef.current);

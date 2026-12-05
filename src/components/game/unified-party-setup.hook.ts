@@ -93,11 +93,16 @@ export function usePartySetup({
 
   // ── Saved mic list (synchronous read; re-read on mount) ──
   const [savedMics, setSavedMics] = useState<SavedMic[]>(() => loadSavedMics());
+  // React-Compiler (set-state-in-effect): Re-Read nach dem Mount in einem
+  // Microtask (fängt Änderungen aus anderen Tabs auf); der Updater bleibt
+  // konvergent (identische Liste → prev).
   useEffect(() => {
-    setSavedMics(prev => {
-      const mics = loadSavedMics();
-      if (prev.length === mics.length && prev.every((m, i) => m.id === mics[i]?.id)) return prev;
-      return mics;
+    void Promise.resolve().then(() => {
+      setSavedMics(prev => {
+        const mics = loadSavedMics();
+        if (prev.length === mics.length && prev.every((m, i) => m.id === mics[i]?.id)) return prev;
+        return mics;
+      });
     });
   }, []);
   const micCount = savedMics.length;
@@ -257,12 +262,15 @@ export function usePartySetup({
     return filterSongs(songs, filterGenre, filterLanguage, filterCombined, filterReleaseYear, filterEra, filterSearch);
   }, [songs, filterGenre, filterLanguage, filterCombined, filterReleaseYear, filterEra, filterSearch]);
 
-  // Sync difficulty from global store
-  useEffect(() => {
-    if (storeDifficulty) {
-      setDifficulty(storeDifficulty);
-    }
-  }, [storeDifficulty]);
+  // Sync difficulty from global store — adjust-during-render mit Sentinel-
+  // Startwert (undefined): feuert wie der frühere Mount-Effect auch beim
+  // ersten Render, danach nur bei echten Wertänderungen. Kein synchrones
+  // setState im Effect-Body (react-hooks/set-state-in-effect).
+  const [prevStoreDifficulty, setPrevStoreDifficulty] = useState<Difficulty | null | undefined>(undefined);
+  if (storeDifficulty !== prevStoreDifficulty) {
+    setPrevStoreDifficulty(storeDifficulty);
+    if (storeDifficulty) setDifficulty(storeDifficulty);
+  }
 
   // Persist mic assignments to localStorage
   const persistMicAssignments = useCallback((assignments: Record<string, string>) => {
@@ -652,9 +660,14 @@ export function usePartySetup({
     return 'mixed';
   }, [deviceMode, deviceAssignments, selectedPlayers]);
   // Keep the legacy state in sync so external consumers reading inputMode stay correct
-  useEffect(() => {
+  // Adjust-during-render mit Sentinel-Startwert (null) — feuert beim Mount
+  // und bei jeder Änderung von derivedInputMode, exakt wie der frühere
+  // Effect, nur ohne synchrones setState im Effect-Body.
+  const [prevDerivedInputMode, setPrevDerivedInputMode] = useState<InputMode | null>(null);
+  if (derivedInputMode !== prevDerivedInputMode) {
+    setPrevDerivedInputMode(derivedInputMode);
     setInputMode(derivedInputMode);
-  }, [derivedInputMode]);
+  }
 
   const handleSongSelection = useCallback((option: SongSelectionOption) => {
     if (selectedPlayers.length < config.minPlayers) {

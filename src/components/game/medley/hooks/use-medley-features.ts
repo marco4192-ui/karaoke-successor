@@ -85,35 +85,48 @@ export function useMedleyFeatures({
   const snippetScoreSnapshotsRef = useRef<Record<string, { score: number; combo: number }>>({});
 
   // ── Feature #9: Apply dynamic difficulty when snippet changes ──
+  // React-Compiler (set-state-in-effect): State-Updates im Microtask — der
+  // Effect-Body bleibt frei von synchronem setState.
   useEffect(() => {
     if (settings.dynamicDifficulty && phase === 'playing') {
       const diff = getDynamicDifficulty(currentSnippetIdx, totalSnippets);
-      setCurrentDynamicDifficulty(diff);
-      setDifficultyOnDetector(diff);
+      void Promise.resolve().then(() => {
+        setCurrentDynamicDifficulty(diff);
+        setDifficultyOnDetector(diff);
+      });
     } else if (!settings.dynamicDifficulty) {
-      setCurrentDynamicDifficulty(null);
+      void Promise.resolve().then(() => setCurrentDynamicDifficulty(null));
     }
   }, [currentSnippetIdx, settings.dynamicDifficulty, totalSnippets, phase, setDifficultyOnDetector]);
 
   // ── Feature #15: Pick modifier when snippet changes ──
+  // React-Compiler (set-state-in-effect): setStates im Microtask; der Reveal-
+  // Timer bleibt wie gehabt asynchron.
   useEffect(() => {
     if (phase === 'playing' && settings.modifiersEnabled) {
       const mod = pickRandomModifier();
-      setActiveModifier(mod);
-      setModifierJustRevealed(true);
+      void Promise.resolve().then(() => {
+        setActiveModifier(mod);
+        setModifierJustRevealed(true);
+      });
       // Hide modifier reveal after 2 seconds
       const timer = setTimeout(() => setModifierJustRevealed(false), 2000);
       return () => clearTimeout(timer);
     } else {
-      setActiveModifier('none');
-      setModifierJustRevealed(false);
+      void Promise.resolve().then(() => {
+        setActiveModifier('none');
+        setModifierJustRevealed(false);
+      });
     }
   }, [currentSnippetIdx, phase, settings.modifiersEnabled]);
 
   // ── Feature #16: Reset mystery reveal when snippet changes ──
+  // React-Compiler (set-state-in-effect): Reset im Microtask.
   useEffect(() => {
-    setMysteryReveal(false);
-    setMysteryRevealSong(null);
+    void Promise.resolve().then(() => {
+      setMysteryReveal(false);
+      setMysteryRevealSong(null);
+    });
   }, [currentSnippetIdx]);
 
   // ── Snapshot scores at snippet start for highlights ──

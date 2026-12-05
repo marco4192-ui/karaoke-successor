@@ -169,9 +169,18 @@ function CoverThumb({ song }: { song: Song }) {
   const [src, setSrc] = useState<string | null>(song.coverImage ?? null);
   const [broken, setBroken] = useState(false);
 
+  // Reset des Broken-Flags bei Song-Wechsel via adjust-during-render
+  // (React-Compiler: kein setState-in-Effect; Initialwert false) — der Key
+  // kombiniert dieselben Felder wie das frühere Dep-Array.
+  const coverKey = `${song.id}:${song.coverImage}:${song.storedMedia}:${song.relativeCoverPath}:${song.baseFolder}`;
+  const [prevCoverKey, setPrevCoverKey] = useState(coverKey);
+  if (coverKey !== prevCoverKey) {
+    setPrevCoverKey(coverKey);
+    setBroken(false);
+  }
+
   useEffect(() => {
     let cancelled = false;
-    setBroken(false);
     const resolve = async () => {
       if (song.coverImage) { if (!cancelled) setSrc(song.coverImage); return; }
       try {

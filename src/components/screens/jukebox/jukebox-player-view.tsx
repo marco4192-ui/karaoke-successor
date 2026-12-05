@@ -130,10 +130,19 @@ function JukeboxPlatformVideo({
   // (Re-)arm the assist/bookkeeping per player instance. Song URL changes
   // remount the whole component (SongDisplay key); restartKey bumps remount
   // only the player element below.
-  useEffect(() => {
+  // React-Compiler (set-state-in-effect): die Flag-Resets laufen als
+  // adjust-during-render mit Sentinel-Startwert (null) — feuert beim Mount
+  // UND bei jedem Key-Wechsel (platform|url|restartKey|song.id), exakt wie
+  // der frühere Effect. Ref-Arming + Bilibili-Hide-Timer bleiben im Effect.
+  const armKey = `${platform}|${url}|${restartKey}|${song.id}`;
+  const [prevArmKey, setPrevArmKey] = useState<string | null>(null);
+  if (armKey !== prevArmKey) {
+    setPrevArmKey(armKey);
     setTicksSeen(false);
     setAssistDue(false);
     setBilibiliAssist(platform === 'bilibili');
+  }
+  useEffect(() => {
     mountedAtRef.current = Date.now();
     activityRef.current = { ready: false, tick: false, ad: false, error: false, duration: false };
     if (platform !== 'bilibili') return;

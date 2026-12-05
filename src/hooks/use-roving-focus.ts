@@ -100,11 +100,16 @@ export function useRovingFocus(options: RovingFocusOptions): RovingFocusResult {
   // Compute columns dynamically from container width if not specified
   const [computedColumns, setComputedColumns] = useState(columnsProp || 1);
 
+  // Prop-Spiegel via adjust-during-render (React-Compiler: kein setState-in-
+  // Effect); die Breiten-Messung (ResizeObserver) bleibt im Effect.
+  const [prevColumnsProp, setPrevColumnsProp] = useState(columnsProp);
+  if (columnsProp !== prevColumnsProp) {
+    setPrevColumnsProp(columnsProp);
+    if (columnsProp > 0) setComputedColumns(columnsProp);
+  }
+
   useEffect(() => {
-    if (columnsProp > 0) {
-      setComputedColumns(columnsProp);
-      return;
-    }
+    if (columnsProp > 0) return;
 
     const container = containerRef.current;
     if (!container) return;
@@ -137,14 +142,19 @@ export function useRovingFocus(options: RovingFocusOptions): RovingFocusResult {
     onFocusChange?.(focusedIndex);
   }, [focusedIndex, itemCount, onFocusChange]);
 
-  // Clamp focused index when items change
-  useEffect(() => {
+  // Clamp focused index when items change — adjust-during-render. Key
+  // kombiniert itemCount UND focusedIndex (wie das frühere Dep-Array): nach
+  // dem Clamp läuft der Check erneut, ist dann aber stabil (keine Schleife).
+  const clampKey = `${itemCount}:${focusedIndex}`;
+  const [prevClampKey, setPrevClampKey] = useState<string | null>(null);
+  if (clampKey !== prevClampKey) {
+    setPrevClampKey(clampKey);
     if (itemCount === 0) {
       setFocusedIndex(-1);
     } else if (focusedIndex >= itemCount) {
       setFocusedIndex(itemCount - 1);
     }
-  }, [itemCount, focusedIndex]);
+  }
 
   const handleNavigation = useCallback((key: string, e: React.KeyboardEvent) => {
     if (disabled || focusedIndex < 0 || itemCount === 0) return;

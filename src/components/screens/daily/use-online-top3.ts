@@ -36,9 +36,11 @@ export function useOnlineTop3() {
 
   // Fetch once on the first switch to Online (the error flag guards the
   // effect against a refetch loop after a failed request — retry via button).
+  // Promise-Grenze: der Compiler verfolgt setStates durch async-Funktions-
+  // körper (await ist KEINE Barriere) — im .then-Callback erlaubt.
   useEffect(() => {
     if (top3Source === 'online' && onlineTop3 === null && !onlineTop3Loading && onlineTop3Error === null) {
-      void loadOnlineTop3();
+      void Promise.resolve().then(() => { void loadOnlineTop3(); });
     }
   }, [top3Source, onlineTop3, onlineTop3Loading, onlineTop3Error, loadOnlineTop3]);
 

@@ -59,19 +59,17 @@ export function MirrorProfileLite({
 
     // ── R33/P11: eigene Profil-ID — Fallback aus dem lokalen Companion-Profil
     //    (localStorage), falls der Dispatcher profileId (noch) nicht durchreicht ──
-    const [localProfileId, setLocalProfileId] = useState<string | null>(profileId ?? null);
-    useEffect(() => {
-      if (profileId) {
-        setLocalProfileId(profileId);
-        return;
-      }
+    //    localStorage reads are synchronous, so the fallback is resolved once
+    //    via a lazy initializer (no effect, no setState-in-effect).
+    const [localProfileId] = useState<string | null>(() => {
+      if (profileId) return profileId;
       try {
         const own = getJson<{ id?: string } | null>(StorageKeys.MOBILE_PROFILE, null);
-        setLocalProfileId(own?.id ?? null);
+        return own?.id ?? null;
       } catch {
-        setLocalProfileId(null);
+        return null;
       }
-    }, [profileId]);
+    });
     const ownProfileId = profileId ?? localProfileId;
 
     // ── R33/P11: ALLE Host-Profile direkt vom hostprofiles-Endpoint laden ──
@@ -83,10 +81,9 @@ export function MirrorProfileLite({
 
     const loadProfiles = useCallback((silent = false) => {
       let cancelled = false;
-      if (!silent) {
-        setProfilesError(false);
-        setProfiles(null);
-      }
+      // No synchronous setState here (react-hooks/set-state-in-effect): the
+      // loading/error reset lives in the retry handler (event context), all
+      // fetch results land in promise callbacks only.
       fetch('/api/mobile?action=hostprofiles')
         .then((r) => { if (!r.ok) throw new Error('http'); return r.json(); })
         .then((d) => {
@@ -109,6 +106,10 @@ export function MirrorProfileLite({
 
     const retry = useCallback(() => {
       haptic();
+      // Reset to loading state here (event handler — the right place for
+      // setState), then let the reloadTick effect refetch.
+      setProfilesError(false);
+      setProfiles(null);
       setReloadTick((n) => n + 1);
     }, []);
 

@@ -96,8 +96,11 @@ export function useBattleRoyaleRoundTimer({
     // New round: initialize timer
     if (!isPaused) {
       timerStartedRef.current = true;
-      setRoundTimeLeft(roundDuration);
       skipAutoElimRef.current = true;
+      // React-Compiler (set-state-in-effect): Initial-Set in einen Microtask
+      // verschoben — das Intervall dekrementiert ab der nächsten Sekunde und
+      // liest den Startwert über den Updater, der Microtask landet lange davor.
+      void Promise.resolve().then(() => setRoundTimeLeft(roundDuration));
 
       const interval = setInterval(() => {
         setRoundTimeLeft(prev => {

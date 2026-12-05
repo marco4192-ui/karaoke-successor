@@ -126,8 +126,9 @@ export function MobileProfileEditView({
   }, [onSwitchToHostProfile]);
 
   // Load user stats for achievements
+  // React-Compiler: Microtask — localStorage-Load nach dem Commit (SSR-safe).
   useEffect(() => {
-    setUserStats(loadUserStats());
+    void Promise.resolve().then(() => setUserStats(loadUserStats()));
   }, []);
 
   // Clean up timer on unmount

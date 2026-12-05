@@ -23,13 +23,22 @@ export function usePtmSongEnergy({
 }: UsePtmSongEnergyOptions): { songEnergy: number } {
   const [songEnergy, setSongEnergy] = useState(0);
 
+  // Reset auf 0 beim Wechsel inaktiv als Adjust-during-render (React-
+  // Compiler: kein setState-in-Effect) — sofort im selben Render-Zyklus.
+  const energyActive = isPlaying && phase === 'playing';
+  const [prevEnergyActive, setPrevEnergyActive] = useState(energyActive);
+  if (energyActive !== prevEnergyActive) {
+    setPrevEnergyActive(energyActive);
+    if (!energyActive) setSongEnergy(0);
+  }
+
   // Pre-sort note start times for O(log n) binary search
   const sortedNoteStarts = useMemo(() => {
     return allNotes.map(n => n.startTime).sort((a, b) => a - b);
   }, [allNotes]);
 
   useEffect(() => {
-    if (!isPlaying || phase !== 'playing') { setSongEnergy(0); return; }
+    if (!energyActive) return;
     const interval = setInterval(() => {
       // Binary search: count notes within ±2s of current time
       const t = currentTimeRef.current;
@@ -54,7 +63,7 @@ export function usePtmSongEnergy({
       setSongEnergy(Math.min(1, nearbyNotes / 5));
     }, 200);
     return () => clearInterval(interval);
-  }, [isPlaying, phase, sortedNoteStarts, currentTimeRef]);
+  }, [energyActive, sortedNoteStarts, currentTimeRef]);
 
   return { songEnergy };
 }

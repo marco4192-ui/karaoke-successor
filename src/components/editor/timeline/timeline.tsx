@@ -282,11 +282,15 @@ export function Timeline({
   const playheadPosition = (currentTime / 1000) * pixelsPerSecond - scrollOffset;
 
   // Clamp scroll offset when zooming out reduces totalWidth
-
-  useEffect(() => {
+  // Adjust-during-render (React-Compiler: kein setState-in-Effect),
+  // Sentinel-Startwert: feuert beim Mount wie der frühere Effect.
+  const scrollClampKey = `${totalWidth}:${viewport.width}`;
+  const [prevScrollClampKey, setPrevScrollClampKey] = useState<string | null>(null);
+  if (scrollClampKey !== prevScrollClampKey) {
+    setPrevScrollClampKey(scrollClampKey);
     const maxScroll = Math.max(0, totalWidth - viewport.width + LEFT_GUTTER);
     setScrollOffset(prev => Math.min(prev, maxScroll));
-  }, [totalWidth, viewport.width]);
+  }
 
   // ── Zoom anchored at the playhead (or viewport center) ──
   // Keeps the time under the anchor stable instead of jumping to the left edge.
@@ -581,7 +585,9 @@ export function Timeline({
     if (!noteJumpCommand || noteJumpCommand.nonce === lastJumpNonceRef.current) return;
     lastJumpNonceRef.current = noteJumpCommand.nonce;
     const note = allNotes.find(n => n.id === noteJumpCommand.noteId);
-    if (note) jumpToNoteInView(note);
+    // React-Compiler (set-state-in-effect): Jump (setzt Scroll-State) im
+    // Microtask — das Latch verhindert Doppelausführung.
+    if (note) void Promise.resolve().then(() => jumpToNoteInView(note));
   }, [noteJumpCommand, allNotes, jumpToNoteInView]);
 
   // ── Zoom controls (presets 25%…1000%) ──

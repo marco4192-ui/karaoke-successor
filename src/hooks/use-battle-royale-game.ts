@@ -344,8 +344,16 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
   // This gap caused the raw PlayingView (with pause overlay) to flash briefly during
   // round transitions before the countdown overlay could cover it.
   const targetCountdown = game.status === 'countdown' ? game.settings.countdownDuration : 0;
+  // DO-NOT-CHANGE semantics preserved: countdown follows targetCountdown
+  // synchronously — via adjust-during-render even BEFORE the first commit
+  // (React verwirft das Render-Ergebnis und rendert sofort neu). Der Ticker-
+  // Effect unten dekrementiert unabhängig davon.
   const [countdown, setCountdown] = useState(targetCountdown);
-  useEffect(() => { setCountdown(targetCountdown); }, [targetCountdown]);
+  const [prevTargetCountdown, setPrevTargetCountdown] = useState(targetCountdown);
+  if (targetCountdown !== prevTargetCountdown) {
+    setPrevTargetCountdown(targetCountdown);
+    setCountdown(targetCountdown);
+  }
   const gameRefRef = useRef<{ current: BattleRoyaleGame }>({ current: game } as { current: BattleRoyaleGame });
   // gameRef is provided by round handlers below, but we need a placeholder here
 
@@ -413,6 +421,14 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
   // arrays, so no per-tick Map copies are needed anymore.
   const brNotePerformanceRef = useRef<Map<string, Map<string, BrNotePerformanceSample[]>>>(new Map());
   const [brNotePerformance, setBrNotePerformance] = useState<Map<string, Map<string, BrNotePerformanceSample[]>>>(new Map());
+  // Round-Wechsel → Performance-Samples resetten (adjust-during-render statt
+  // setState im Round-Reset-Effect; die Ref-Resets bleiben dort — externes
+  // System). Der Initialwert ist ohnehin ein leeres Map.
+  const [prevBrRound, setPrevBrRound] = useState(game.currentRound);
+  if (game.currentRound !== prevBrRound) {
+    setPrevBrRound(game.currentRound);
+    setBrNotePerformance(new Map());
+  }
 
   // ── 6.3: vibrato snap + visual dropout bridge (ported from the Medley
   // Contest hook). Samples that only jitter around the last accepted pitch
@@ -859,11 +875,17 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
   // deadline; at expiry, rhythm showdowns resolve directly (elimination /
   // coin flip), medley & finale showdowns end the round (the round-end path
   // holds the final resolver: coin flip on a still-standing tie).
+  // Ticker-Entwaffnung (status/round-type weg) setzt die Restzeit-Anzeige
+  // zurück — adjust-during-render statt synchronem setState im Effect-Body.
+  const eliminationTickerArmed = game.status === 'playing' && (isFullSongRound || hasTieBreak);
+  const [prevElimTickerArmed, setPrevElimTickerArmed] = useState(eliminationTickerArmed);
+  if (eliminationTickerArmed !== prevElimTickerArmed) {
+    setPrevElimTickerArmed(eliminationTickerArmed);
+    if (!eliminationTickerArmed) setNextEliminationIn(null);
+  }
+
   useEffect(() => {
-    if (game.status !== 'playing' || (!isFullSongRound && !hasTieBreak)) {
-      setNextEliminationIn(null);
-      return;
-    }
+    if (game.status !== 'playing' || (!isFullSongRound && !hasTieBreak)) return;
     const iv = setInterval(() => {
       if (pauseDialogAction !== null) return; // dialog open — the clock is shifted, not ticking
 
@@ -1197,7 +1219,6 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
     // Fresh round → fresh performance samples (ghosts must never bleed
     // across songs/rounds; the note keys would collide otherwise).
     brNotePerformanceRef.current = new Map();
-    setBrNotePerformance(new Map());
     // R14 (6): pitch hold must not bridge across rounds either — the new
     // round's audio time restarts at 0, so a stale lastValidPitch entry
     // would look "fresh" to the diff check.

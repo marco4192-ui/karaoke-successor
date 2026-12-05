@@ -34,11 +34,14 @@ export function PlayerReassignDialog({
   const [sel1, setSel1] = useState('');
   const [sel2, setSel2] = useState('');
 
-  // Reset selections when itemId changes
-  React.useEffect(() => {
+  // Reset selections when itemId changes — adjust-during-render
+  // (React-Compiler: kein setState-in-Effect; Initialwerte sind bereits '').
+  const [prevItemId, setPrevItemId] = useState(itemId);
+  if (itemId !== prevItemId) {
+    setPrevItemId(itemId);
     setSel1('');
     setSel2('');
-  }, [itemId]);
+  }
 
   if (!item) return null;
 

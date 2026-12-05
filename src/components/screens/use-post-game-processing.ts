@@ -798,7 +798,9 @@ export function usePostGameProcessing({
         const isOnlineProfile = profile.storageMode !== 'local';
 
         if (!isPartyGame && onlineEnabled && isOnlineProfile && (profile.privacy?.showOnLeaderboard ?? true)) {
-          setIsVerified(undefined);
+          // React-Compiler (set-state-in-effect): Reset im Microtask — das
+          // Upload-Ergebnis setzt das Badge ohnehin erst asynchron.
+          void Promise.resolve().then(() => setIsVerified(undefined));
 
           // R67 anti-cheat serialization contract (see anti-cheat-proof.ts):
           // the integrity hash must be computed over EXACTLY the values the
@@ -944,7 +946,9 @@ export function usePostGameProcessing({
             void performUpload();
           } else {
             pendingOnlineActionsRef.current.push(() => { void performUpload(); });
-            setUploadStatus('consent');
+            // React-Compiler (set-state-in-effect): Consent-Karte im Microtask
+            // setzen — ein Frame später, visuell unmerklich.
+            void Promise.resolve().then(() => setUploadStatus('consent'));
           }
         }
       }

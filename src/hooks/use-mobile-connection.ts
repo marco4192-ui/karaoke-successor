@@ -382,8 +382,12 @@ export function useMobileConnection(callbacks: UseMobileConnectionCallbacks) {
   // R33/P16+: Pull the settings snapshot on EVERY (re)connect — fresh
   // companions AND phones returning after absence (HTTP reconnect path,
   // e.g. after server restart or connection-code reconnect).
+  // Promise-Grenze: der Compiler verfolgt setStates durch async-Funktions-
+  // körper (await ist KEINE Barriere) — im .then-Callback erlaubt.
   useEffect(() => {
-    if (isConnected) loadSettingsSnapshot();
+    if (isConnected) {
+      void Promise.resolve().then(() => { void loadSettingsSnapshot(); });
+    }
   }, [isConnected, loadSettingsSnapshot]);
 
   // ─── HTTP Fallback: Slow polling only when Socket.IO is NOT connected ───

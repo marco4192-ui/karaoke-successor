@@ -64,9 +64,15 @@ export function LibraryTab({
   const promptInputRef = useRef<HTMLInputElement>(null);
 
   // Focus the prompt input when the prompt dialog opens
+  // Wert-Reset via adjust-during-render (React-Compiler); der Focus-Timer
+  // bleibt im Effect (DOM-Interaktion).
+  const [prevDialog, setPrevDialog] = useState(dialog);
+  if (dialog !== prevDialog) {
+    setPrevDialog(dialog);
+    if (dialog.kind === 'prompt') setPromptValue('');
+  }
   useEffect(() => {
     if (dialog.kind === 'prompt') {
-      setPromptValue('');
       // Delay focus slightly so the DOM is ready
       const timer = setTimeout(() => promptInputRef.current?.focus(), 50);
       return () => clearTimeout(timer);
@@ -87,9 +93,10 @@ export function LibraryTab({
   const [additionalFolders, setAdditionalFolders] = useState<string[]>([]);
 
   // Load additional folders from localStorage on mount
+  // React-Compiler: Microtask (SSR-safe — nach dem Commit, vor dem Paint).
   useEffect(() => {
     const stored = getJsonOptional<string[]>(StorageKeys.ADDITIONAL_SONG_FOLDERS) ?? [];
-    setAdditionalFolders(stored);
+    void Promise.resolve().then(() => setAdditionalFolders(stored));
   }, []);
 
   const saveAdditionalFolders = useCallback((folders: string[]) => {

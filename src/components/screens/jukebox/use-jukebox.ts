@@ -1159,10 +1159,14 @@ export function useJukebox(refs?: {
     }
   }, [videoRef, audioRef]);
 
-  // Reset the platform pause flag whenever the current media changes
-  useEffect(() => {
+  // Reset the platform pause flag whenever the current media changes —
+  // adjust-during-render (React-Compiler: kein setState-in-Effect).
+  const currentSongId = currentSong?.id;
+  const [prevJbSongId, setPrevJbSongId] = useState(currentSongId);
+  if (currentSongId !== prevJbSongId) {
+    setPrevJbSongId(currentSongId);
     setPlatformPaused(false);
-  }, [currentSong?.id]);
+  }
 
   // ==================== F3: MUTE TOGGLE ====================
 
@@ -1247,7 +1251,9 @@ export function useJukebox(refs?: {
     }
     // If user moves slider while muted, unmute
     if (volume > 0 && isMuted) {
-      setIsMuted(false);
+      // React-Compiler: Unmute im Microtask — die Element-Volume-Sync oben
+      // bleibt synchron (externes System).
+      void Promise.resolve().then(() => setIsMuted(false));
     }
   }, [volume, loudnessGainDb, videoRef, audioRef, isMuted]);
 
@@ -1447,8 +1453,12 @@ export function useJukebox(refs?: {
   }, [stopJukebox, togglePlayPause, playNext, playPrevious, handleSetShuffle, setRepeat, setVolume, setShowLyrics, setHidePlaylist]);
 
   // ==================== YOUTUBE TIME → STATE TIME ====================
-
-  useEffect(() => {
+  // Adjust-during-render (React-Compiler: kein setState-in-Effect): die
+  // YouTube-Zeit ist bereits React-State — der Spiegel wird beim Rendern
+  // nachgezogen, bevor irgendetwas committet wird.
+  const [prevYoutubeTime, setPrevYoutubeTime] = useState(youtubeTime);
+  if (youtubeTime !== prevYoutubeTime) {
+    setPrevYoutubeTime(youtubeTime);
     if (youtubeTime > 0 && currentSong) {
       setCurrentTime(youtubeTime / 1000);
       // Video breaks have duration 0 until the player reports it — never
@@ -1457,7 +1467,7 @@ export function useJukebox(refs?: {
         setDuration(currentSong.duration / 1000);
       }
     }
-  }, [youtubeTime, currentSong]);
+  }
 
   // ==================== RETURN ====================
 

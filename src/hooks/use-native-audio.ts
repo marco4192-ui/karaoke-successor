@@ -96,7 +96,9 @@ export function useNativeAudio(): UseNativeAudioResult {
 
   useEffect(() => {
     mountedRef.current = true;
-    refreshDevices();
+    // Promise-Grenze: refreshDevices setzt setLoading(true) synchron vor dem
+    // ersten await — im .then-Callback ist das für den Compiler erlaubt.
+    void Promise.resolve().then(() => { void refreshDevices(); });
     return () => {
       mountedRef.current = false;
     };

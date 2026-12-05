@@ -312,8 +312,9 @@ export function MobileHelpView({ onClose }: MobileHelpViewProps) {
   const [doneChapters, setDoneChapters] = useState<Set<string>>(() => new Set());
 
   // localStorage erst nach Mount lesen (SSR/Hydration-Sicherheit)
+  // React-Compiler: Microtask — nach dem Commit, vor dem Paint.
   useEffect(() => {
-    setDoneChapters(readDoneChapters());
+    void Promise.resolve().then(() => setDoneChapters(readDoneChapters()));
   }, []);
 
   // Body-Scroll sperren, solange das Overlay offen ist

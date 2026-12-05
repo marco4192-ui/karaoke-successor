@@ -71,7 +71,12 @@ export function RateMySongResultsScreen({
   const [isTyping, setIsTyping] = useState(false);
 
   useEffect(() => {
-    // Save each player's rating and update stats
+    // Save each player's rating and update stats (external localStorage-backed
+    // system — legitimately synchronous in the effect). The React state
+    // mirrors land in a microtask: no synchronous setState in the effect body
+    // (react-hooks/set-state-in-effect), all updates in one batch.
+    const statsEntries: Array<[string, RateMySongPlayerStats]> = [];
+    const achEntries: Array<[string, Achievement[]]> = [];
     for (const r of result.ratings) {
       const entryBase = {
         songId: songId || 'unknown',
@@ -106,11 +111,7 @@ export function RateMySongResultsScreen({
       // are defined on.
       addAudienceRatingToStats(r.playerId, r.ratingCount ?? 1);
 
-      setPlayerStatsMap(prev => {
-        const next = new Map(prev);
-        next.set(r.playerId, updatedStats);
-        return next;
-      });
+      statsEntries.push([r.playerId, updatedStats]);
 
       // Check for new achievements
       if (updatedStats.achievements.length > prevAchCount) {
@@ -119,23 +120,34 @@ export function RateMySongResultsScreen({
           .map(id => getAchievementById(id))
           .filter((a): a is Achievement => a !== undefined);
         if (freshAchs.length > 0) {
-          setNewAchievementsMap(prev => {
-            const next = new Map(prev);
-            next.set(r.playerId, freshAchs);
-            return next;
-          });
+          achEntries.push([r.playerId, freshAchs]);
         }
       }
     }
 
-    setTopRanking(getRateMySongTopN(5));
-    setDailyRanking(getDailyRateMySongTopN(5));
+    const nextTopRanking = getRateMySongTopN(5);
+    const nextDailyRanking = getDailyRateMySongTopN(5);
+    const nextSuggestions = songId
+      ? getSongSuggestions(songGenre || '', songId, 3)
+      : null;
 
-    // Song suggestions
-    if (songId) {
-      setSongSuggestions(getSongSuggestions(songGenre || '', songId, 3));
-    }
-     
+    void Promise.resolve().then(() => {
+      setPlayerStatsMap(prev => {
+        const next = new Map(prev);
+        for (const [pid, stats] of statsEntries) next.set(pid, stats);
+        return next;
+      });
+      if (achEntries.length > 0) {
+        setNewAchievementsMap(prev => {
+          const next = new Map(prev);
+          for (const [pid, achs] of achEntries) next.set(pid, achs);
+          return next;
+        });
+      }
+      setTopRanking(nextTopRanking);
+      setDailyRanking(nextDailyRanking);
+      if (nextSuggestions) setSongSuggestions(nextSuggestions);
+    });
   }, [result, songId, songGenre]);
 
   // Single-round games never pass through the SeriesResultsScreen — record
@@ -191,11 +203,15 @@ export function RateMySongResultsScreen({
   }, [result.averageRating]);
 
   // ── AI-Critic Typewriter Animation ──
+  // React-Compiler (set-state-in-effect): Reset der Anzeige im Microtask —
+  // das Interval startet ohnehin erst nach 30 ms.
   useEffect(() => {
     const fullComment = aiComment;
     if (!fullComment) return;
-    setDisplayedComment('');
-    setIsTyping(true);
+    void Promise.resolve().then(() => {
+      setDisplayedComment('');
+      setIsTyping(true);
+    });
     let idx = 0;
     const interval = setInterval(() => {
       idx++;

@@ -104,7 +104,8 @@ export function MirrorDailyLite({
       // Eigener Fallback-Pfad, wenn die Shell keine Daten liefert
       if (dailyState) return;
       let cancelled = false;
-      setLocalError(false);
+      // Reset nur im retry-Handler (Event-Kontext) — kein synchrones
+      // setState im Effect-Body (react-hooks/set-state-in-effect).
       fetch('/api/mobile?action=getdailystate')
         .then((r) => { if (!r.ok) throw new Error('http'); return r.json(); })
         .then((d) => {
@@ -122,6 +123,9 @@ export function MirrorDailyLite({
 
     const retry = useCallback(() => {
       haptic();
+      // Fehlerzustand hier zurücksetzen (Event-Handler — der richtige Ort
+      // für setState), danach löst der reloadTick den Refetch aus.
+      setLocalError(false);
       setReloadTick((n) => n + 1);
     }, []);
 

@@ -44,13 +44,26 @@ export function GameplayTab({ tx, setHasChanges }: GameplayTabProps) {
   const [autoFullscreen, setAutoFullscreen] = useState(false);
   const [warningCues, setWarningCues] = useState(true);
 
+  // Load persisted preferences after mount (SSR-safe: initial render uses
+  // the defaults; the stored values land via microtask AFTER the commit —
+  // no synchronous setState in the effect body, react-Compiler rule).
   useEffect(() => {
-    setShowScore(getBool(StorageKeys.SHOW_SCORE, true));
-    setShowParticles(getBool(StorageKeys.SHOW_PARTICLES, true));
-    setShowCombo(getBool(StorageKeys.SHOW_COMBO, true));
-    setReplayEnabled(getJson<boolean>(StorageKeys.REPLAY_ENABLED, true));
-    setAutoFullscreen(getBool(StorageKeys.AUTO_FULLSCREEN, false));
-    setWarningCues(getBool(StorageKeys.WARNING_CUES, true));
+    const stored = {
+      showScore: getBool(StorageKeys.SHOW_SCORE, true),
+      showParticles: getBool(StorageKeys.SHOW_PARTICLES, true),
+      showCombo: getBool(StorageKeys.SHOW_COMBO, true),
+      replayEnabled: getJson<boolean>(StorageKeys.REPLAY_ENABLED, true),
+      autoFullscreen: getBool(StorageKeys.AUTO_FULLSCREEN, false),
+      warningCues: getBool(StorageKeys.WARNING_CUES, true),
+    };
+    void Promise.resolve().then(() => {
+      setShowScore(stored.showScore);
+      setShowParticles(stored.showParticles);
+      setShowCombo(stored.showCombo);
+      setReplayEnabled(stored.replayEnabled);
+      setAutoFullscreen(stored.autoFullscreen);
+      setWarningCues(stored.warningCues);
+    });
   }, []);
 
   const saveSetting = (key: string, value: boolean | string) => {

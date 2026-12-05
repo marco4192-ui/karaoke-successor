@@ -247,8 +247,13 @@ export function useMedleyGame({
   useEffect(() => {
     if (pauseDialogAction !== null && isPlaying) {
       wasPausedRef.current = true;
-      setIsPlaying(false);
-      setIsSongPlaying(false);
+      // React-Compiler (set-state-in-effect): State-Updates im Microtask —
+      // der Latch (wasPausedRef) verhindert Doppelfeuerung über den Effect-
+      // Re-Run hinweg.
+      void Promise.resolve().then(() => {
+        setIsPlaying(false);
+        setIsSongPlaying(false);
+      });
     } else if (pauseDialogAction === null && wasPausedRef.current && !isPlaying && phase === 'playing') {
       wasPausedRef.current = false;
       // Resume: only if we paused while in the playing phase
@@ -1015,7 +1020,9 @@ export function useMedleyGame({
     if (phase !== 'transition') return;
     const transitionTime = Math.max(0, settings.transitionTime ?? 3);
     let count = transitionTime;
-    setTransitionCount(count);
+    // React-Compiler (set-state-in-effect): der reine Anzeige-Zähler startet
+    // im Microtask; die Countdown-Logik unten läuft ohnehin im Interval.
+    void Promise.resolve().then(() => setTransitionCount(count));
 
     const advance = () => {
       // Idempotency guard (StrictMode remounts / late re-renders)

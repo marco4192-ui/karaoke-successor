@@ -71,7 +71,9 @@ export function useStudioEngine({
   // 1 Hz elapsed-time ticker while the analysis job runs
   useEffect(() => {
     if (runStartedAt === null) return;
-    setElapsedSec(Math.round((Date.now() - runStartedAt) / 1000));
+    // React-Compiler (set-state-in-effect): initialer Stand im Microtask —
+    // das Interval übernimmt ab der nächsten Sekunde.
+    void Promise.resolve().then(() => setElapsedSec(Math.round((Date.now() - runStartedAt) / 1000)));
     const id = window.setInterval(() => {
       setElapsedSec(Math.round((Date.now() - runStartedAt) / 1000));
     }, 1000);

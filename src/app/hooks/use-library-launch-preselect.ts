@@ -2,9 +2,10 @@
 
 // Home "Singen" launcher preselect — extracted from src/app/karaoke-app.tsx
 // (Task 2-d split). Hook order inside matches the original component body
-// exactly: useState → useCallback → useEffect.
+// exactly: useState → useCallback → (adjust-during-render instead of
+// the original useEffect).
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import type { Screen } from '@/types/screens';
 
 export function useLibraryLaunchPreselect(
@@ -22,9 +23,15 @@ export function useLibraryLaunchPreselect(
     setLibraryPreselect(_mode);
     setScreen('library');
   }, [setScreen]);
-  useEffect(() => {
+
+  // Clear the preselect once the user leaves the library again.
+  // Adjust-during-render (guarded by the previous screen) instead of an
+  // effect — no cascading render, runs before anything is committed.
+  const [prevScreen, setPrevScreen] = useState(screen);
+  if (screen !== prevScreen) {
+    setPrevScreen(screen);
     if (screen !== 'library' && libraryPreselect) setLibraryPreselect(null);
-  }, [screen, libraryPreselect]);
+  }
 
   return { libraryPreselect, handleLaunchMode } as const;
 }

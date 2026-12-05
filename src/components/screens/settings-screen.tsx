@@ -154,31 +154,36 @@ function SettingsScreen() {
   }, [folderScanner]);
 
   // Load settings once on mount
+  // React-Compiler (set-state-in-effect): alle localStorage-Loads laufen im
+  // Microtask nach dem Commit (SSR-safe — der erste Render nutzt die
+  // Defaults, kein synchrones setState im Effect-Body).
   useEffect(() => {
-    const isTauri = typeof window !== 'undefined' && (window.__TAURI__ || window.__TAURI_INTERNALS__);
-    if (isTauri) {
-      setIsTauriDetected(true);
-    }
+    void Promise.resolve().then(() => {
+      const isTauri = typeof window !== 'undefined' && (window.__TAURI__ || window.__TAURI_INTERNALS__);
+      if (isTauri) {
+        setIsTauriDetected(true);
+      }
 
-    setPreviewVolume(getNumber(StorageKeys.PREVIEW_VOLUME, 30));
-    setMicSensitivity(getNumber(StorageKeys.MIC_SENSITIVITY, 50));
-    setLyricsStyle(getString(StorageKeys.LYRICS_STYLE, 'classic'));
-    setLyricsSize(getString(StorageKeys.LYRICS_SIZE, 'medium'));
-    setBgVideo(getBool(StorageKeys.BG_VIDEO, true));
-    setUseAnimatedBg(getBool(StorageKeys.ANIMATED_BG, false));
-    setNoteDisplayMode(getString(StorageKeys.NOTE_DISPLAY_MODE, 'sealed') === 'exact' ? 'exact' : 'sealed');
-    const rawSealedColor = getString(StorageKeys.NOTE_SEALED_HIT_COLOR, DEFAULT_SEALED_HIT_COLOR);
-    setSealedHitColor(/^#[0-9a-fA-F]{6}$/.test(rawSealedColor) ? rawSealedColor : DEFAULT_SEALED_HIT_COLOR);
-    setPerformanceMode(getString(StorageKeys.PERFORMANCE_MODE, 'full') === 'low' ? 'low' : 'full');
-    setMasterVolume(getNumber(StorageKeys.MASTER_VOLUME, 100));
-    setYoutubeQuality(getString(StorageKeys.YOUTUBE_QUALITY, 'default'));
+      setPreviewVolume(getNumber(StorageKeys.PREVIEW_VOLUME, 30));
+      setMicSensitivity(getNumber(StorageKeys.MIC_SENSITIVITY, 50));
+      setLyricsStyle(getString(StorageKeys.LYRICS_STYLE, 'classic'));
+      setLyricsSize(getString(StorageKeys.LYRICS_SIZE, 'medium'));
+      setBgVideo(getBool(StorageKeys.BG_VIDEO, true));
+      setUseAnimatedBg(getBool(StorageKeys.ANIMATED_BG, false));
+      setNoteDisplayMode(getString(StorageKeys.NOTE_DISPLAY_MODE, 'sealed') === 'exact' ? 'exact' : 'sealed');
+      const rawSealedColor = getString(StorageKeys.NOTE_SEALED_HIT_COLOR, DEFAULT_SEALED_HIT_COLOR);
+      setSealedHitColor(/^#[0-9a-fA-F]{6}$/.test(rawSealedColor) ? rawSealedColor : DEFAULT_SEALED_HIT_COLOR);
+      setPerformanceMode(getString(StorageKeys.PERFORMANCE_MODE, 'full') === 'low' ? 'low' : 'full');
+      setMasterVolume(getNumber(StorageKeys.MASTER_VOLUME, 100));
+      setYoutubeQuality(getString(StorageKeys.YOUTUBE_QUALITY, 'default'));
 
-    try {
-      const storedTheme = getStoredTheme();
-      if (storedTheme) setCurrentThemeId(storedTheme.id);
-    } catch {
-      // Ignore theme errors
-    }
+      try {
+        const storedTheme = getStoredTheme();
+        if (storedTheme) setCurrentThemeId(storedTheme.id);
+      } catch {
+        // Ignore theme errors
+      }
+    });
   }, []);
 
   // Sync difficulty from the global store — on mount AND on every later

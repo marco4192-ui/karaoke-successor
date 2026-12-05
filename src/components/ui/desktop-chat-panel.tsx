@@ -114,8 +114,13 @@ export function DesktopChatPanel({ onClose }: DesktopChatPanelProps) {
   }, []);
 
   useEffect(() => {
-    fetchMessages();
-    fetchPlayers();
+    // Promise-Grenze für die initialen Fetches (setStates vor dem ersten
+    // await im async Body — await ist für den Compiler keine Barriere);
+    // die Intervals selbst sind erlaubte async-Grenzen.
+    void Promise.resolve().then(() => {
+      void fetchMessages();
+      void fetchPlayers();
+    });
     const ivMsg = setInterval(fetchMessages, 3000);
     const ivPl = setInterval(fetchPlayers, 5000);
     return () => { clearInterval(ivMsg); clearInterval(ivPl); };

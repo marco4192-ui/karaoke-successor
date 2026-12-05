@@ -125,8 +125,14 @@ export function EditorScreen({ onBack }: { onBack: () => void }) {
    *  "selection" scope even when it was already selected. */
   const [studioSelectionFocus, setStudioSelectionFocus] = useState(0);
 
-  // Reset visibleCount when filters change
-  useEffect(() => { setVisibleCount(50); }, [filterMode, searchQuery]);
+  // Reset visibleCount when filters change — adjust-during-render
+  // (React-Compiler: kein setState-in-Effect; Initialwert ist bereits 50).
+  const editorFilterKey = `${filterMode}:${searchQuery}`;
+  const [prevEditorFilterKey, setPrevEditorFilterKey] = useState(editorFilterKey);
+  if (editorFilterKey !== prevEditorFilterKey) {
+    setPrevEditorFilterKey(editorFilterKey);
+    setVisibleCount(50);
+  }
 
   // Filter songs based on filter mode and search
   const filteredSongs = useMemo(() => {

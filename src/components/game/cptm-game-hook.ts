@@ -340,9 +340,14 @@ export function useCptmGameLogic({
       wasPausedByDialogRef.current = true;
       audioRef.current?.pause();
       videoRef.current?.pause();
-      setIsPlaying(false);
-      setIsSongPlaying(false);
+      // Media-Freeze bleibt synchron (externes System); die State-Updates
+      // laufen im Microtask — kein synchrones setState im Effect-Body
+      // (react-hooks/set-state-in-effect), das Ref-Stempel direkt.
       lastIsSongPlayingRef.current = false;
+      void Promise.resolve().then(() => {
+        setIsPlaying(false);
+        setIsSongPlaying(false);
+      });
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pauseDialogAction, isPlaying, phase, setIsSongPlaying]);

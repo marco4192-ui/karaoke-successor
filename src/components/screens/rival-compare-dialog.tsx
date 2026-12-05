@@ -64,9 +64,14 @@ export function RivalCompareDialog({
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    setIsLoading(true);
-    setError(null);
-    setData(null);
+    // React-Compiler (set-state-in-effect): Lade-Zustand im Microtask
+    // setzen — die Async-Logik unten läuft ohnehin erst nach den Imports.
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      setIsLoading(true);
+      setError(null);
+      setData(null);
+    });
 
     (async () => {
       const [{ leaderboardService }, { mapHashesToSongs }] = await Promise.all([

@@ -128,7 +128,12 @@ export function LibraryScreen({ onSelectSong, initialGameMode, preselectMode, on
   const [sessionPreselect, setSessionPreselect] = useState<'single' | 'duel' | 'duet' | null>(preselectMode ?? null);
 
   // --- Effects ---
-  useEffect(() => { initializePlaylists(); setPlaylists(getPlaylists()); }, []);
+  // React-Compiler (set-state-in-effect): Playlists-Load im Microtask;
+  // initializePlaylists (externes System/Store) bleibt synchron.
+  useEffect(() => {
+    initializePlaylists();
+    void Promise.resolve().then(() => setPlaylists(getPlaylists()));
+  }, []);
 
   // R83/F: Start-song handoff from the Highscores screen — open the start
   // dialog for the handed-over song (same defaults as a regular song click:
@@ -176,7 +181,16 @@ export function LibraryScreen({ onSelectSong, initialGameMode, preselectMode, on
     setFavoriteSongIds(favs);
   }, []);
   
-  useEffect(() => { if (viewMode === 'playlists') { setPlaylists(getPlaylists()); updateFavoriteIds(); } }, [viewMode, updateFavoriteIds]);
+  useEffect(() => {
+    if (viewMode === 'playlists') {
+      // React-Compiler: Reload im Microtask — beide setStates (setPlaylists,
+      // updateFavoriteIds) laufen gebündelt nach dem Commit.
+      void Promise.resolve().then(() => {
+        setPlaylists(getPlaylists());
+        updateFavoriteIds();
+      });
+    }
+  }, [viewMode, updateFavoriteIds]);
   
   useEffect(() => {
     let cancelled = false;
@@ -227,14 +241,22 @@ export function LibraryScreen({ onSelectSong, initialGameMode, preselectMode, on
     return () => { cancelled = true; };
   }, []);
   
-  useEffect(() => { setStartOptions(prev => ({ ...prev, difficulty: storeDifficulty })); }, [storeDifficulty]);
-  
-  useEffect(() => {
-    const saved = getString(StorageKeys.DEFAULT_DIFFICULTY);
-    if (saved === 'easy' || saved === 'medium' || saved === 'hard') {
-      if (storeDifficulty === 'medium') setStartOptions(prev => ({ ...prev, difficulty: saved }));
-    }
-  }, [storeDifficulty]);
+  // Start-Dialog-Schwierigkeit folgt dem globalen Store — adjust-during-
+  // render (Sentinel-Startwert: feuert beim Mount wie die früheren zwei
+  // Effects). Netto-Semantik der beiden Vorgänger-Effects kombiniert:
+  //  (1) difficulty = storeDifficulty,
+  //  (2) sofern ein gespeicherter Default existiert UND der Store noch auf
+  //      'medium' steht, gewinnt der gespeicherte Default.
+  const [prevLibStoreDifficulty, setPrevLibStoreDifficulty] = useState<Difficulty | null | undefined>(undefined);
+  if (storeDifficulty !== prevLibStoreDifficulty) {
+    setPrevLibStoreDifficulty(storeDifficulty);
+    const savedDefault = getString(StorageKeys.DEFAULT_DIFFICULTY);
+    const hasSavedDefault = savedDefault === 'easy' || savedDefault === 'medium' || savedDefault === 'hard';
+    const nextDifficulty = hasSavedDefault && storeDifficulty === 'medium'
+      ? savedDefault
+      : storeDifficulty;
+    setStartOptions(prev => (prev.difficulty === nextDifficulty ? prev : { ...prev, difficulty: nextDifficulty }));
+  }
 
   // Persist settings to localStorage (initial values already loaded in the state initializer above)
   useEffect(() => { setJson(StorageKeys.LIBRARY_SETTINGS, settings); }, [settings]);

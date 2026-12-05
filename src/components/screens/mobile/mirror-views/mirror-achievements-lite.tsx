@@ -81,8 +81,9 @@ export function MirrorAchievementsLite({
 
     useEffect(() => {
       let cancelled = false;
-      setProfilesError(false);
-      setHostProfiles(null);
+      // Reset-to-loading bewusst NICHT hier (react-hooks/set-state-in-
+      // effect): der Initial-Zustand ist ohnehin (null, false); für den
+      // Retry-Path setzt der retry-Handler den Ladezustand im Event-Kontext.
       fetch('/api/mobile?action=hostprofiles')
         .then((r) => { if (!r.ok) throw new Error('http'); return r.json(); })
         .then((d) => {
@@ -99,6 +100,10 @@ export function MirrorAchievementsLite({
 
     const retry = useCallback(() => {
       haptic();
+      // Zurück auf Ladezustand im Event-Handler (der richtige Ort für
+      // setState), danach stößt der reloadTick den Refetch an.
+      setProfilesError(false);
+      setHostProfiles(null);
       setReloadTick((n) => n + 1);
     }, []);
 

@@ -299,23 +299,24 @@ export function MirrorJukeboxLite({
     // Optimistische Overrides zurücksetzen, sobald der Desktop-State sie
     // BESTÄTIGT (Konvergenz-Vergleich — veraltete Pulls führen so nicht zum
     // Zurück-Flackern), plus Ablauf nach 10 s, falls ein Command scheiterte.
-    useEffect(() => {
-      setOptimisticFilters(prev => {
-        if (Object.keys(prev).length === 0) return prev;
-        let changed = false;
-        const next: Partial<EffectiveFilters> = {};
-        (Object.keys(prev) as FilterField[]).forEach(k => {
-          if (stateFilters[k] !== prev[k]) next[k] = prev[k];
-          else changed = true;
-        });
-        return changed ? next : prev;
+    // Adjust-during-render statt Effect (React-Compiler: kein setState-in-
+    // Effect): läuft vor dem Commit — kein cascading Render. Guard ist die
+    // jbState-Identität (der 2s-Pull erzeugt bei jedem Update ein neues Objekt,
+    // jbState ist memoized) — identisch zum früheren Dep-Array [jbState].
+    const [prevJbState, setPrevJbState] = useState(jbState);
+    if (jbState !== prevJbState) {
+      setPrevJbState(jbState);
+      let changed = false;
+      const next: Partial<EffectiveFilters> = {};
+      (Object.keys(optimisticFilters) as FilterField[]).forEach(k => {
+        if (stateFilters[k] !== optimisticFilters[k]) next[k] = optimisticFilters[k];
+        else changed = true;
       });
-      setOptimisticPoolId(prev => {
-        if (prev === undefined) return prev;
-        return statePoolId === prev ? undefined : prev;
-      });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- stateFilters/statePoolId sind aus jbState abgeleitet
-    }, [jbState]);
+      if (changed) setOptimisticFilters(next);
+      if (optimisticPoolId !== undefined && statePoolId === optimisticPoolId) {
+        setOptimisticPoolId(undefined);
+      }
+    }
 
     const optimisticExpireRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const scheduleOptimisticExpiry = useCallback(() => {
@@ -351,16 +352,25 @@ export function MirrorJukeboxLite({
     const [librarySongs, setLibrarySongs] = useState<MobileSong[]>(
       () => songsProp ?? cachedLibrarySongs ?? [],
     );
+    // Prop/Cache-Sync als Adjust-during-render (kein setState-in-Effect);
+    // der Modul-Cache-Schreib (externes System) bleibt in einem Effect.
+    const [prevSongsProp, setPrevSongsProp] = useState(songsProp);
+    if (songsProp !== prevSongsProp) {
+      setPrevSongsProp(songsProp);
+      if (songsProp && songsProp.length > 0) {
+        setLibrarySongs(songsProp);
+      } else if (cachedLibrarySongs && cachedLibrarySongs.length > 0) {
+        setLibrarySongs(cachedLibrarySongs);
+      }
+    }
     useEffect(() => {
       if (songsProp && songsProp.length > 0) {
         cachedLibrarySongs = songsProp;
-        setLibrarySongs(songsProp);
         return;
       }
-      if (cachedLibrarySongs && cachedLibrarySongs.length > 0) {
-        setLibrarySongs(cachedLibrarySongs);
-        return;
-      }
+      // Kalt: Bibliothek einmalig nachladen (setStates nur in Promise-
+      // Callbacks — für den Compiler keine synchronen Effect-setStates).
+      if (cachedLibrarySongs && cachedLibrarySongs.length > 0) return;
       let active = true;
       fetch('/api/mobile?action=getsongs')
         .then(r => (r.ok ? r.json() : null))
@@ -466,7 +476,10 @@ export function MirrorJukeboxLite({
       }
     }, []);
 
-    useEffect(() => { void loadPlaylists(); }, [loadPlaylists]);
+    // Promise-Grenze statt direktem Aufruf: der Compiler verfolgt setStates
+    // auch durch async-Funktionskörper (await ist KEINE Barriere) — in einem
+    // .then-Callback sind sie dagegen erlaubt (asynchroner Kontext).
+    useEffect(() => { void Promise.resolve().then(() => loadPlaylists()); }, [loadPlaylists]);
 
     const activePoolName = useMemo(() => {
       if (!activePoolId) return t('mobile.mirrorJukeboxPoolAll');

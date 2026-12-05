@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import type { GameState, MobileView } from '../mobile-types';
 import { useTranslation } from '@/lib/i18n/translations';
 
@@ -43,15 +43,11 @@ export function MirrorPtmIntroLite({ gameState, profileId, onSendDesktopCommand 
   const [confirmSentAt, setConfirmSentAt] = useState<number | null>(null);
   const myConfirmed = !!(profileId && confirmedIds.includes(profileId));
   const hasConfirmed = myConfirmed || confirmSentAt !== null;
-
-  // Wenn die Bestätigung vom Desktop ankommt, den lokalen Zeitstempel
-  // „vergessen" (der Server-Stand ist die Wahrheit) — aber nur, solange die
-  // Intro-Phase läuft (danach wechselt die Ansicht ohnehin).
-  useEffect(() => {
-    if (myConfirmed && confirmSentAt !== null && Date.now() - confirmSentAt > 4000) {
-      setConfirmSentAt(null);
-    }
-  }, [myConfirmed, confirmSentAt]);
+  // Hinweis: die frühere „vergiss den Zeitstempel"-Aufräumlogik (einmal ein
+  // useEffect, das setConfirmSentAt(null) rief) hatte keine beobachtbare
+  // Wirkung — confirmSentAt fließt ausschließlich in hasConfirmed ein, und
+  // sobald der Desktop bestätigt (myConfirmed), ist hasConfirmed ohnehin
+  // true. Der Effect wurde daher ersatzlos entfernt (kein setState-in-Effect).
 
   const allConfirmed = isCptm && playerCount > 0 && confirmedIds.length >= playerCount;
 

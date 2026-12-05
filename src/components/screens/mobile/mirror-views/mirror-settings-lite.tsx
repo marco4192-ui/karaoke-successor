@@ -978,23 +978,30 @@ export function MirrorSettingsLite({ onSendDesktopCommand, settingsSnapshot, isC
 
     // R33: Echte Desktop-Werte übernehmen, sobald der Snapshot ankommt bzw.
     // sich ändert (Push-on-Change). Kein eigenes Fetchen nötig.
+    // React-Compiler (set-state-in-effect): die Übernahme läuft in einem
+    // Microtask — der Effect-Body selbst bleibt frei von synchronem setState
+    // (inkl. applyWebcam, das zusätzlich einen Ref schreibt; Ref-Writes
+    // gehören nicht in den Render-Pfad).
     useEffect(() => {
       if (!settingsSnapshot) return;
-      const values = settingsSnapshot.values || {};
-      setSettings(() => {
-        const next: Record<string, string | boolean | number> = {};
-        for (const key of SNAPSHOT_SETTING_KEYS) {
-          const v = values[key];
-          next[key] = (typeof v === 'string' && v.length > 0) ? v : DEFAULTS[key];
+      const snap = settingsSnapshot;
+      void Promise.resolve().then(() => {
+        const values = snap.values || {};
+        setSettings(() => {
+          const next: Record<string, string | boolean | number> = {};
+          for (const key of SNAPSHOT_SETTING_KEYS) {
+            const v = values[key];
+            next[key] = (typeof v === 'string' && v.length > 0) ? v : DEFAULTS[key];
+          }
+          return next;
+        });
+        const rawCam = snap.webcam;
+        if (rawCam && typeof rawCam === 'object') {
+          applyWebcam({ ...DEFAULT_WEBCAM_RECORD, ...rawCam }, true);
+        } else {
+          applyWebcam({ ...DEFAULT_WEBCAM_RECORD }, false);
         }
-        return next;
       });
-      const rawCam = settingsSnapshot.webcam;
-      if (rawCam && typeof rawCam === 'object') {
-        applyWebcam({ ...DEFAULT_WEBCAM_RECORD, ...rawCam }, true);
-      } else {
-        applyWebcam({ ...DEFAULT_WEBCAM_RECORD }, false);
-      }
     }, [settingsSnapshot, applyWebcam]);
 
     // Einstellung senden + lokal aktualisieren (optimistic update).

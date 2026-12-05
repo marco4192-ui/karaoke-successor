@@ -36,11 +36,16 @@ export function useGameMedia(song: Song | null): UseGameMediaResult {
   const [restoredSong, setRestoredSong] = useState<Song | null>(null);
 
   // ── On-demand URL restoration for Tauri - ensure media URLs are valid ──
+  // React-Compiler (set-state-in-effect): der null-Reset läuft als
+  // adjust-during-render (kein synchrones setState im Effect-Body); die
+  // Restore-Logik bleibt async im Effect.
+  const [prevMediaSong, setPrevMediaSong] = useState(song);
+  if (song !== prevMediaSong) {
+    setPrevMediaSong(song);
+    if (!song) setRestoredSong(null);
+  }
   useEffect(() => {
-    if (!song) {
-      setRestoredSong(null);
-      return;
-    }
+    if (!song) return;
 
     // Fix (Code Review #5): Add cancellation to prevent race condition
     // when song.id changes rapidly (e.g., quick navigation).
@@ -103,7 +108,11 @@ export function useGameMedia(song: Song | null): UseGameMediaResult {
 
     if (song && (!song.lyrics || song.lyrics.length === 0) && (song.storedTxt || song.relativeTxtPath)) {
       // Load lyrics on-demand from IndexedDB
-      setLyricsLoadError(null);
+      // React-Compiler: Reset im Microtask (cancelled-guarded) — die Ladung
+      // selbst läuft ohnehin async.
+      void Promise.resolve().then(() => {
+        if (!cancelled) setLyricsLoadError(null);
+      });
 
       import('@/lib/game/song-lyrics-loader').then(({ loadSongLyrics }) => {
         loadSongLyrics(song).then(lyrics => {
@@ -127,8 +136,14 @@ export function useGameMedia(song: Song | null): UseGameMediaResult {
         setLyricsLoadError(`Error importing module: ${err.message}`);
       });
     } else {
-      setLoadedLyrics([]);
-      setLyricsLoadError(null);
+      // React-Compiler (set-state-in-effect): Reset im Microtask
+      // (cancelled-guarded) — läuft vor dem Paint, nach dem Commit.
+      void Promise.resolve().then(() => {
+        if (!cancelled) {
+          setLoadedLyrics([]);
+          setLyricsLoadError(null);
+        }
+      });
     }
 
     return () => { cancelled = true; };
@@ -159,11 +174,17 @@ export function useGameMedia(song: Song | null): UseGameMediaResult {
   // URLs (audioUrl, videoBackground) remain the same. Re-triggering media
   // loading on lyrics change would reset mediaLoaded→false, causing the
   // game init effect to stop pitch detection mid-game.
+  // React-Compiler (set-state-in-effect): der mediaLoaded-Reset läuft als
+  // adjust-during-render (Initialwert ist ohnehin false → Mount-Feuer war
+  // ein No-op); die Ref-Resets + Event-Waits bleiben im Effect.
+  const [prevEffectiveSongBase, setPrevEffectiveSongBase] = useState(effectiveSongBase);
+  if (effectiveSongBase !== prevEffectiveSongBase) {
+    setPrevEffectiveSongBase(effectiveSongBase);
+    if (effectiveSongBase) setMediaLoaded(false);
+  }
   useEffect(() => {
     if (!effectiveSongBase) return;
 
-    // Reset media loaded state
-    setMediaLoaded(false);
     audioLoadedRef.current = false;
     videoLoadedRef.current = false;
 

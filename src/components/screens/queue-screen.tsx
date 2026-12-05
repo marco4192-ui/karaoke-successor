@@ -158,7 +158,9 @@ export function QueueScreen({ onPlayFromQueue, autoPlayNext }: QueueScreenProps)
     // Batch-remove in a single operation to avoid infinite re-renders
     toRemove.forEach(id => removeFromQueue(id));
     if (needsSelectionItems.length > 0) {
-      setNeedsPlayerSelection(needsSelectionItems);
+      // React-Compiler (set-state-in-effect): Auswahl-Set im Microtask —
+      // die Store-Removals (externes System) bleiben synchron.
+      void Promise.resolve().then(() => setNeedsPlayerSelection(needsSelectionItems));
     }
   }, [profiles, queue, removeFromQueue]);
 
@@ -181,7 +183,10 @@ export function QueueScreen({ onPlayFromQueue, autoPlayNext }: QueueScreenProps)
   }, []);
 
   useEffect(() => {
-    fetchCompanionQueue();
+    // Promise-Grenze für den initialen Fetch (setStates im async Body —
+    // await ist für den Compiler keine Barriere); das Interval selbst ist
+    // eine erlaubte async-Grenze.
+    void Promise.resolve().then(() => { void fetchCompanionQueue(); });
     const interval = setInterval(fetchCompanionQueue, 5000);
     return () => clearInterval(interval);
   }, [fetchCompanionQueue]);

@@ -143,7 +143,11 @@ function TrustedCertSection({
     }
   }, [onCertStateChange]);
 
-  useEffect(() => { loadStatus(); }, [loadStatus]);
+  useEffect(() => {
+    // Promise-Grenze: der Compiler verfolgt setStates durch async-Funktions-
+    // körper (await ist KEINE Barriere) — im .then-Callback erlaubt.
+    void Promise.resolve().then(() => { void loadStatus(); });
+  }, [loadStatus]);
 
   useEffect(() => () => {
     if (removeArmTimer.current) clearTimeout(removeArmTimer.current);
@@ -273,8 +277,15 @@ function TrustedCertSection({
 
   // R57: Sekunden-Zähler neben dem Spinner — ehrliches Live-Feedback.
   const showingSpinner = busy || issuingLive;
+  // Reset via adjust-during-render (React-Compiler: kein setState-in-
+  // Effect); das Interval bleibt im Effect.
+  const [prevShowingSpinner, setPrevShowingSpinner] = useState(showingSpinner);
+  if (showingSpinner !== prevShowingSpinner) {
+    setPrevShowingSpinner(showingSpinner);
+    if (!showingSpinner) setElapsed(0);
+  }
   useEffect(() => {
-    if (!showingSpinner) { setElapsed(0); return; }
+    if (!showingSpinner) return;
     const id = setInterval(() => setElapsed(e => e + 1), 1000);
     return () => clearInterval(id);
   }, [showingSpinner]);

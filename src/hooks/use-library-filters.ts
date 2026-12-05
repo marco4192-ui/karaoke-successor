@@ -32,9 +32,11 @@ export function useLibraryFilters({ loadedSongs, searchQuery, settings, startMod
   // Seasonal easter egg: the 🎄 Christmas filter is only offered in December
   // (or via ?xmas=1). Evaluated post-mount so SSR and client agree on the
   // initial render — no hydration mismatch across timezone edges.
+  // React-Compiler (set-state-in-effect): Microtask statt synchronem
+  // setState — läuft nach dem Commit (Hydration-safe), vor dem Paint.
   const [xmasSeason, setXmasSeason] = useState(false);
   useEffect(() => {
-    setXmasSeason(isChristmasSeasonEnabled());
+    void Promise.resolve().then(() => setXmasSeason(isChristmasSeasonEnabled()));
   }, []);
 
   // B.1: Debounce search — wait 200ms after last keystroke before filtering.

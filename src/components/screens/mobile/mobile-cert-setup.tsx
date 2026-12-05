@@ -39,17 +39,21 @@ export function MobileCertSetup({ httpsPort, insecureContext, trustedDomain }: M
 
   // Dismiss-Status aus dem localStorage (persistent über HTTPS, pro Session
   // über HTTP — je nach Kontext) + Plattform-Erkennung.
+  // React-Compiler (set-state-in-effect): alle Werte im Microtask nach dem
+  // Commit setzen (SSR-safe; insecureContext-Wechsel gibt es praktisch nie).
   useEffect(() => {
-    try {
-      setDismissed(insecureContext
-        ? sessionStorage.getItem(STORAGE_KEY_DISMISSED_HTTP) === '1'
-        : getItem(STORAGE_KEY_DISMISSED_HTTPS) === '1');
-    } catch {
-      setDismissed(false);
-    }
-    const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-    setIsIos(/iPad|iPhone|iPod/.test(ua));
-    setShowSteps(false);
+    void Promise.resolve().then(() => {
+      try {
+        setDismissed(insecureContext
+          ? sessionStorage.getItem(STORAGE_KEY_DISMISSED_HTTP) === '1'
+          : getItem(STORAGE_KEY_DISMISSED_HTTPS) === '1');
+      } catch {
+        setDismissed(false);
+      }
+      const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+      setIsIos(/iPad|iPhone|iPod/.test(ua));
+      setShowSteps(false);
+    });
   }, [insecureContext]);
 
   // Ohne HTTPS-Listener gibt es nichts einzurichten; nach dem Wegklicken

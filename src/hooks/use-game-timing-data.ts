@@ -49,11 +49,26 @@ export function useGameTimingData({
 }: GameTimingDataParams): GameTimingDataResult {
   // ── Safety: load lyrics on-demand for duel/duet mode when effectiveSong has none ──
   const [duetFallbackLyrics, setDuetFallbackLyrics] = useState<LyricLine[] | null>(null);
+  // Reset (mode/song change or song carries its own lyrics) via
+  // adjust-during-render (React-Compiler: kein setState-in-Effect) — der
+  // async-Load-Effect unten greift nur noch im Bedarfsfall.
+  const needsFallback = !!(
+    isDuetMode && effectiveSong && !(effectiveSong.lyrics && effectiveSong.lyrics.length > 0)
+  );
+  const [prevNeedsFallback, setPrevNeedsFallback] = useState(needsFallback);
+  if (needsFallback !== prevNeedsFallback) {
+    setPrevNeedsFallback(needsFallback);
+    if (!needsFallback) setDuetFallbackLyrics(null);
+  }
+  // Song-Wechsel mit fortbestehendem Bedarf: auch dann alten Fallback
+  // verwerfen (der Effect lädt die Lyrics des neuen Songs nach).
+  const [prevFallbackSong, setPrevFallbackSong] = useState(effectiveSong);
+  if (effectiveSong !== prevFallbackSong) {
+    setPrevFallbackSong(effectiveSong);
+    setDuetFallbackLyrics(null);
+  }
   useEffect(() => {
-    if (!isDuetMode || !effectiveSong || (effectiveSong.lyrics && effectiveSong.lyrics.length > 0)) {
-      setDuetFallbackLyrics(null);
-      return;
-    }
+    if (!needsFallback) return;
     // effectiveSong has no lyrics but we need them for the highway — try loading
     let cancelled = false;
     import('@/lib/game/song-lyrics-loader').then(({ loadSongLyrics }) => {
@@ -63,7 +78,7 @@ export function useGameTimingData({
       }).catch(() => {});
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [isDuetMode, effectiveSong]);
+  }, [needsFallback, effectiveSong]);
 
   // ── Song with fallback lyrics for timing computation ──
   const songForTiming = useMemo(() => {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from '@/lib/i18n/translations';
 import { getAvailableDecades, songMatchesEra, decadeShortLabel } from '@/lib/game/era-filter';
 import { filterSongsByMotto } from '@/lib/game/motto-party';
@@ -221,11 +221,15 @@ export function MirrorLibraryLite({
 
     // R39/P1: Modus-Preset von der Startseiten-Kachel übernehmen (immer wenn
     // sich der Preset-Wert ändert — die Shell setzt ihn beim Kachel-Tap).
-    useEffect(() => {
+    // Adjust-during-render (React-Compiler: kein setState-in-Effect) — React
+    // verwirft das Render-Ergebnis und rendert sofort neu, ohne Commit.
+    const [prevInitialGameMode, setPrevInitialGameMode] = useState(initialGameMode);
+    if (initialGameMode !== prevInitialGameMode) {
+      setPrevInitialGameMode(initialGameMode);
       if (initialGameMode === 'single' || initialGameMode === 'duel' || initialGameMode === 'duet') {
         setLibGameMode(initialGameMode);
       }
-    }, [initialGameMode]);
+    }
 
     // ---- Overlay-State ----
     const [overlaySong, setOverlaySong] = useState<MobileSong | null>(null);
@@ -235,7 +239,12 @@ export function MirrorLibraryLite({
     // 2s-Gamestate-Push, der eintrifft, während der Nutzer das offene Overlay
     // betrachtet, darf dessen Auswahl nicht überschreiben (Eingabe-Reset-Bug);
     // beim nächsten Overlay-Öffnen greift der neue Default (openOverlay).
-    useEffect(() => { if (!overlaySong) setOvDifficulty(difficulty || 'medium'); }, [difficulty, overlaySong]);
+    // Adjust-during-render statt Effect: ovDifficulty weicht nur durch
+    // Overlay-Auswahl vom Default ab — solange kein Overlay offen ist, wird
+    // die Differenz beim Rendern sofort geschlossen (kein Commit dazwischen).
+    if (!overlaySong && ovDifficulty !== (difficulty || 'medium')) {
+      setOvDifficulty(difficulty || 'medium');
+    }
     const [ovPartnerId, setOvPartnerId] = useState<string | null>(null);
     const [ovAdding, setOvAdding] = useState(false);
     const [ovChallengeSent, setOvChallengeSent] = useState(false);
@@ -247,7 +256,7 @@ export function MirrorLibraryLite({
     // ist, sonst auf ein Desktop-Mikrofon.
     const [ovPlayerDevice, setOvPlayerDevice] = useState<string>('companion');
     const [ovPartnerDevice, setOvPartnerDevice] = useState<string>('auto');
-    const availableMics = gameState.availableMics ?? [];
+    const availableMics = useMemo(() => gameState.availableMics ?? [], [gameState.availableMics]);
     // Playlist-Picker State
     const [showPlaylistPicker, setShowPlaylistPicker] = useState(false);
     const [playlists, setPlaylists] = useState<Array<{ id: string; name: string; isSystem?: boolean }>>([]);
@@ -381,11 +390,20 @@ export function MirrorLibraryLite({
 
     // R39/P4: Partner-Gerät automatisch vorwählen, sobald ein Partner gewählt
     // ist: via Companion verbunden → Companion-App, sonst Desktop-Mikrofon.
-    useEffect(() => {
-      if (!ovPartnerId) return;
-      const partnerConnected = opponents.some((o: { id: string }) => o.id === ovPartnerId);
-      setOvPartnerDevice(partnerConnected ? 'companion' : 'auto');
-    }, [ovPartnerId, opponents]);
+    // Adjust-during-render (React-Compiler: kein setState-in-Effect): die
+    // Neubewertung läuft nur, wenn sich der Partner ODER die Gegner-ID-Menge
+    // ändert — manuelle Gerätewahl im Overlay bleibt sonst unberührt (der alte
+    // Effect feuerte zusätzlich bei jeder opponents-Array-Identität und
+    // hätte die Nutzerwahl dabei überschrieben).
+    const partnerCtxKey = (ovPartnerId ?? 'null') + '|' + opponents.map((o: { id: string }) => o.id).join(',');
+    const [prevPartnerCtxKey, setPrevPartnerCtxKey] = useState(partnerCtxKey);
+    if (partnerCtxKey !== prevPartnerCtxKey) {
+      setPrevPartnerCtxKey(partnerCtxKey);
+      if (ovPartnerId) {
+        const partnerConnected = opponents.some((o: { id: string }) => o.id === ovPartnerId);
+        setOvPartnerDevice(partnerConnected ? 'companion' : 'auto');
+      }
+    }
 
     const closeOverlay = useCallback(() => {
       haptic();

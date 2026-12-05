@@ -1,13 +1,13 @@
 'use client';
 
 // Ctrl-Q auto-play-next flag — extracted verbatim from src/app/karaoke-app.tsx
-// (R131 / Task A3): the `autoPlayNext` useState plus the effect resetting it
-// whenever the user navigates away from the queue screen. The hook is called
-// at the original state-declaration position; its reset effect therefore runs
-// AFTER the pause-dialog sync effects and in the same relative order to all
-// other effects as before.
+// (R131 / Task A3): the `autoPlayNext` useState plus the reset logic
+// whenever the user navigates away from the queue screen. Implemented via
+// the official React "adjust state during render" pattern (no effect):
+// React discards the render output and re-renders immediately, so no
+// cascading render is committed.
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import type { Screen } from '@/types/screens';
 
@@ -18,12 +18,14 @@ export function useAutoPlayNextFlag(screen: Screen): {
   // ── Ctrl-Q: flag to auto-play first queue item ──
   const [autoPlayNext, setAutoPlayNext] = useState(false);
 
-  // Reset autoPlayNext when navigating away from queue screen
-  useEffect(() => {
-    if (screen !== 'queue') {
-      setAutoPlayNext(false);
-    }
-  }, [screen]);
+  // Reset autoPlayNext when navigating away from queue screen.
+  // Adjust-during-render (guarded by the previous screen) instead of an
+  // effect — no cascading render, runs before anything is committed.
+  const [prevScreen, setPrevScreen] = useState(screen);
+  if (screen !== prevScreen) {
+    setPrevScreen(screen);
+    if (screen !== 'queue') setAutoPlayNext(false);
+  }
 
   return { autoPlayNext, setAutoPlayNext };
 }

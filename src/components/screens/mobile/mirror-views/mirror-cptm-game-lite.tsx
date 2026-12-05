@@ -74,22 +74,20 @@ export function MirrorCptmGameLite({
   }, [isMyWarning, turn?.countdown]);
 
   // ── Pause / leave dialog sync (same as generic game mirror) ──
-  const [showPauseOverlay, setShowPauseOverlay] = useState(false);
-  const [showLeaveDialog, setShowLeaveDialog] = useState(false);
-  const isPauseOriginator = !!gameState.pauseInitiator && gameState.pauseInitiator === profileName;
+  // React-Compiler (set-state-in-effect): Initial-Werte direkt aus dem
+  // Desktop-Dialog-Zustand, spätere Änderungen per Adjust-during-render
+  // nachgezogen (kein Effect, kein Commit dazwischen). Lokales Schließen
+  // bleibt möglich, bis der Desktop-Dialogzustand sich erneut ändert.
   const desktopDialog = gameState.desktopDialog;
-  useEffect(() => {
-    if (desktopDialog === 'party-leave') {
-      setShowLeaveDialog(true);
-      setShowPauseOverlay(false);
-    } else if (desktopDialog === 'song-pause') {
-      setShowPauseOverlay(true);
-      setShowLeaveDialog(false);
-    } else {
-      setShowPauseOverlay(false);
-      setShowLeaveDialog(false);
-    }
-  }, [desktopDialog]);
+  const [showPauseOverlay, setShowPauseOverlay] = useState(desktopDialog === 'song-pause');
+  const [showLeaveDialog, setShowLeaveDialog] = useState(desktopDialog === 'party-leave');
+  const isPauseOriginator = !!gameState.pauseInitiator && gameState.pauseInitiator === profileName;
+  const [prevDesktopDialog, setPrevDesktopDialog] = useState(desktopDialog);
+  if (desktopDialog !== prevDesktopDialog) {
+    setPrevDesktopDialog(desktopDialog);
+    setShowLeaveDialog(desktopDialog === 'party-leave');
+    setShowPauseOverlay(desktopDialog === 'song-pause');
+  }
 
   const handleCmd = useCallback(
     (cmd: string) => {

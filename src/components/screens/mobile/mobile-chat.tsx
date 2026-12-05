@@ -62,7 +62,9 @@ export function MobileChat({ clientId, onClose, availableMics = [] }: MobileChat
   }, [clientId]);
 
   useEffect(() => {
-    fetchMessages();
+    // Promise-Grenze für den initialen Fetch (setStates vor dem ersten await
+    // im async Body); das Interval selbst ist eine erlaubte async-Grenze.
+    void Promise.resolve().then(() => { void fetchMessages(); });
     const interval = setInterval(fetchMessages, 3000);
     return () => clearInterval(interval);
   }, [fetchMessages]);

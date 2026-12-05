@@ -134,16 +134,25 @@ export function SongHighscoreModal({
       .slice(0, 3);
   }, [globalScores, rivalUids]);
 
-  // Sync internal tab with global leaderboardType
-  useEffect(() => {
+  // Sync internal tab with global leaderboardType — adjust-during-render
+  // mit Sentinel (feuert beim Mount wie der frühere Effect).
+  const [prevLeaderboardType, setPrevLeaderboardType] = useState<string | null>(null);
+  if (leaderboardType !== prevLeaderboardType) {
+    setPrevLeaderboardType(leaderboardType);
     setInternalTab(leaderboardType);
-  }, [leaderboardType]);
+  }
 
   // R81/B: reset the difficulty default every time the modal opens for a
   // (new) song — sync with the app's set difficulty at open time.
-  useEffect(() => {
+  // Adjust-during-render mit Sentinel: feuert beim Mount und bei jeder
+  // Änderung von (isOpen, song.id, gameState.difficulty) — exakt wie das
+  // frühere Dep-Array.
+  const diffSyncKey = `${isOpen}:${song.id}:${gameState.difficulty}`;
+  const [prevDiffSyncKey, setPrevDiffSyncKey] = useState<string | null>(null);
+  if (diffSyncKey !== prevDiffSyncKey) {
+    setPrevDiffSyncKey(diffSyncKey);
     if (isOpen) setDifficulty(toApiDifficulty(gameState.difficulty));
-  }, [isOpen, song.id, gameState.difficulty]);
+  }
 
   // R81/B: load the stored rival list when the modal opens (dynamic import —
   // same style as the other leaderboard modules in this file).

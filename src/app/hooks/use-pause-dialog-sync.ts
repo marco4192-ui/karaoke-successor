@@ -5,15 +5,14 @@
 //   1. the local activeDialog mirror state synced from party.pauseDialogAction,
 //   2. the Item-13 effect (push dialog changes to companions IMMEDIATELY), and
 //   3. the Item-14 effect (clear a stale 'party-leave' once the party is over).
-// The hook is called at exactly the position where the useState/effect block
-// sat in the component body, so the global hook-call order (and with it the
-// effect execution order) is unchanged: mirror → push → clear run in the same
-// relative order as before, before the autoPlayNext reset effect that follows
-// in karaoke-app.
+// React-Compiler fix: the mirror state (1.) was a pure 1:1 copy of
+// party.pauseDialogAction whose setter was never exposed — it is now
+// derived directly during render (no effect, no cascading render, dialogs
+// appear one render earlier than before).
 //
 // Ordering semantics (why this extraction is safe):
-// - The mirror effect only writes the local activeDialog leaf state that the
-//   JSX dialogs read; nothing else depends on its position.
+// - The derived activeDialog is a plain read of the store leaf the JSX
+//   dialogs consume; nothing depends on the old mirror position.
 // - The push effect reads syncScreenRef via a ref (assigned later by
 //   useCompanionScreenSync) — ref reads are position-independent.
 // - The clear effect calls the zustand action; in the same commit both the
@@ -22,7 +21,7 @@
 //   observable behavior (push happens for the old value, the store update
 //   triggers a re-render, the push effect then runs again for null).
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 import type { PartyStore, PauseDialogAction } from '@/lib/game/party-store';
 
@@ -36,11 +35,9 @@ export function usePauseDialogSync(params: {
   const { party, isPartyActiveDirect, syncScreenRef } = params;
 
   // ── Pause / Leave dialog state (driven by party store) ──
-  const [activeDialog, setActiveDialog] = useState<PauseDialogAction>(null);
-
-  useEffect(() => {
-    setActiveDialog(party.pauseDialogAction);
-  }, [party.pauseDialogAction]);
+  // Derived, not mirrored: the dialog visibility is a pure function of the
+  // party store leaf, so reading it directly is always consistent.
+  const activeDialog = party.pauseDialogAction;
 
   // ── Item 13: push dialog changes to companions IMMEDIATELY ──
   // The 2s sync interval is too slow and can miss short open/close windows:

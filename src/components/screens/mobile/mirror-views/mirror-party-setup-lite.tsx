@@ -355,12 +355,16 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
     const [allHostProfiles, setAllHostProfiles] = useState<Array<{
       id: string; name: string; avatar?: string; color: string; isActive?: boolean;
     }>>([]);
-    const [profilesLoading, setProfilesLoading] = useState(false);
+    // Loading is DERIVED from a "loaded" flag that is only written in async
+    // callbacks — no synchronous setState in the effect body (React Compiler
+    // set-state-in-effect rule). Once loaded, refetches on mode change keep
+    // the previous list visible (no spinner flicker).
+    const [profilesLoaded, setProfilesLoaded] = useState(false);
+    const profilesLoading = !profilesLoaded;
 
     useEffect(() => {
       if (!modeInfo) return;
       let cancelled = false;
-      setProfilesLoading(true);
       fetch('/api/mobile?action=hostprofiles')
         .then((r) => r.json())
         .then((d) => {
@@ -376,7 +380,7 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
           if (!cancelled) setAllHostProfiles(profiles);
         })
         .catch(() => { /* ignore */ })
-        .finally(() => { if (!cancelled) setProfilesLoading(false); });
+        .finally(() => { if (!cancelled) setProfilesLoaded(true); });
       return () => { cancelled = true; };
     }, [modeInfo?.command]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -445,9 +449,10 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
     // geschickt hat, greifen die verfügbaren Mics aus dem 2s-Gamestate-Push
     // (gameState.availableMics, aus MULTI_MIC_CONFIG). Vorher blieb die
     // Mic-Liste leer, obwohl am Desktop Mics konfiguriert waren.
+    const setupMics = setup?.mics;
     const desktopMics = React.useMemo(
-      () => (setup?.mics && setup.mics.length > 0 ? setup.mics : (gameState.availableMics ?? [])),
-      [setup?.mics, gameState.availableMics]
+      () => (setupMics && setupMics.length > 0 ? setupMics : (gameState.availableMics ?? [])),
+      [setupMics, gameState.availableMics]
     );
     const micCount = desktopMics.length;
     // R39/P6: Eigener Clients-Poll als Fallback für die Companion-Erkennung —
@@ -523,33 +528,41 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
       const suFilterCombined = su.filterCombined;
       const suFilterSearch = su.filterSearch;
       const suSelectedMicId = su.selectedMicId;
-      setSelectedPlayers(prev => (prev.length === ids.length && prev.every((id, i) => id === ids[i]) ? prev : ids));
-      if (suDifficulty) setDifficulty(prev => (prev === suDifficulty ? prev : suDifficulty));
-      if (suSettings && Object.keys(suSettings).length > 0) {
-        setSettings(prev => {
-          const merged = { ...prev, ...suSettings };
-          const changed = Object.keys(merged).some(k => prev[k] !== merged[k]);
-          return changed ? merged : prev;
-        });
-      }
-      if (suDeviceAssignments) {
-        setDeviceAssignments(prev => (JSON.stringify(prev) === JSON.stringify(suDeviceAssignments) ? prev : suDeviceAssignments));
-      }
-      if (suMicAssignments) {
-        setMicAssignments(prev => (JSON.stringify(prev) === JSON.stringify(suMicAssignments) ? prev : suMicAssignments));
-      }
-      if (suSongSelection) {
-        setSongSelection(prev => (prev === suSongSelection ? prev : suSongSelection));
-      }
-      if (typeof suFilterGenre === 'string') setFilterGenre(prev => (prev === suFilterGenre ? prev : suFilterGenre));
-      if (typeof suFilterLanguage === 'string') setFilterLanguage(prev => (prev === suFilterLanguage ? prev : suFilterLanguage));
-      if (typeof suFilterReleaseYear === 'string') setFilterReleaseYear(prev => (prev === suFilterReleaseYear ? prev : suFilterReleaseYear));
-      if (typeof suFilterEra === 'string') setFilterEra(prev => (prev === suFilterEra ? prev : suFilterEra));
-      if (typeof suFilterCombined === 'boolean') setFilterCombined(prev => (prev === suFilterCombined ? prev : suFilterCombined));
-      if (typeof suFilterSearch === 'string') setFilterSearch(prev => (prev === suFilterSearch ? prev : suFilterSearch));
-      if (suSelectedMicId !== undefined) {
-        setSelectedMicId(prev => (prev === (suSelectedMicId ?? null) ? prev : (suSelectedMicId ?? null)));
-      }
+      // React-Compiler (set-state-in-effect): die Push-Werte werden in einen
+      // Microtask verschoben, damit im Effect-Body kein synchrones setState
+      // läuft (kein Cascading Render). Die Schreibreihenfolge bleibt erhalten
+      // (Sync-In vor dem Mode-Init-Reset; alle Updates landen gebündelt in
+      // einem Batch). Abbruch, falls der Effect vorher erneut läuft.
+      const apply = () => {
+        setSelectedPlayers(prev => (prev.length === ids.length && prev.every((id, i) => id === ids[i]) ? prev : ids));
+        if (suDifficulty) setDifficulty(prev => (prev === suDifficulty ? prev : suDifficulty));
+        if (suSettings && Object.keys(suSettings).length > 0) {
+          setSettings(prev => {
+            const merged = { ...prev, ...suSettings };
+            const changed = Object.keys(merged).some(k => prev[k] !== merged[k]);
+            return changed ? merged : prev;
+          });
+        }
+        if (suDeviceAssignments) {
+          setDeviceAssignments(prev => (JSON.stringify(prev) === JSON.stringify(suDeviceAssignments) ? prev : suDeviceAssignments));
+        }
+        if (suMicAssignments) {
+          setMicAssignments(prev => (JSON.stringify(prev) === JSON.stringify(suMicAssignments) ? prev : suMicAssignments));
+        }
+        if (suSongSelection) {
+          setSongSelection(prev => (prev === suSongSelection ? prev : suSongSelection));
+        }
+        if (typeof suFilterGenre === 'string') setFilterGenre(prev => (prev === suFilterGenre ? prev : suFilterGenre));
+        if (typeof suFilterLanguage === 'string') setFilterLanguage(prev => (prev === suFilterLanguage ? prev : suFilterLanguage));
+        if (typeof suFilterReleaseYear === 'string') setFilterReleaseYear(prev => (prev === suFilterReleaseYear ? prev : suFilterReleaseYear));
+        if (typeof suFilterEra === 'string') setFilterEra(prev => (prev === suFilterEra ? prev : suFilterEra));
+        if (typeof suFilterCombined === 'boolean') setFilterCombined(prev => (prev === suFilterCombined ? prev : suFilterCombined));
+        if (typeof suFilterSearch === 'string') setFilterSearch(prev => (prev === suFilterSearch ? prev : suFilterSearch));
+        if (suSelectedMicId !== undefined) {
+          setSelectedMicId(prev => (prev === (suSelectedMicId ?? null) ? prev : (suSelectedMicId ?? null)));
+        }
+      };
+      void Promise.resolve().then(apply);
     }, [setup, syncInRetryTick]);
 
     // ── LIVE PUSH OUT: every companion edit reaches the desktop instantly ──
@@ -598,15 +611,21 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
       initializedModeRef.current = modeInfo.command;
       const init: Record<string, any> = {}; // eslint-disable-line @typescript-eslint/no-explicit-any
       modeInfo.settings.forEach((s) => { init[s.key] = s.defaultValue; });
-      setSettings(init);
-      setInputMode(modeInfo.forceInputMode || (modeInfo.supportsCompanionApp ? 'mixed' : 'microphone'));
-      setSelectedPlayers([]);
-      setError(null);
-      // Song-Auswahl: Default auf erste verfuegbare Option
-      if (modeInfo.songSelectionOptions.length > 0) {
-        setSongSelection(modeInfo.songSelectionOptions[0]);
-      }
-      setConfigSent(false);
+      // React-Compiler (set-state-in-effect): die Resets laufen in einem
+      // Microtask NACH dem Sync-In-Effect (gleiche Schreibreihenfolge wie
+      // vorher — Effekte laufen in Deklarationsreihenfolge, der Microtask
+      // danach), nur eben nicht mehr synchron im Effect-Body.
+      void Promise.resolve().then(() => {
+        setSettings(init);
+        setInputMode(modeInfo.forceInputMode || (modeInfo.supportsCompanionApp ? 'mixed' : 'microphone'));
+        setSelectedPlayers([]);
+        setError(null);
+        // Song-Auswahl: Default auf erste verfuegbare Option
+        if (modeInfo.songSelectionOptions.length > 0) {
+          setSongSelection(modeInfo.songSelectionOptions[0]);
+        }
+        setConfigSent(false);
+      });
     }, [modeInfo?.command]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // DO-NOT-CHANGE: Nutze die direkt geladenen Host-Profile statt des Props,

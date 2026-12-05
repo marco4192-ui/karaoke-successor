@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { NoteType } from '@/types/game';
 import { midiToNoteName, getNoteType, noteTypeFlags, NOTE_TYPE_CHARS } from '@/types/game';
@@ -54,13 +54,18 @@ export function NoteDetailsInputs({
   const [durationDraft, setDurationDraft] = useState(String(Math.round(note.duration)));
 
   // Keep drafts in sync when the note is changed externally (drag, undo, …)
-
-  useEffect(() => {
+  // Adjust-during-render (React-Compiler: kein setState-in-Effect): der Key
+  // kombiniert alle Note-Felder wie das frühere Dep-Array; beim Mount sind
+  // die Drafts bereits identisch initialisiert (kein Feuer nötig).
+  const noteSyncKey = `${note.id}:${note.lyric}:${note.pitch}:${note.startTime}:${note.duration}`;
+  const [prevNoteSyncKey, setPrevNoteSyncKey] = useState(noteSyncKey);
+  if (noteSyncKey !== prevNoteSyncKey) {
+    setPrevNoteSyncKey(noteSyncKey);
     setLyricDraft(note.lyric);
     setPitchDraft(String(note.pitch));
     setStartDraft(String(Math.round(note.startTime)));
     setDurationDraft(String(Math.round(note.duration)));
-  }, [note.id, note.lyric, note.pitch, note.startTime, note.duration]);
+  }
 
   const noteType = getNoteType(note);
 

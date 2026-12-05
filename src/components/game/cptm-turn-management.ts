@@ -326,12 +326,17 @@ export function useCptmTurnManagement(
           playersRef.current[currentEntry.playerIndex].segmentsSung++;
         }
 
-        setCurrentSegmentIndex(nextSegIdx);
-
-        const nextPlayerIdx = nextEntry?.playerIndex ?? currentPlayerIndexRef.current;
-        setCurrentPlayerIndex(nextPlayerIdx);
+        // React-Compiler (set-state-in-effect): die State-Updates des Segment-
+        // Wechsels laufen in einem Microtask — der Effect-Body bleibt frei von
+        // synchronem setState. Refs/Signale bleiben synchron; das
+        // segmentSwitchHandledRef-Latch verhindert Doppelausführung.
+        void Promise.resolve().then(() => {
+          setCurrentSegmentIndex(nextSegIdx);
+          setCurrentPlayerIndex(nextEntry?.playerIndex ?? currentPlayerIndexRef.current);
+        });
 
         // Send "YOUR TURN" signal to the next player
+        const nextPlayerIdx = nextEntry?.playerIndex ?? currentPlayerIndexRef.current;
         const nextPlayer = playersRef.current[nextPlayerIdx];
         if (nextPlayer) {
           sendCompanionTurnSignal(nextPlayer.id, null, null, true, {

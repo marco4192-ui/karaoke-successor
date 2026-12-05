@@ -94,17 +94,26 @@ export function BrNoteStream({ notes, getSongPos, currentPitch, active, getNoteV
   // damit garantiert false (Gesangslinie aus), sobald die Runde vorbei
   // ist — mit Date.now() passierte dasselbe 500 ms nach dem letzten
   // Detektionsframe.
-  const [nowMs, setNowMs] = useState(0);
+  const [nowMs, setNowMs] = useState<number>(active ? 0 : Number.POSITIVE_INFINITY);
+
+  // Reset beim Wechsel auf inactive als Adjust-during-render (React-
+  // Compiler: kein setState-in-Effect): sofort im selben Render-Zyklus,
+  // ohne einen eingefrorenen Frame. Beim Mount mit active=false greift der
+  // Initialwert (+∞) direkt.
+  const [prevActive, setPrevActive] = useState(active);
+  if (active !== prevActive) {
+    setPrevActive(active);
+    if (!active) {
+      setSongPos(null);
+      setNowMs(Number.POSITIVE_INFINITY);
+    }
+  }
 
   // ── Position ticker (~15 Hz): the stream advances smoothly without any
   // per-frame work in the parent. rAF would also work, but the phone's rAF
   // pauses when the display dims — the interval keeps the stream honest.
   useEffect(() => {
-    if (!active) {
-      setSongPos(null);
-      setNowMs(Number.POSITIVE_INFINITY);
-      return;
-    }
+    if (!active) return;
     const tick = () => {
       setSongPos(getSongPos());
       setNowMs(Date.now());

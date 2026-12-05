@@ -30,9 +30,15 @@ export function SafeImage({ src, alt, className, fallback, ...rest }: {
 
   // Reset the retry budget when the src prop changes (new src = fresh budget)
   // and clear any pending retry timer (also covers unmount).
+  // failedSrc-Reset via adjust-during-render (React-Compiler: kein
+  // setState-in-Effect; Initialwert ist ohnehin null).
+  const [prevImgSrc, setPrevImgSrc] = useState(src);
+  if (src !== prevImgSrc) {
+    setPrevImgSrc(src);
+    setFailedSrc(null);
+  }
   useEffect(() => {
     attemptsRef.current = 0;
-    setFailedSrc(null);
     return () => {
       if (timerRef.current) {
         clearTimeout(timerRef.current);

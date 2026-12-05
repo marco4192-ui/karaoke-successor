@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -31,7 +31,9 @@ export function WinnerView({ winner, eliminationOrder, gameStats, winnerBestRoun
   const { t } = useTranslation();
   const [showStats, setShowStats] = useState(false);
   const [showHallOfFame, setShowHallOfFame] = useState(false);
-  const [hallOfFame, setHallOfFame] = useState<HallOfFameEntry[]>([]);
+  // Mount-Load via lazy Initializer (setHallOfFame wurde nur im Mount-Effect
+  // verwendet) — kein Effect, kein setState-in-Effect.
+  const [hallOfFame] = useState<HallOfFameEntry[]>(() => getHallOfFame());
 
   // Record this finished battle in the party session history (once)
   useRecordPartySession({
@@ -47,10 +49,6 @@ export function WinnerView({ winner, eliminationOrder, gameStats, winnerBestRoun
     })),
   });
 
-
-  useEffect(() => {
-    setHallOfFame(getHallOfFame());
-  }, []);
 
   return (
     <div className="max-w-5xl mx-auto text-center">

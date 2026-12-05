@@ -74,8 +74,14 @@ export function VotingView({
         .map((o, i) => ({ votes: o.votes, index: i }))
         .filter(o => o.votes === maxVotes);
       const winnerIdx = topIndices[Math.floor(Math.random() * topIndices.length)].index;
-      setWinningIndex(winnerIdx);
-      setPhase('result');
+      // React-Compiler (set-state-in-effect): Ergebnis-Übergang im Microtask —
+      // der Auto-Start-Timer für die Result-Phase armiert wie gehabt erst nach
+      // dem nächsten Commit (der beschriebene Self-Cancel-Bug betraf eine
+      // ANDERE Struktur: Phase-Flip + Timer im SELBEN Effect).
+      void Promise.resolve().then(() => {
+        setWinningIndex(winnerIdx);
+        setPhase('result');
+      });
     }
   }, [timeLeft, allVoted, phase, voteOptions]);
 

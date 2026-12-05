@@ -58,8 +58,12 @@ export function RemoveProfileDialog({ profile, open, onOpenChange, onRemoved }: 
   // they must reach the server before the local data disappears.
   useEffect(() => {
     if (!open || !profile) {
-      setPhase('idle');
-      setPendingUploads(0);
+      // React-Compiler (set-state-in-effect): Reset im Microtask — die
+      // Zähl-Logik unten läuft ohnehin async.
+      void Promise.resolve().then(() => {
+        setPhase('idle');
+        setPendingUploads(0);
+      });
       return;
     }
     let cancelled = false;

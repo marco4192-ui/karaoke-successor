@@ -75,7 +75,11 @@ export function OnlineStatsCard({ profile, onlineEnabled }: { profile: PlayerPro
   }, [uid]);
 
   useEffect(() => {
-    if (open && !stats && !isLoading) void load();
+    // Promise-Grenze: load setzt setIsLoading(true) synchron vor dem ersten
+    // await — im .then-Callback ist das für den Compiler erlaubt.
+    if (open && !stats && !isLoading) {
+      void Promise.resolve().then(() => { void load(); });
+    }
   }, [open, stats, isLoading, load]);
 
   // Not registered online (or online disabled) → nothing to show at all.

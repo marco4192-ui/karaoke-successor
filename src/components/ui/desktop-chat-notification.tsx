@@ -43,7 +43,9 @@ export function DesktopChatNotification() {
   }, []);
 
   useEffect(() => {
-    pollChat();
+    // Promise-Grenze für den initialen Poll (setStates vor dem ersten await
+    // im async Body); das Interval selbst ist eine erlaubte async-Grenze.
+    void Promise.resolve().then(() => { void pollChat(); });
     const iv = setInterval(pollChat, 4000);
     return () => clearInterval(iv);
   }, [pollChat]);

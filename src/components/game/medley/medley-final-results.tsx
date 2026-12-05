@@ -296,16 +296,14 @@ export function MedleyFinalResults({
 
 // ===================== FEATURE #13: LEADERBOARD =====================
 
-function LeaderboardSection({ showLeaderboard }: { showLeaderboard: boolean }) {
+function LeaderboardSection({ showLeaderboard: _showLeaderboard }: { showLeaderboard: boolean }) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<'daily' | 'alltime'>('daily');
-  const [dailyEntries, setDailyEntries] = useState<MedleyHistoryEntry[]>([]);
-  const [allTimeEntries, setAllTimeEntries] = useState<MedleyHistoryEntry[]>([]);
-
-  useEffect(() => {
-    setDailyEntries(getDailyMedleyTopN(5));
-    setAllTimeEntries(getMedleyTopN(5));
-  }, [showLeaderboard]);
+  // Mount-Load via lazy Initializer (LeaderboardSection wird nur gemountet,
+  // wenn showLeaderboard=true — der frühere Effect mit [showLeaderboard] Dep
+  // feuerte ohnehin nur einmal; ohne Effect auch kein setState-in-Effect).
+  const [dailyEntries] = useState<MedleyHistoryEntry[]>(() => getDailyMedleyTopN(5));
+  const [allTimeEntries] = useState<MedleyHistoryEntry[]>(() => getMedleyTopN(5));
 
   const entries = tab === 'daily' ? dailyEntries : allTimeEntries;
 

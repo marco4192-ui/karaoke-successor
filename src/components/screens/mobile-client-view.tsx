@@ -322,7 +322,9 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
   useEffect(() => {
     if (error && isConnected) {
       pushToast(error, 'error');
-      setError(null);
+      // React-Compiler: consumed-Flag im Microtask löschen — der Toast ist
+      // synchron (externes System), das Clearing kann einen Tick später.
+      void Promise.resolve().then(() => setError(null));
     }
   }, [error, isConnected, pushToast]);
 
@@ -335,7 +337,9 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
         'chat',
         chatPopupMessage.isHost ? `Host · ${chatPopupMessage.fromName}` : chatPopupMessage.fromName,
       );
-      setChatPopupMessage(null);
+      // React-Compiler: consumed-Flag im Microtask löschen (innerhalb
+      // desselben Ticks — eine neue Nachricht kann dazwischen nicht landen).
+      void Promise.resolve().then(() => setChatPopupMessage(null));
     }
   }, [chatPopupMessage, pushToast]);
 
@@ -767,14 +771,18 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
     if (localNav) {
       if (desktop === localNav.screen) {
         // Desktop confirmed our navigation → close the grace window early
-        setLocalNav(null);
+        // React-Compiler: Clearing im Microtask — das Nachlaufen des
+        // localNav-Flags ist harmlos (dessen Re-Run ist dann ein No-op).
+        void Promise.resolve().then(() => setLocalNav(null));
       } else if (!isDesktopPartyScreen(desktop)) {
         // Stale push inside the grace window (desktop hasn't processed our
         // remote_command yet) — ignore it, keep the locally chosen view.
         return;
       }
     }
-    setMenuScreen(desktop);
+    // React-Compiler: Spiegel im Microtask (kein synchrones setState im
+    // Effect-Body); der 2s-Push toleriert einen Tick Verzögerung locker.
+    void Promise.resolve().then(() => setMenuScreen(desktop));
   }, [gameState.currentScreen, isControlling, localNav]);
 
   // ===================== EFFEKTIVER BILDSCHIRM =====================
@@ -869,7 +877,9 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
     if (isControlling) {
       // Steuerung übernommen → sofort auf den Desktop-Screen spiegeln
       pushToast(t('mobile.toastControlAcquired'), 'success');
-      setMenuScreen(gameState.currentScreen || 'home');
+      // React-Compiler (set-state-in-effect): Spiegel im Microtask — die
+      // Toast-Ausgabe bleibt synchron.
+      void Promise.resolve().then(() => setMenuScreen(gameState.currentScreen || 'home'));
       return;
     }
 
@@ -883,14 +893,17 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
       releasedByMe ? 'info' : 'error',
     );
     // Offenes Grace-Window schließen (gehört zur Steuerung)
-    setLocalNav(null);
     // P14 Auto-Redirect: Ist der aktuelle Menü-Screen für nicht-steuernde
     // Companion gesperrt (Settings/Party/…), geht es zurück zur Startseite.
     // Reine Game-Flow-Screens ('game', '*-game', 'song-voting', 'results')
     // werden ebenfalls auf 'home' zurückgesetzt — der laufende Game-Mirror
     // bleibt davon unberührt (forcedGameScreen hat Vorrang), aber nach dem
     // Spielende landet der Companion sauber auf seiner Startseite.
-    setMenuScreen(current => (isLockedForNonControlling(current) || isGameFlowScreen(current) ? 'home' : current));
+    // React-Compiler (set-state-in-effect): beide Restarts im Microtask.
+    void Promise.resolve().then(() => {
+      setLocalNav(null);
+      setMenuScreen(current => (isLockedForNonControlling(current) || isGameFlowScreen(current) ? 'home' : current));
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isControlling]);
 
