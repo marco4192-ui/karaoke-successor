@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect, useRef } from 'react';
+import { useRefSnapshot } from '@/hooks/use-ref-snapshot';
 import { io, Socket } from 'socket.io-client';
 import { StorageKeys, setItem, removeItem, getString } from '@/lib/storage';
 import type { MobileProfile, GameState, DesktopSettingsSnapshot } from '@/components/screens/mobile/mobile-types';
@@ -134,7 +135,11 @@ const INITIAL_GAME_STATE: GameState = {
 export function useMobileConnection(callbacks: UseMobileConnectionCallbacks) {
   // Store callbacks in refs so connect() stays stable across renders
   const callbacksRef = useRef(callbacks);
-  callbacksRef.current = callbacks;
+  // R136: callback ref sync after commit (react-hooks/refs) — readers are
+  // the socket/HTTP event handlers (event-time).
+  useEffect(() => {
+    callbacksRef.current = callbacks;
+  });
 
   const [clientId, setClientId] = useState<string | null>(null);
   const [connectionCode, setConnectionCode] = useState<string>('');
@@ -166,7 +171,12 @@ export function useMobileConnection(callbacks: UseMobileConnectionCallbacks) {
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isConnectingRef = useRef(false);
   const gameStateRef = useRef(gameState);
-  gameStateRef.current = gameState;
+  // R136: mirror sync after commit (react-hooks/refs) — readers/writers are
+  // the socket/HTTP event handlers (event-time); the sync converges with
+  // their writes after each commit.
+  useEffect(() => {
+    gameStateRef.current = gameState;
+  });
 
   // Socket.IO connection ref
   const socketRef = useRef<Socket | null>(null);
@@ -179,7 +189,11 @@ export function useMobileConnection(callbacks: UseMobileConnectionCallbacks) {
   // clientIdRef tracks the latest clientId for use in callbacks that run
   // after the component may have re-rendered (e.g. disconnect, wake-up).
   const clientIdRef = useRef(clientId);
-  clientIdRef.current = clientId;
+  // R136: mirror sync after commit (react-hooks/refs) — readers are
+  // event-time (wake-up/connect handlers).
+  useEffect(() => {
+    clientIdRef.current = clientId;
+  });
 
   // ─── Process game state update (shared by Socket.IO and HTTP fallback) ───
   const processGameStateUpdate = useCallback((rawGameState: RawGameState) => {
@@ -707,6 +721,10 @@ export function useMobileConnection(callbacks: UseMobileConnectionCallbacks) {
     };
   }, []);
 
+  // R136: socketConnected is the render-safe snapshot of the event-maintained
+  // socketConnectedRef (socket open/close handlers, event-time — see
+  // use-ref-snapshot.ts).
+  const socketConnected = useRefSnapshot(socketConnectedRef);
   return {
     clientId,
     connectionCode,
@@ -722,6 +740,6 @@ export function useMobileConnection(callbacks: UseMobileConnectionCallbacks) {
     sendCommand,
     sendPitch,
     sendBrScore,
-    socketConnected: socketConnectedRef.current,
+    socketConnected,
   };
 }

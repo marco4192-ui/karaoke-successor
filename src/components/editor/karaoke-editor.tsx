@@ -268,7 +268,10 @@ export function KaraokeEditor({ song: initialSong, onSave, onCancel }: KaraokeEd
 
   // Ref for currentTime (needed by tap note placement hook to avoid stale closures)
   const currentTimeRef = useRef(currentTime);
-  currentTimeRef.current = currentTime;
+  // R136: mirror sync after commit (react-hooks/refs).
+  useEffect(() => {
+    currentTimeRef.current = currentTime;
+  });
 
   // ── Central lyrics mutation + history helper ──
   const applyLyrics = useCallback((newLyrics: LyricLine[], mode: NoteHistoryMode = 'push') => {

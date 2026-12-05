@@ -241,17 +241,29 @@ export function useMobileBrScoring({
   const [roundNotes, setRoundNotes] = useState<BrNoteTuple[]>([]);
 
   const activeRef = useRef(active);
-  activeRef.current = active;
+  // R136: mirror sync after commit (react-hooks/refs) — reader is the
+  // score-push effect (event-time).
+  useEffect(() => {
+    activeRef.current = active;
+  });
   /** Latest desktop-known score of THIS player (brGameData) — seeds the
    *  local accumulator after a mid-round (re)activation so a phone reload
    *  doesn't wipe the player's already-pushed points. */
   const meScoreRef = useRef(0);
-  meScoreRef.current = me?.score ?? 0;
+  // R136: mirror sync after commit (react-hooks/refs) — reader is the
+  // round-key switch effect (event-time).
+  useEffect(() => {
+    meScoreRef.current = me?.score ?? 0;
+  });
   /** Latest roundKey the master sync delivered (2 s cadence) — the notes
    *  fetch retries while the SERVER's stored round lags behind it (the
    *  desktop's br-round-notes POST may still be in flight). */
   const brRoundKeyRef = useRef<string | null>(null);
-  brRoundKeyRef.current = br?.roundKey ?? null;
+  // R136: mirror sync after commit (react-hooks/refs) — reader is the
+  // round-key switch effect (event-time).
+  useEffect(() => {
+    brRoundKeyRef.current = br?.roundKey ?? null;
+  });
 
   // ── Reset the accumulation (round change; also on (re)activation so a
   // rejoining phone doesn't carry a stale local total into a fresh round). ──

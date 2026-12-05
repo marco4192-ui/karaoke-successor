@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRefSnapshot } from '@/hooks/use-ref-snapshot';
 import type { Song } from '@/types/game';
 import type { VideoPlatform } from '@/lib/url-utils';
 import { YouTubePlayer } from '@/components/game/youtube-player';
@@ -110,19 +111,21 @@ export function GameBackground({
   // background videos are disabled.
 
   // Sync video play/pause with isPlaying prop
+  // R136: the element is read via the sanctioned uSES bridge (react-hooks/
+  // refs — the dep-array `.current` read was a render-path ref read). The
+  // snapshot's identity CHANGES when the <video> DOM element is recreated
+  // (e.g., song/round change), so it stays the effect's re-fire signal:
+  // the former videoRef?.current dep's element-swap semantics are
+  // preserved — now without the eslint-disable.
+  const videoEl = useRefSnapshot(videoRef);
   useEffect(() => {
-    if (!videoRef?.current) return;
-    const video = videoRef.current;
+    if (!videoEl) return;
     if (isPlaying) {
-      video.play().catch(() => {});
+      videoEl.play().catch(() => {});
     } else {
-      video.pause();
+      videoEl.pause();
     }
-  // DO-NOT-CHANGE: videoRef?.current (not videoRef) ensures this re-fires when the
-  // <video> DOM element is recreated (e.g., song/round change). videoRef is a stable
-  // ref object whose identity never changes, so depending on it would miss element swaps.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPlaying, videoRef?.current]);
+  }, [isPlaying, videoEl]);
 
   // ── Rutube — postMessage Player API; start gate = position gate (no ad events) ──
   // R111 (user 1): platform players are MUTED whenever a separate audio file

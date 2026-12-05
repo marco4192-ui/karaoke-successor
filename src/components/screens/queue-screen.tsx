@@ -456,12 +456,16 @@ export function QueueScreen({ onPlayFromQueue, autoPlayNext }: QueueScreenProps)
 
   // R39/P7: Ref-Sync — die Remote-Listener oben (mount-stabil) lesen immer
   // die frischeste playFromQueue/unifiedQueue/queue-Instanz.
-  playFromQueueRef.current = playFromQueue;
-  unifiedQueueRef.current = unifiedQueue;
-  queueRef.current = queue;
-  removeFromQueueRef.current = removeFromQueue;
-  reorderQueueRef.current = reorderQueue;
-  fetchCompanionQueueRef.current = fetchCompanionQueue;
+  // R136: Sync nach dem Commit statt im Render (react-hooks/refs); die
+  // Listener feuern ausschließlich Event-zeitig.
+  useEffect(() => {
+    playFromQueueRef.current = playFromQueue;
+    unifiedQueueRef.current = unifiedQueue;
+    queueRef.current = queue;
+    removeFromQueueRef.current = removeFromQueue;
+    reorderQueueRef.current = reorderQueue;
+    fetchCompanionQueueRef.current = fetchCompanionQueue;
+  });
 
   return (
     <div className="w-full max-w-7xl mx-auto px-4 md:px-6 lg:px-8" data-testid="queue-screen">

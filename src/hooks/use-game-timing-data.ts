@@ -168,7 +168,11 @@ export function useGameTimingData({
   const p1VisibleNotesRef = useRef<Array<Note & { lineIndex: number; line: LyricLine }>>([]);
   const p2VisibleNotesRef = useRef<Array<Note & { lineIndex: number; line: LyricLine }>>([]);
   const timingDataRef = useRef(timingData);
-  timingDataRef.current = timingData;
+  // R136: mirror sync after commit (react-hooks/refs) — reader is the game
+  // loop sub-hook (event-time).
+  useEffect(() => {
+    timingDataRef.current = timingData;
+  });
 
   const beatDuration = timingData?.beatDuration || (effectiveSong?.bpm ? 15000 / effectiveSong.bpm : 500);
 
@@ -191,23 +195,29 @@ export function useGameTimingData({
 
   // Get visible notes using shared utility.
   // Also store in refs so the game loop can override with frame-accurate data.
+  // R136: the ref writes left the memo body (react-hooks/refs — "Cannot
+  // update ref during render") and run after commit instead. Gameplay
+  // freshness is unchanged: the rAF game loop overrides the refs with
+  // frame-accurate data anyway (BR-pattern, see above); the effect only
+  // maintains the pre-gameplay fallback, one commit later than before —
+  // invisible, since pre-gameplay renders show the static time-0 window.
   const visibleNotes = useMemo(() => {
-    const notes = getVisibleNotes(timingData?.allNotes, currentTime, NOTE_WINDOW);
-    visibleNotesRef.current = notes;
-    return notes;
+    return getVisibleNotes(timingData?.allNotes, currentTime, NOTE_WINDOW);
   }, [currentTime, timingData]);
 
   const p1VisibleNotes = useMemo(() => {
-    const notes = getVisibleNotes(timingData?.p1Notes, currentTime, NOTE_WINDOW);
-    p1VisibleNotesRef.current = notes;
-    return notes;
+    return getVisibleNotes(timingData?.p1Notes, currentTime, NOTE_WINDOW);
   }, [currentTime, timingData]);
 
   const p2VisibleNotes = useMemo(() => {
-    const notes = getVisibleNotes(timingData?.p2Notes, currentTime, NOTE_WINDOW);
-    p2VisibleNotesRef.current = notes;
-    return notes;
+    return getVisibleNotes(timingData?.p2Notes, currentTime, NOTE_WINDOW);
   }, [currentTime, timingData]);
+
+  useEffect(() => {
+    visibleNotesRef.current = visibleNotes;
+    p1VisibleNotesRef.current = p1VisibleNotes;
+    p2VisibleNotesRef.current = p2VisibleNotes;
+  });
 
   return {
     timingData,

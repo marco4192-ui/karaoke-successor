@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
+import { useRefSnapshot } from '@/hooks/use-ref-snapshot';
 import { Song } from '@/types/game';
 import { getSongMediaUrls } from '@/lib/db/media-db';
 import { getSongMediaUrl, isTauri } from '@/lib/tauri-file-storage';
@@ -203,6 +204,9 @@ export function useBattleRoyaleSongMedia({
     audioHasPlayedRef,
     isYouTube,
     youtubeVideoId,
-    hasLocalAudio: !!resolvedAudioUrlRef.current,
+    // R136: render-sicherer Snapshot (react-hooks/refs — der Ref wird in
+    // den Media-Auflösungs-Effects geschrieben, Event-zeit; gleiche
+    // Sichtbarkeit wie der bisherige Direkt-Read).
+    hasLocalAudio: !!useRefSnapshot(resolvedAudioUrlRef),
   };
 }

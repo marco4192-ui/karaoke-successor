@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { useRefSnapshot } from '@/hooks/use-ref-snapshot';
 import {
   getActivePlayers,
   getPlayersByScore,
@@ -133,7 +134,11 @@ interface UseBattleRoyaleGameReturn {
 
 export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoyaleGameParams): UseBattleRoyaleGameReturn {
   const onUpdateGameRef = useRef(onUpdateGame);
-  onUpdateGameRef.current = onUpdateGame;
+  // R136: callback ref sync after commit (react-hooks/refs) — readers are
+  // event-time (score flush in the rAF game loop, L1491).
+  useEffect(() => {
+    onUpdateGameRef.current = onUpdateGame;
+  });
 
   const stats = useMemo(() => getBattleRoyaleStats(game), [game]);
 
@@ -266,7 +271,12 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
 
   // Ref to multiPitch for use in game loop callbacks (avoids stale closure)
   const multiPitchRef = useRef(multiPitch);
-  multiPitchRef.current = multiPitch;
+  // R136: mirror sync after commit (react-hooks/refs) — readers are the
+  // elimination effect (L289), rAF loop (L1364) and unmount cleanup, all
+  // event-time.
+  useEffect(() => {
+    multiPitchRef.current = multiPitch;
+  });
 
   // ── Fix 18: tear down detectors of newly eliminated mic players ─────
   // Eliminated players' microphones must stop recording immediately: their
@@ -394,7 +404,6 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
 
   // ── Visible notes ref (updated every frame) ────────────────────────
   const visibleNotesRef = useRef<Array<Note & { lineIndex: number; line: LyricLine }>>([]);
-  const pitchStatsRef = useRef<PitchStats | null>(null);
 
   // ── Per-player note performance (ghost notes) ─────────────────────
   // Written on every scoring tick inside the rAF game loop (plain ref, no
@@ -445,12 +454,18 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
   }, [game.settings.showNoteHighway]);
 
   const timingDataRef = useRef(timingData);
-  timingDataRef.current = timingData;
-  pitchStatsRef.current = timingData?.pitchStats ?? null;
   const currentSongRef = useRef(currentSong);
-  currentSongRef.current = currentSong;
   const difficultyRef = useRef(difficulty);
-  difficultyRef.current = difficulty;
+  // R136: mirror syncs after commit (react-hooks/refs) — readers are the
+  // rAF game loop + postBrRoundNotes callback, all event-time (the file's
+  // own precedent: showNoteHighwaySettingRef above). pitchStats was the
+  // fourth mirror here, read ONLY in the return — it is now derived
+  // directly from timingData (fresh same-render value, no ref detour).
+  useEffect(() => {
+    timingDataRef.current = timingData;
+    currentSongRef.current = currentSong;
+    difficultyRef.current = difficulty;
+  });
 
   // ── 6.2: push the round's notes + scoring normalization to the server ──
   // Fired once per roundKey (round AND medley snippet — both load fresh
@@ -600,7 +615,11 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
   // dialog while the audio stayed paused → video desynced on Back.
   const pauseDialogAction = usePartyStore(s => s.pauseDialogAction);
   const pausedRef = useRef(pauseDialogAction !== null);
-  pausedRef.current = pauseDialogAction !== null;
+  // R136: mirror sync after commit (react-hooks/refs) — readers are the
+  // video-ad skip + rAF loop, all event-time.
+  useEffect(() => {
+    pausedRef.current = pauseDialogAction !== null;
+  });
 
   // Stop pitch detection while paused (like standard game mode does)
   useEffect(() => {
@@ -1601,6 +1620,10 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
 
   }, []);
 
+  // R136: visibleNotes is the render-safe snapshot of the rAF-maintained
+  // visibleNotesRef (written every frame in the game loop, event-time; the
+  // loop's setCurrentTime drives the re-renders — see use-ref-snapshot.ts).
+  const visibleNotes = useRefSnapshot(visibleNotesRef);
   return {
     stats,
     sortedPlayers,
@@ -1621,8 +1644,8 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
     handleGrandFinaleIntroComplete,
     setCurrentTime,
     tieBreak: game.tieBreak,
-    pitchStats: pitchStatsRef.current,
-    visibleNotes: visibleNotesRef.current,
+    pitchStats: timingData?.pitchStats ?? null,
+    visibleNotes,
     playerPitchMap: multiPitch.playerPitches,
     multiPitchErrors: multiPitch.errors,
     brNotePerformance,

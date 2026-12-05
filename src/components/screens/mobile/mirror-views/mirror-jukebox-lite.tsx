@@ -109,8 +109,17 @@ function WishlistCover({ item }: { item: JukeboxWishlistItem }) {
 
   // Index-Gate auf die API-Stufe: nicht geliefert werden kann, was der
   // Server laut Index nicht hat — Inline/Initialen übernehmen sofort.
-  if (stage === 'api' && !hasServerCover(item.songId)) {
-    skippedRef.current = true;
+  // R136: der Skip-Marker war ein Ref-Schreibzugriff im Render
+  // (react-hooks/refs); er wird jetzt NUR setzend nach dem Commit
+  // gespiegelt — exakt dieselbe Bedingung wie das bisherige Render-Write,
+  // Reset macht weiterhin ausschließlich die Cover-Index-Subscription
+  // (Event-zeit), und die feuert erst nach dem Commit des Gate-Renders,
+  // wenn der Marker längst steht.
+  const gatedOffApi = stage === 'api' && !hasServerCover(item.songId);
+  useEffect(() => {
+    if (gatedOffApi) skippedRef.current = true;
+  });
+  if (gatedOffApi) {
     if (item.coverImage && !item.coverImage.startsWith('blob:')) {
       return <WishlistInline src={item.coverImage} onFail={() => setStage('initials')} />;
     }

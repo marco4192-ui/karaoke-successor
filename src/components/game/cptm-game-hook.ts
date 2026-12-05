@@ -7,6 +7,7 @@ import { usePartyStore } from '@/lib/game/party-store';
 import { useGameMedia } from '@/hooks/use-game-media';
 import { useGameSettings } from '@/hooks/use-game-settings';
 import { useMobileGameSync } from '@/hooks/use-mobile-game-sync';
+import { useRefSnapshot } from '@/hooks/use-ref-snapshot';
 import { getVisibleNotes, NOTE_WINDOW, calculatePitchStats } from '@/lib/game/note-utils';
 import { writeGameClock } from '@/lib/game/game-clock';
 import { perfDiag } from '@/lib/game/perf-diagnostics';
@@ -373,18 +374,22 @@ export function useCptmGameLogic({
   // ── Build notesSource from the AUDIO song (with fallback lyrics) ──
   // In medley mode the audio song is the CURRENT SNIPPET's song — notes and
   // lyrics must follow what is actually audible, not the initial pick.
-  const fallbackRef = useRef(fallbackLyricsRef.current);
-  fallbackRef.current = fallbackLyricsRef.current;
+  // R136: the fallback lyrics were ref-copied per render and read in the
+  // memo (react-hooks/refs taint chain: fallbackRef → notesSource →
+  // allNotes → sub-hooks). The render read now goes through the sanctioned
+  // useSyncExternalStore bridge — value and freshness identical: writers
+  // (safety effect, startGame, medley sub-hook) reassign the ref and call
+  // forceRender, so every render sees the last committed value.
+  const fallbackLyrics = useRefSnapshot(fallbackLyricsRef);
   const notesSong = audioSong ?? effectiveSong;
   const notesSource = useMemo(() => {
     if (!notesSong) return null;
     if (notesSong.lyrics && notesSong.lyrics.length > 0) return notesSong;
-    if (fallbackRef.current && fallbackRef.current.length > 0) {
-      return { ...notesSong, lyrics: fallbackRef.current };
+    if (fallbackLyrics && fallbackLyrics.length > 0) {
+      return { ...notesSong, lyrics: fallbackLyrics };
     }
     return notesSong;
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- fallbackRef.current is intentionally read inside useMemo for async-loaded lyrics
-  }, [notesSong, fallbackRef.current]);
+  }, [notesSong, fallbackLyrics]);
 
   // ── Pre-compute note data for highway ──
   const { allNotes, sortedLines } = useMemo(() => {
@@ -435,7 +440,11 @@ export function useCptmGameLogic({
   // ── RAF-based time tracking (smooth ~40fps) ──
   const lastCurrentTimeUpdateRef = useRef(0);
   const currentTimeRef = useRef(currentTime);
-  currentTimeRef.current = currentTime;
+  // R136: mirror sync after commit (react-hooks/refs) — readers are the RAF
+  // loop and the wall-clock fallback below, all event-/effect-time.
+  useEffect(() => {
+    currentTimeRef.current = currentTime;
+  });
   // Wall-clock fallback when no media is playing (audio failed/stalled):
   // without this the game would hang forever at the current time.
   const fallbackClockRef = useRef<{ base: number; startedAt: number | null }>({ base: 0, startedAt: null });
@@ -713,6 +722,11 @@ export function useCptmGameLogic({
   }, [isMedleyMode, audioRef, handleMediaEnded]);
 
   // ── Return ──
+  // R136: players is the render-safe snapshot of the mutable playersRef
+  // (same stable array identity — memoized HUD children keep working with
+  // the renderTick as their score-change signal; forceRender drives the
+  // re-renders, see use-ref-snapshot.ts).
+  const players = useRefSnapshot(playersRef);
   return {
     // Phase
     phase,
@@ -731,7 +745,7 @@ export function useCptmGameLogic({
     // Game state
     currentPlayerIndex,
     currentPlayer,
-    players: playersRef.current,
+    players,
 
     // Note data
     allNotes,

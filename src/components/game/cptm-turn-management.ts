@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import type { CptmPlayer, CptmSegment, GamePhase } from './cptm-types';
 import { postGameState } from '@/lib/desktop-instance';
+import { useRefSnapshot } from '@/hooks/use-ref-snapshot';
 
 // ===================== TYPES =====================
 
@@ -120,10 +121,19 @@ export function useCptmTurnManagement(
   // ── Player / segment index state ──
   const [currentPlayerIndex, setCurrentPlayerIndex] = useState(0);
   const currentPlayerIndexRef = useRef(currentPlayerIndex);
-  currentPlayerIndexRef.current = currentPlayerIndex;
+  // R136: mirror sync after commit (react-hooks/refs) — readers are the
+  // turn-signal callbacks below (event-time). Exported for the parent
+  // hook's startGame (event-time read).
+  useEffect(() => {
+    currentPlayerIndexRef.current = currentPlayerIndex;
+  });
   const [currentSegmentIndex, setCurrentSegmentIndex] = useState(0);
 
-  const currentPlayer = playersRef.current[currentPlayerIndex];
+  // R136: render-safe snapshot of the mutable playersRef (stable identity;
+  // see use-ref-snapshot.ts) — currentPlayer derives from it instead of
+  // reading the ref directly.
+  const players = useRefSnapshot(playersRef);
+  const currentPlayer = players[currentPlayerIndex];
   const currentSegment = initialSegments[currentSegmentIndex];
 
   // ── Segment-switch guards ──

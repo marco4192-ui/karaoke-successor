@@ -4,6 +4,7 @@ import { useEffect, useRef, useCallback, useMemo } from 'react';
 import type { Song, Note, LyricLine, Difficulty } from '@/types/game';
 import { shouldSkipPitch, evaluateAndScoreTick, PARTY_MAX_POINTS_PER_PLAYER } from '@/lib/game/party-scoring';
 import { calculateScoringMetadata, evaluateTick, type ScoringMetadata } from '@/lib/game/scoring';
+import { useRefSnapshot } from '@/hooks/use-ref-snapshot';
 import type { CptmPlayer, CptmSegment } from './cptm-types';
 import type { CompanionPitchEntry } from './cptm-companion-polling';
 
@@ -164,7 +165,12 @@ export function useCptmScoring(params: CptmScoringParams): { notePerformance: Cp
   // at the switch frame and piling its restart onto the switch commit
   // (the visible hitch at every CPTM player change).
   const currentPlayerIndexLiveRef = useRef(currentPlayerIndex);
-  currentPlayerIndexLiveRef.current = currentPlayerIndex;
+  // R136: live-value mirror sync after commit (react-hooks/refs) — readers
+  // are the rAF-loop callbacks (sampleVisualTicks, scoreCurrentPlayer), all
+  // event-time; keeps the R116 stable-callback design intact.
+  useEffect(() => {
+    currentPlayerIndexLiveRef.current = currentPlayerIndex;
+  });
   const scoringMetaLiveRef = useRef<ScoringMetadata | null>(null);
 
   // ── R116: cursor-based active-note lookup ──
@@ -255,7 +261,12 @@ export function useCptmScoring(params: CptmScoringParams): { notePerformance: Cp
   // Read currentTime from a ref inside the callback to avoid recreating
   // the RAF loop ~40 times/sec (currentTime changes every frame).
   const currentTimeRef = useRef(currentTime);
-  currentTimeRef.current = currentTime;
+  // R136: mirror sync after commit (react-hooks/refs) — readers are
+  // event-time (scoreCurrentPlayer, the rAF loop). Keeps the callback
+  // identity stable.
+  useEffect(() => {
+    currentTimeRef.current = currentTime;
+  });
 
   // ── Per-player song budget ──
   // 2,000 points is the TOTAL each player can earn for the whole song
@@ -265,8 +276,12 @@ export function useCptmScoring(params: CptmScoringParams): { notePerformance: Cp
   // extra segment never decides the winner (fairness fix: the previous
   // per-segment 2,000 gave extra-segment players up to 2,000 more
   // potential than everyone else).
+  // R136: players arrives as a mutable ref from the parent hook; the
+  // render-path read goes through the sanctioned uSES bridge (stable array
+  // identity — same mutated contents the direct .current read saw).
+  const players = useRefSnapshot(playersRef);
   const playerSegmentCount = useMemo(() => {
-    const player = playersRef.current[currentPlayerIndex];
+    const player = players[currentPlayerIndex];
     if (!player) return 1;
     let count = segments.filter(s => s.playerId === player.id).length;
     // Defensive takeover guard (CPTM is deterministic, but if the current
@@ -275,7 +290,7 @@ export function useCptmScoring(params: CptmScoringParams): { notePerformance: Cp
     const seg = segments[currentSegmentIndex];
     if (seg && seg.playerId !== player.id) count += 1;
     return Math.max(1, count);
-  }, [segments, currentSegmentIndex, currentPlayerIndex, playersRef]);
+  }, [segments, currentSegmentIndex, currentPlayerIndex, players]);
 
   const segmentMaxPoints = PARTY_MAX_POINTS_PER_PLAYER / playerSegmentCount;
 
@@ -298,7 +313,11 @@ export function useCptmScoring(params: CptmScoringParams): { notePerformance: Cp
   }, [segments, currentSegmentIndex, allNotes, segmentMaxPoints]);
   // R116: live-value ref — keeps scoreCurrentPlayer's identity stable across
   // segment/player switches (see the ref block at the top of this hook).
-  scoringMetaLiveRef.current = scoringMeta;
+  // R136: sync after commit (react-hooks/refs) — reader is event-time
+  // (scoreCurrentPlayer).
+  useEffect(() => {
+    scoringMetaLiveRef.current = scoringMeta;
+  });
 
   const scoreCurrentPlayer = useCallback(() => {
     const time = currentTimeRef.current;
@@ -371,5 +390,11 @@ export function useCptmScoring(params: CptmScoringParams): { notePerformance: Cp
     return () => cancelAnimationFrame(rafId);
   }, [phase, isPlaying, scoreCurrentPlayer, sampleVisualTicks]);
 
-  return { notePerformance: notePerformanceRef.current };
+  // R136: notePerformance is the render-safe snapshot of the rAF-maintained
+  // notePerformanceRef (mutated in-place in sampleVisualTicks, reassigned in
+  // the notesSource-reset effect — both event-time; the currentTime-driven
+  // parent re-renders pick up the fresh value, exactly the timing the direct
+  // .current read had; see use-ref-snapshot.ts).
+  const notePerformance = useRefSnapshot(notePerformanceRef);
+  return { notePerformance };
 }

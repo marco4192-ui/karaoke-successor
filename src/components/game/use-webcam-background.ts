@@ -98,7 +98,11 @@ export function useWebcamBackground(deviceId: string | null = null) {
   // Cleanup on unmount — use ref to always capture the latest stream,
   // even if stream was set to null before the effect re-ran.
   const streamRef = useRef(stream);
-  streamRef.current = stream;
+  // R136: mirror sync after commit (react-hooks/refs) — reader is the
+  // unmount cleanup below (event-time).
+  useEffect(() => {
+    streamRef.current = stream;
+  });
   useEffect(() => {
     return () => {
       if (streamRef.current) {

@@ -189,12 +189,19 @@ export function useMedleyGame({
 
   // Store onEndGame in ref for use in game loop callbacks
   const onEndGameRef = useRef(onEndGame);
-  onEndGameRef.current = onEndGame;
+  // R136: callback ref sync after commit (react-hooks/refs) — readers are
+  // event-time (game loop callbacks).
+  useEffect(() => {
+    onEndGameRef.current = onEndGame;
+  });
 
   // Store the next-round song preparer in a ref (Fix 7) — avoids stale
   // closures and re-creation churn in handleNextRound.
   const onPrepareNextRoundSongsRef = useRef(onPrepareNextRoundSongs);
-  onPrepareNextRoundSongsRef.current = onPrepareNextRoundSongs;
+  // R136: callback ref sync after commit (react-hooks/refs).
+  useEffect(() => {
+    onPrepareNextRoundSongsRef.current = onPrepareNextRoundSongs;
+  });
 
   // ── Phase ──
   const [phase, setPhaseRaw] = useState<MedleyGamePhase>('intro');
@@ -223,8 +230,6 @@ export function useMedleyGame({
   // ── Current snippet ──
   const [currentSnippetIdx, setCurrentSnippetIdx] = useState(0);
   const currentSnippet = medleySongs[currentSnippetIdx] || null;
-  const currentSnippetRef = useRef(currentSnippet);
-  currentSnippetRef.current = currentSnippet;
 
   // ── Time (owned by main hook — driven by game loop / fallback timer) ──
   const [currentTimeMs, setCurrentTimeMs] = useState(0);
@@ -351,7 +356,11 @@ export function useMedleyGame({
   // Ref für multiPitch — useMultiPitchDetector gibt bei jedem Render ein neues Objekt zurück.
   // Wird in Effekts/Callbacks verwendet, um unnötige Neustarts zu vermeiden.
   const multiPitchRef = useRef(multiPitch);
-  multiPitchRef.current = multiPitch;
+  // R136: mirror sync after commit (react-hooks/refs) — readers are
+  // event-time (setDifficultyOnDetector, game loop, unmount cleanup).
+  useEffect(() => {
+    multiPitchRef.current = multiPitch;
+  });
 
   // ── Song playing status (ref-guarded to prevent React #185) ──
   const lastIsSongPlayingRef = useRef(false);
@@ -1317,8 +1326,13 @@ export function useMedleyGame({
   }, [setIsSongPlaying]);
 
   // ── Elimination helpers ──
-  const activePlayerCount = playersRef.current.filter(p => !p.isEliminated).length;
-  const totalPlayerCount = playersRef.current.length;
+  // R136: derived from the playersDisplay state snapshot (react-hooks/refs
+  // — no direct .current read during render). Invalidation is identical:
+  // every elimination flow calls forceRender() synchronously, and the game
+  // loop re-syncs playersDisplay at 10 Hz (R111); between syncs the counts
+  // cannot change without a render-triggering state update.
+  const activePlayerCount = ___playersDisplay.filter(p => !p.isEliminated).length;
+  const totalPlayerCount = ___playersDisplay.length;
 
   return {
     phase,

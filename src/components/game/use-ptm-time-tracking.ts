@@ -41,7 +41,11 @@ export function usePtmTimeTracking({
 } {
   const [currentTime, setCurrentTime] = useState(0);
   const youtubeTimeRef = useRef(youtubeTime);
-  youtubeTimeRef.current = youtubeTime;
+  // R136: mirror sync after commit (react-hooks/refs) — readers are the
+  // RAF/extrapolation callbacks below (event-time).
+  useEffect(() => {
+    youtubeTimeRef.current = youtubeTime;
+  });
   // R111 (user 1.2): wall-clock anchor of the last platform report — the
   // platform clock advances in ~100 ms steps (player interval); extrapolating
   // between reports keeps the PTM note stream smooth for video-link songs.
@@ -50,7 +54,11 @@ export function usePtmTimeTracking({
     platformWallRef.current = performance.now();
   }, [youtubeTime]);
   const currentTimeRef = useRef(currentTime);
-  currentTimeRef.current = currentTime;
+  // R136: mirror sync after commit (react-hooks/refs) — readers are event-
+  // time (exported to sub-hooks that read it in their RAF loops).
+  useEffect(() => {
+    currentTimeRef.current = currentTime;
+  });
   const lastCurrentTimeUpdateRef = useRef(0);
   // R111 (user 1.2): monotonic guard — extrapolation re-anchors must never
   // wind the clock back mid-song.

@@ -46,8 +46,7 @@ export function ModesTab({ viewProfile, viewProfileLevel, setupGamePlayers, onPl
 
   // Modes tab, step 2 → step 3: picking a challenge mode unfolds the song
   // selection — pull the user down to it.
-  const modeSongs = useScrollHighlight();
-  const { scrollTo: scrollToModeSongs } = modeSongs;
+  const { ref: modeSongsRef, highlighted: modeSongsHighlighted, scrollTo: scrollToModeSongs } = useScrollHighlight();
 
   // Requirement checks are pure reads — computed once per render for all cards
   const extendedStats = getExtendedStats();
@@ -188,10 +187,10 @@ export function ModesTab({ viewProfile, viewProfileLevel, setupGamePlayers, onPl
 
       {/* ── STEP 3 · Song wählen — folds out when a mode is picked ── */}
       {selectedMode && modeSongChoices.length > 0 && (
-        <div ref={modeSongs.ref} className="mb-4 scroll-mt-28 animate-in fade-in slide-in-from-top-2 duration-300" data-testid="modes-step-3">
+        <div ref={modeSongsRef} className="mb-4 scroll-mt-28 animate-in fade-in slide-in-from-top-2 duration-300" data-testid="modes-step-3">
           {/* Anchor highlight wrapper — own transition classes so they
               don't clash with the mount animation on the outer div */}
-          <div className={`rounded-xl transition-all duration-700 ${modeSongs.highlighted ? 'ring-2 ring-cyan-400 shadow-[0_0_36px_rgba(34,211,238,0.35)]' : ''}`}>
+          <div className={`rounded-xl transition-all duration-700 ${modeSongsHighlighted ? 'ring-2 ring-cyan-400 shadow-[0_0_36px_rgba(34,211,238,0.35)]' : ''}`}>
             <StepHeader
               step={3}
               className="mb-3"

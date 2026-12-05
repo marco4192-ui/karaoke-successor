@@ -10,6 +10,7 @@ import { useSmoothedPitch } from '@/hooks/use-smoothed-pitch';
 import { useGameSettings } from '@/hooks/use-game-settings';
 import { useYouTubeGame } from '@/hooks/use-youtube-game';
 import { useMobileGameSync } from '@/hooks/use-mobile-game-sync';
+import { useRefSnapshot } from '@/hooks/use-ref-snapshot';
 import { toast } from '@/hooks/use-toast';
 import { t as tFn } from '@/lib/i18n/translations';
 import type { PassTheMicRoundResult } from '@/lib/game/party-store';
@@ -226,6 +227,12 @@ export function usePtmGameLogic({
   const playersRef = useRef<PtmPlayer[]>(
     initialPlayers.map(p => ({ ...p, ...EMPTY_PLAYER_SCORE }))
   );
+  // R136: render-safe snapshot of the mutable playersRef (same stable array
+  // identity — memoized HUD children keep working with the renderTick as
+  // their score-change signal; forceRender drives the re-renders, see
+  // use-ref-snapshot.ts). Declared early: currentPlayer below derives from
+  // it instead of reading the ref directly.
+  const players = useRefSnapshot(playersRef);
   const [renderTick, rerender] = useState(0);
   // Force-render is needed because score updates mutate refs (for performance) instead of state.
   // renderTick is ALSO exported: React.memo'd HUD children (player ranking)
@@ -242,9 +249,13 @@ export function usePtmGameLogic({
 
   const [currentPlayerIndex, setCurrentPlayerIndex] = useState(0);
   const currentPlayerIndexRef = useRef(currentPlayerIndex);
-  currentPlayerIndexRef.current = currentPlayerIndex;
+  // R136: mirror sync after commit (react-hooks/refs) — readers are event-
+  // time (schedule effects at L535/L855, handoff at L560).
+  useEffect(() => {
+    currentPlayerIndexRef.current = currentPlayerIndex;
+  });
   const [currentSegmentIndex, setCurrentSegmentIndex] = useState(0);
-  const currentPlayer = playersRef.current[currentPlayerIndex];
+  const currentPlayer = players[currentPlayerIndex];
   const currentSegment = initialSegments[currentSegmentIndex];
 
   // ── Build initial player schedule ──
@@ -286,16 +297,21 @@ export function usePtmGameLogic({
   });
 
   // ── Notes source with fallback lyrics ──
-  const fallbackRef = useRef(fallbackLyricsRef.current);
-  fallbackRef.current = fallbackLyricsRef.current;
+  // R136: the fallback lyrics were ref-copied per render and read in the
+  // memo (react-hooks/refs taint). The render read now goes through the
+  // sanctioned useSyncExternalStore bridge — writers (safety effect,
+  // startGame, medley sub-hook) reassign the ref and call forceRender, so
+  // every render sees the last committed value (see cptm-game-hook, same
+  // migration).
+  const fallbackLyrics = useRefSnapshot(fallbackLyricsRef);
   const notesSource = useMemo(() => {
     if (!audioSong) return null;
     if (audioSong.lyrics && audioSong.lyrics.length > 0) return audioSong;
-    if (fallbackRef.current && fallbackRef.current.length > 0) {
-      return { ...audioSong, lyrics: fallbackRef.current };
+    if (fallbackLyrics && fallbackLyrics.length > 0) {
+      return { ...audioSong, lyrics: fallbackLyrics };
     }
     return audioSong;
-  }, [audioSong, fallbackRef.current]);
+  }, [audioSong, fallbackLyrics]);
 
   // ── Time tracking (sub-hook) ──
   const { currentTime, setCurrentTime, currentTimeRef } = usePtmTimeTracking({
@@ -877,6 +893,8 @@ export function usePtmGameLogic({
     handleMediaEnded();
   }, [isMedleyMode, audioRef, handleMediaEnded]);
 
+  // R136: see the early useRefSnapshot above — players/currentPlayer are
+  // derived render-safe now.
   return {
     // Phase
     phase,
@@ -914,7 +932,7 @@ export function usePtmGameLogic({
     smoothedPitch,
     currentPlayerIndex,
     currentPlayer,
-    players: playersRef.current,
+    players,
     /** Monotonic counter bumped by forceRender (score ticks etc.) — the
      *  score-change signal for memoized HUD children (see forceRender). */
     renderTick,

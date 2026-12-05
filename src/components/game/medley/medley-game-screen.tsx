@@ -111,9 +111,13 @@ export function MedleyGameScreen(props: MedleyGameScreenProps) {
   // the playing phase so a stray command during transition/results/intro is
   // a no-op.
   const phaseRef = useRef(phase);
-  phaseRef.current = phase;
   const endEarlyRef = useRef(handleEndEarly);
-  endEarlyRef.current = handleEndEarly;
+  // R136: mirror syncs after commit (react-hooks/refs) — readers are the
+  // karaoke-end-song listener below (event-time).
+  useEffect(() => {
+    phaseRef.current = phase;
+    endEarlyRef.current = handleEndEarly;
+  });
   useEffect(() => {
     const handleEndSong = () => {
       if (phaseRef.current === 'playing') endEarlyRef.current();

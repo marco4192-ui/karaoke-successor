@@ -153,9 +153,13 @@ export function PlayingView({
   // handler as the desktop HUD's EndSongButton (onRoundEnd: finalize scores,
   // elimination, advance). Guarded to a running round.
   const roundEndStatusRef = useRef(game.status);
-  roundEndStatusRef.current = game.status;
   const roundEndHandlerRef = useRef(onRoundEnd);
-  roundEndHandlerRef.current = onRoundEnd;
+  // R136: mirror syncs after commit (react-hooks/refs) — readers are the
+  // karaoke-end-song listener below (event-time).
+  useEffect(() => {
+    roundEndStatusRef.current = game.status;
+    roundEndHandlerRef.current = onRoundEnd;
+  });
   useEffect(() => {
     const onEndSong = () => {
       if (roundEndStatusRef.current === 'playing') roundEndHandlerRef.current();

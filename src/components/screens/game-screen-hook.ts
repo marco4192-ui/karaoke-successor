@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { usePitchDetector } from '@/hooks/use-pitch-detector';
+import { useRefSnapshot } from '@/hooks/use-ref-snapshot';
 import { useNoteScoring } from '@/hooks/use-note-scoring';
 import { perfDiag } from '@/lib/game/perf-diagnostics';
 import { useGameSettings } from '@/hooks/use-game-settings';
@@ -120,7 +121,11 @@ export function useGameScreenLogic({ onEnd, onBack }: GameScreenProps): GameScre
   // dasselbe Muster wie P2 (use-duet-p2-pitch).
   const p1Companion = gameState.deviceAssignment?.p1Companion === true;
   const p1CompanionRef = useRef(p1Companion);
-  p1CompanionRef.current = p1Companion;
+  // R136: mirror sync after commit (react-hooks/refs) — readers are
+  // event-time (initialize/start callbacks) and the game-loop sub-hook.
+  useEffect(() => {
+    p1CompanionRef.current = p1Companion;
+  });
 
   // ── Resolve P1 microphone deviceId + stereoChannel from party setup ──
   // When the game is launched via the unified party setup, the first player's
@@ -878,9 +883,14 @@ export function useGameScreenLogic({ onEnd, onBack }: GameScreenProps): GameScre
 
     // Timing — read from refs so the game loop's frame-accurate data is used
     timingData,
-    visibleNotes: visibleNotesRef.current,
-    p1VisibleNotes: p1VisibleNotesRef.current,
-    p2VisibleNotes: p2VisibleNotesRef.current,
+    // R136: the three visible-notes arrays are rAF-maintained ref stores
+    // (written every frame in the game loop, event-time); the render reads
+    // go through the sanctioned uSES bridge — the currentTime-driven
+    // re-renders pick up the fresh values with exactly the timing the
+    // direct .current reads had (see use-ref-snapshot.ts).
+    visibleNotes: useRefSnapshot(visibleNotesRef),
+    p1VisibleNotes: useRefSnapshot(p1VisibleNotesRef),
+    p2VisibleNotes: useRefSnapshot(p2VisibleNotesRef),
     pitchStats,
     p1PitchStats,
     p2PitchStats,

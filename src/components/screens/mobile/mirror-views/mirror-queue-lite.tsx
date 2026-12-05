@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useRef, useState, type TouchEvent as ReactTouchEvent } from 'react';
+import { useRefSnapshot } from '@/hooks/use-ref-snapshot';
 import type { QueueItem, GameState, MobileView, DesktopSettingsSnapshot } from '../mobile-types';
 import { useTranslation } from '@/lib/i18n/translations';
 import { SongCoverTile } from './mirror-cover-tile';
@@ -52,6 +53,10 @@ export function MirrorQueueLite({
   }: MirrorQueueLiteProps) {
     const { t } = useTranslation();
     const dragItemRef = useRef<string | null>(null);
+    // R136: render-sicherer Snapshot des Drag-Zustands (react-hooks/refs —
+    // der Drag-Start setzt den Ref Event-zeitig; Re-Renders treiben die
+    // dragOverIndex-State-Änderungen, gleiche Sichtbarkeit wie zuvor).
+    const dragItemId = useRefSnapshot(dragItemRef);
     const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
 
     // R39/P7: Kontrollierende Companion starten Songs wieder (Haupt-App-
@@ -282,7 +287,7 @@ export function MirrorQueueLite({
           }
         >
           {displayItems.map(({ item, index }) => {
-            const isDragging = dragItemRef.current === item.id;
+            const isDragging = dragItemId === item.id;
             const isDragOver = dragOverIndex === index;
             const isPlaying = item.status === 'playing';
             const showPlay = controlling && !isPlaying;

@@ -189,8 +189,16 @@ export function useJukebox(refs?: {
 
   // --- N9: Statistics ---
   const [songsPlayed, setSongsPlayed] = useState(0);
-  const genreCountRef = useRef<Map<string, number>>(new Map());
-  const requesterCountRef = useRef<Map<string, number>>(new Map());
+  // R136: genre/requester counts and the F7 history were ref-held stores
+  // whose render-path reads (topGenres/topRequesters/filteredSongs memos)
+  // tripped react-hooks/refs. They are React state now: event-time setState
+  // (play/insert/queue-clear) replaces in-place ref mutation, and the memos
+  // get real deps instead of the songsPlayed invalidation signal.
+  const [genreCounts, setGenreCounts] = useState<Map<string, number>>(new Map());
+  const [requesterCounts, setRequesterCounts] = useState<Map<string, number>>(new Map());
+  // F7: Recently played history (songId + playedAt, newest last) — pruned
+  // inside the playNext state updater (the R135 prune effect folded in).
+  const [recentlyPlayed, setRecentlyPlayed] = useState<RecentlyPlayedEntry[]>([]);
 
   // ==================== REFS ====================
 
@@ -198,10 +206,8 @@ export function useJukebox(refs?: {
   const manualIdsRef = useRef(new Set<string>());
   // Track already-processed wishlist items to avoid duplicates
   const processedWishlistRef = useRef(new Set<string>());
-  // Map songId → requester name for N8 attribution
+  // Map songId → requester name for N8 attribution (event-time only)
   const songRequesterRef = useRef<Map<string, string>>(new Map());
-  // F7: Recently played history
-  const recentlyPlayedRef = useRef<RecentlyPlayedEntry[]>([]);
   // Stable refs for use inside callbacks without re-triggering effects
   const defaultContainerRef = useRef<HTMLDivElement | null>(null);
   const defaultVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -211,19 +217,27 @@ export function useJukebox(refs?: {
   const audioRef = refs?.audioRef ?? defaultAudioRef;
   // Refs for stable access inside callbacks
   const songsRef = useRef(songs);
-  songsRef.current = songs;
   const playlistRef = useRef(playlist);
-  playlistRef.current = playlist;
   const currentIndexRef = useRef(currentIndex);
-  currentIndexRef.current = currentIndex;
   const isPlayingRef = useRef(isPlaying);
-  isPlayingRef.current = isPlaying;
   const currentSongRef = useRef(currentSong);
-  currentSongRef.current = currentSong;
   const shuffleRef = useRef(shuffle);
-  shuffleRef.current = shuffle;
   const repeatRef = useRef(repeat);
-  repeatRef.current = repeat;
+  // R136: mirror refs sync AFTER commit in a dep-less effect instead of
+  // during render (react-hooks/refs — "Cannot update ref during render").
+  // All readers are event-time (callbacks/effects), so the one-commit delay
+  // is invisible to them. Event callbacks keep their imperative same-tick
+  // writes (each paired with the matching setState) — this effect converges
+  // the refs on the committed state afterwards.
+  useEffect(() => {
+    songsRef.current = songs;
+    playlistRef.current = playlist;
+    currentIndexRef.current = currentIndex;
+    isPlayingRef.current = isPlaying;
+    currentSongRef.current = currentSong;
+    shuffleRef.current = shuffle;
+    repeatRef.current = repeat;
+  });
 
   // ==================== LOAD SONGS ====================
 
@@ -291,19 +305,11 @@ export function useJukebox(refs?: {
   // neu bewertet und blieb dazwischen stehn.
   const recentNowMs = useNowMs(recentlyPlayedMinutes > 0 ? 60_000 : null);
 
-  // R135: Aufräumen der F7-Historie (Einträge hinter dem Ausschlussfenster
-  // +1 h) — war ein Ref-Schreibzugriff im Render-Pfad des Memos
-  // (react-hooks/refs), läuft jetzt als Effect nach dem Commit. Das
-  // recentIds-Filtern im Memo wendet seine eigene playedAt > cutoff-Bedingung
-  // an, das Ergebnis ist identisch; der Effekt hält nur die Ref-Liste kompakt.
-  useEffect(() => {
-    if (recentlyPlayedMinutes <= 0) return;
-    const horizon =
-      recentNowMs - recentlyPlayedMinutes * 60 * 1000 - 60 * 60 * 1000;
-    recentlyPlayedRef.current = recentlyPlayedRef.current.filter(
-      e => e.playedAt > horizon
-    );
-  }, [recentNowMs, recentlyPlayedMinutes]);
+  // R136: das R135-Aufräumen der F7-Historie (Einträge hinter dem
+  // Ausschlussfenster +1 h) läuft jetzt INLINE im playNext-State-Updater —
+  // die Historie ist State, kein Ref mehr. Das recentIds-Filtern im Memo
+  // wendet seine eigene playedAt > cutoff-Bedingung an; das Pruning hält
+  // nur den Speicher kompakt (Memo-Ausgabe in beiden Fällen identisch).
 
   const filteredSongs = useMemo(() => {
     let filtered = songs;
@@ -352,7 +358,7 @@ export function useJukebox(refs?: {
     if (recentlyPlayedMinutes > 0) {
       const cutoff = recentNowMs - recentlyPlayedMinutes * 60 * 1000;
       const recentIds = new Set(
-        recentlyPlayedRef.current
+        recentlyPlayed
           .filter(e => e.playedAt > cutoff)
           .map(e => e.songId)
       );
@@ -361,7 +367,7 @@ export function useJukebox(refs?: {
       }
     }
     return filtered;
-  }, [songs, filterGenre, filterArtist, filterEra, filterYear, searchQuery, minDuration, maxDuration, recentlyPlayedMinutes, recentNowMs, poolChangeCounter]);
+  }, [songs, filterGenre, filterArtist, filterEra, filterYear, searchQuery, minDuration, maxDuration, recentlyPlayedMinutes, recentNowMs, recentlyPlayed, poolChangeCounter]);
 
   // ==================== DERIVED STATE ====================
 
@@ -373,23 +379,22 @@ export function useJukebox(refs?: {
     return playlist.slice(currentIndex + 1, currentIndex + 6);
   }, [playlist, currentIndex]);
 
-  // N9: Top genres
+  // N9: Top genres (R136: derived from state — real deps instead of the
+  // songsPlayed invalidation signal)
   const topGenres = useMemo(() => {
-    return Array.from(genreCountRef.current.entries())
+    return Array.from(genreCounts.entries())
       .map(([genre, count]) => ({ genre, count }))
       .sort((a, b) => b.count - a.count)
       .slice(0, 5);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- ref-based, update triggered by songsPlayed
-  }, [songsPlayed]);
+  }, [genreCounts]);
 
   // N9: Top requesters
   const topRequesters = useMemo(() => {
-    return Array.from(requesterCountRef.current.entries())
+    return Array.from(requesterCounts.entries())
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => b.count - a.count)
       .slice(0, 5);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- ref-based
-  }, [songsPlayed]);
+  }, [requesterCounts]);
 
   // ==================== PREPARE SONG ====================
 
@@ -479,7 +484,11 @@ export function useJukebox(refs?: {
     // Track requester
     if (requester) {
       songRequesterRef.current.set(song.id, requester);
-      requesterCountRef.current.set(requester, (requesterCountRef.current.get(requester) || 0) + 1);
+      setRequesterCounts(prev => {
+        const next = new Map(prev);
+        next.set(requester, (next.get(requester) || 0) + 1);
+        return next;
+      });
     }
 
     setPlaylist(prev => {
@@ -497,7 +506,11 @@ export function useJukebox(refs?: {
     });
   }, []);
 
-  insertManualSongRef.current = insertManualSong;
+  // R136: callback ref sync after commit (react-hooks/refs) — event-time
+  // readers (wishlist polling) see the last committed callback.
+  useEffect(() => {
+    insertManualSongRef.current = insertManualSong;
+  });
 
   // ==================== VIDEO QUEUE (Video Breaks) ====================
 
@@ -574,7 +587,10 @@ export function useJukebox(refs?: {
   }, [insertSongIntoQueue]);
 
   const addVideoToQueueRef = useRef(addVideoToQueue);
-  addVideoToQueueRef.current = addVideoToQueue;
+  // R136: callback ref sync after commit (react-hooks/refs).
+  useEffect(() => {
+    addVideoToQueueRef.current = addVideoToQueue;
+  });
 
   const addVideoListToQueue = useCallback((links: Array<{ url: string; label?: string }>): number => {
     let queued = 0;
@@ -640,7 +656,10 @@ export function useJukebox(refs?: {
   }, [insertSongIntoQueue, prepareSong]);
 
   const addSongToQueueRef = useRef(addSongToQueue);
-  addSongToQueueRef.current = addSongToQueue;
+  // R136: callback ref sync after commit (react-hooks/refs).
+  useEffect(() => {
+    addSongToQueueRef.current = addSongToQueue;
+  });
 
   /** Queue a list of library songs in order (search "add all").
    *  Sequential awaits keep the order and make each insert visible to the
@@ -703,8 +722,8 @@ export function useJukebox(refs?: {
       setPlatformPaused(false);
       setIsPlaying(true);
       setSongsPlayed(0);
-      genreCountRef.current.clear();
-      requesterCountRef.current.clear();
+      setGenreCounts(new Map());
+      setRequesterCounts(new Map());
       if (timerMinutes > 0) setTimerRemaining(timerMinutes * 60);
       return true;
     }
@@ -727,7 +746,10 @@ export function useJukebox(refs?: {
   // Ref-synced access for the R33/P8 remote-op drain below (enqueueLibrary
   // depends on timerMinutes — the drain effect must not re-run for that).
   const enqueueLibraryPlaylistRef = useRef(enqueueLibraryPlaylist);
-  enqueueLibraryPlaylistRef.current = enqueueLibraryPlaylist;
+  // R136: callback ref sync after commit (react-hooks/refs).
+  useEffect(() => {
+    enqueueLibraryPlaylistRef.current = enqueueLibraryPlaylist;
+  });
 
   // ==================== R33/P8: COMPANION FILTER/POOL/ENQUEUE OPS ====================
   // Applies buffered remote ops (see the module-level queue above). The events
@@ -769,7 +791,10 @@ export function useJukebox(refs?: {
   }, []);
 
   const applyRemoteOpRef = useRef(applyRemoteOp);
-  applyRemoteOpRef.current = applyRemoteOp;
+  // R136: callback ref sync after commit (react-hooks/refs).
+  useEffect(() => {
+    applyRemoteOpRef.current = applyRemoteOp;
+  });
 
   useEffect(() => {
     const drain = () => {
@@ -865,18 +890,38 @@ export function useJukebox(refs?: {
     try {
       const nextSong = playlistRef.current[nextIndex];
       const preparedSong = await prepareSong(nextSong);
-      // F7: Track as recently played
-      recentlyPlayedRef.current.push({ songId: nextSong.id, playedAt: Date.now() });
+      // F7: Track as recently played (R136: history is state; the updater
+      // prunes entries beyond the exclusion window + 1 h — the former R135
+      // prune effect folded in, result identical: the memo's cutoff filter
+      // excludes them either way).
+      const playedAt = Date.now();
+      setRecentlyPlayed(prev => {
+        const next = [...prev, { songId: nextSong.id, playedAt }];
+        if (recentlyPlayedMinutes > 0) {
+          const horizon = playedAt - recentlyPlayedMinutes * 60 * 1000 - 60 * 60 * 1000;
+          return next.filter(e => e.playedAt > horizon);
+        }
+        return next;
+      });
       // N9: Update statistics
       setSongsPlayed(prev => prev + 1);
       if (nextSong.genre) {
-        genreCountRef.current.set(nextSong.genre, (genreCountRef.current.get(nextSong.genre) || 0) + 1);
+        const genre = nextSong.genre;
+        setGenreCounts(prev => {
+          const next = new Map(prev);
+          next.set(genre, (next.get(genre) || 0) + 1);
+          return next;
+        });
       }
       // N8: Set requester attribution
       const requester = songRequesterRef.current.get(nextSong.id) || null;
       setCurrentSongRequestedBy(requester);
       if (requester) {
-        requesterCountRef.current.set(requester, (requesterCountRef.current.get(requester) || 0) + 1);
+        setRequesterCounts(prev => {
+          const next = new Map(prev);
+          next.set(requester, (next.get(requester) || 0) + 1);
+          return next;
+        });
       }
       currentSongRef.current = preparedSong;
       currentIndexRef.current = nextIndex;
@@ -891,9 +936,14 @@ export function useJukebox(refs?: {
     } finally {
       setIsLoading(false);
     }
-  }, [playlist, currentIndex, repeat, prepareSong]);
+  }, [playlist, currentIndex, repeat, prepareSong, recentlyPlayedMinutes]);
 
-  playNextRef.current = playNext;
+  // R136: callback ref sync after commit (react-hooks/refs) — event-time
+  // callers (addVideoToQueue/addSongToQueue/enqueueLibraryPlaylist) see the
+  // last committed callback.
+  useEffect(() => {
+    playNextRef.current = playNext;
+  });
 
   // ==================== PLAY PREVIOUS ====================
 
@@ -964,8 +1014,8 @@ export function useJukebox(refs?: {
       if (success) {
         setIsPlaying(true);
         setSongsPlayed(0);
-        genreCountRef.current.clear();
-        requesterCountRef.current.clear();
+        setGenreCounts(new Map());
+        setRequesterCounts(new Map());
         // N4: Start timer if configured
         if (timerMinutes > 0) {
           setTimerRemaining(timerMinutes * 60);
@@ -1327,9 +1377,12 @@ export function useJukebox(refs?: {
       manualIdsRef.current = new Set();
       processedWishlistRef.current = new Set();
       songRequesterRef.current.clear();
-      recentlyPlayedRef.current = [];
-      genreCountRef.current.clear();
-      requesterCountRef.current.clear();
+      // R136: state-held statistics/history reset (same cleanup semantics
+      // as the setPlaylist([]) et al. above — relevant for the StrictMode
+      // double-mount, whose second effect run must start fresh).
+      setRecentlyPlayed([]);
+      setGenreCounts(new Map());
+      setRequesterCounts(new Map());
       // Clear saved playlist
       try { setJson(StorageKeys.JUKEBOX_PLAYLIST, []); } catch { /* ignore */ }
     };

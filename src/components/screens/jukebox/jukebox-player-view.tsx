@@ -165,9 +165,13 @@ function JukeboxPlatformVideo({
   // jRef/songIdRef keep the LATEST state so a stale timeout never skips a song
   // the user selected in the meantime.
   const jRef = useRef(j);
-  jRef.current = j;
   const songIdRef = useRef(song.id);
-  songIdRef.current = song.id;
+  // R136: mirror syncs after commit (react-hooks/refs) — readers are the
+  // error-skip timeout callbacks (event-time).
+  useEffect(() => {
+    jRef.current = j;
+    songIdRef.current = song.id;
+  });
   const skipScheduledRef = useRef(false);
   const handleError = useCallback(() => {
     if (skipScheduledRef.current) return;

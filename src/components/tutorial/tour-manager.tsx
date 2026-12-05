@@ -115,7 +115,11 @@ export function TourController({ children, navigate, screen }: TourControllerPro
   const [showOffer, setShowOffer] = useState(false);
   const [mounted, setMounted] = useState(false);
   const stateRef = useRef<ActiveTour | null>(null);
-  stateRef.current = state;
+  // R136: mirror sync after commit (react-hooks/refs) — readers are event-
+  // time (timers/listeners in the tour flow).
+  useEffect(() => {
+    stateRef.current = state;
+  });
   // Whether THIS tour opened the chat panel — only then is it closed again
   // on stop (a panel the user opened themselves stays untouched).
   const chatOpenedByTourRef = useRef(false);

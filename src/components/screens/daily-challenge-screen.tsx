@@ -59,15 +59,16 @@ export function DailyChallengeScreen({ onPlayChallenge }: { onPlayChallenge: (_s
 
   // ── Slot activation UX: clicking a slot card selects it, scrolls the play
   //    area into view and briefly highlights it so the action is visible. ──
-  const playArea = useScrollHighlight();
-  const { scrollTo: scrollToPlayArea } = playArea;
+  // R136: refs/highlighted destrukturiert — Member-Zugriffe auf das
+  // Hook-Return-Objekt (playArea.ref) taupen das Objekt für den Compiler
+  // (react-hooks/refs, gleiches Muster wie R122 im g-Mega-Hook).
+  const { ref: playAreaRef, highlighted: playAreaHighlighted, scrollTo: scrollToPlayArea } = useScrollHighlight();
 
   // ── Anchor point (guided flow): after a selection the user gets "pulled"
   //    (smooth-scrolled) to the next step of the flow. Picking the FIRST
   //    player unfolds the tab bar + challenge selection — pull the user down
   //    to the tabs (see togglePlayer). ──
-  const tabsAnchor = useScrollHighlight();
-  const { scrollTo: scrollToTabs } = tabsAnchor;
+  const { ref: tabsAnchorRef, highlighted: tabsAnchorHighlighted, scrollTo: scrollToTabs } = useScrollHighlight();
 
   // Which daily slot is targeted for play (defaults to the active slot)
   const [selectedSlot, setSelectedSlot] = useState<number>(0);
@@ -362,9 +363,9 @@ export function DailyChallengeScreen({ onPlayChallenge }: { onPlayChallenge: (_s
       {/* ── Tab navigation (top) — anchor point after the first player pick:
           scrolled into view + highlight pulse (see togglePlayer) ── */}
       <div
-        ref={tabsAnchor.ref}
+        ref={tabsAnchorRef}
         className={`flex gap-2 mb-6 flex-wrap scroll-mt-28 rounded-xl transition-all duration-700 ${
-          tabsAnchor.highlighted ? 'ring-2 ring-cyan-400 shadow-[0_0_36px_rgba(34,211,238,0.35)]' : ''
+          tabsAnchorHighlighted ? 'ring-2 ring-cyan-400 shadow-[0_0_36px_rgba(34,211,238,0.35)]' : ''
         }`}
         role="tablist"
         aria-label={t('dailyChallengeScreen.title')}
@@ -438,7 +439,7 @@ export function DailyChallengeScreen({ onPlayChallenge }: { onPlayChallenge: (_s
           </div>
 
           {/* ── STEP 3 · Song wählen — folds out under the slot selection ── */}
-          <div ref={playArea.ref} className="scroll-mt-28 animate-in fade-in slide-in-from-top-2 duration-300" data-testid="daily-play-area">
+          <div ref={playAreaRef} className="scroll-mt-28 animate-in fade-in slide-in-from-top-2 duration-300" data-testid="daily-play-area">
           <StepHeader
             step={3}
             testId="daily-step-3"
@@ -456,7 +457,7 @@ export function DailyChallengeScreen({ onPlayChallenge }: { onPlayChallenge: (_s
               </Badge>
             }
           />
-          <Card className={`bg-white/5 border-white/10 transition-all duration-700 ${completedToday ? 'ring-1 ring-green-500/40' : ''} ${playArea.highlighted ? 'ring-2 ring-cyan-400 shadow-[0_0_36px_rgba(34,211,238,0.35)]' : ''}`}>
+          <Card className={`bg-white/5 border-white/10 transition-all duration-700 ${completedToday ? 'ring-1 ring-green-500/40' : ''} ${playAreaHighlighted ? 'ring-2 ring-cyan-400 shadow-[0_0_36px_rgba(34,211,238,0.35)]' : ''}`}>
             <CardContent className="pt-4">
               {slotCategoryEmpty && (
                 <div className="mb-4 p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg text-xs text-amber-300">

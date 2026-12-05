@@ -80,7 +80,11 @@ export function useMobileData({ clientId, profile, onNavigateToProfile, defaultD
   // aber immer die aktuelle Sprache (Sprachwechsel wirkt sofort).
   const { t } = useTranslation();
   const tRef = useRef(t);
-  tRef.current = t;
+  // R136: mirror sync after commit (react-hooks/refs) — readers are the
+  // callbacks below (event-time).
+  useEffect(() => {
+    tRef.current = t;
+  });
 
   // Song library state
   const [songs, setSongs] = useState<MobileSong[]>([]);

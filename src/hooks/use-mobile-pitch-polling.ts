@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import type { Difficulty } from '@/types/game';
+import { useRefSnapshot } from '@/hooks/use-ref-snapshot';
 import { subscribePitchFeed, isPitchFeedConnected } from '@/lib/socketio/socketio-pitch-feed';
 import { PitchStabilizer } from '@/lib/audio/pitch-smoothing';
 import { DIFFICULTY_PITCH_CONFIGS } from '@/lib/audio/pitch-config';
@@ -93,7 +94,11 @@ export function useMobilePitchPolling(
   // Ref selbst kann sich zwischen Renders ändern, ohne den Effekt neu zu
   // starten; useRef-Objekte des Callers sind idR. stabil).
   const pitchRefStable = useRef(pitchRef);
-  pitchRefStable.current = pitchRef;
+  // R136: mirror sync after commit (react-hooks/refs) — readers are inside
+  // the polling effect (event-time).
+  useEffect(() => {
+    pitchRefStable.current = pitchRef;
+  });
 
   // R126: difficulty mirror — the stabilizer below follows the desktop
   // detector's pitchStabilityFrames without restarting the polling effect
@@ -390,6 +395,10 @@ export function useMobilePitchPolling(
 
   // R60: Im Ref-Modus ist mobilePitch-State immer null (kein Consumer sollte
   // ihn dort noch lesen) — der Rückwert ist der aktuelle Ref-Stand für
-  // Debug/Compatibilität.
-  return { mobilePitch: pitchRef ? (pitchRef.current) : mobilePitch, hasMobileClient };
+  // Debug/Compatibilität. R136: der Ref-Read läuft render-sicher über die
+  // uSES-Brücke (Hook-Aufruf bedingungslos — ohne pitchRef zeigt der
+  // Fallback-Ref null; siehe use-ref-snapshot.ts).
+  const noPitchRef = useRef<MobilePitchData | null>(null);
+  const pitchSnapshot = useRefSnapshot(pitchRef ?? noPitchRef);
+  return { mobilePitch: pitchRef ? pitchSnapshot : mobilePitch, hasMobileClient };
 }

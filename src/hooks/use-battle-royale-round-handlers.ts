@@ -91,7 +91,11 @@ export function useBattleRoyaleRoundHandlers({
   const roundEndingRef = useRef(false);
   /** Ref for onUpdateGame so callbacks can read the latest without re-creating. */
   const onUpdateGameRef = useRef(onUpdateGame);
-  onUpdateGameRef.current = onUpdateGame;
+  // R136: mirror sync after commit (react-hooks/refs) — readers are the
+  // round-end callbacks (event-time).
+  useEffect(() => {
+    onUpdateGameRef.current = onUpdateGame;
+  });
   useEffect(() => {
     activePlayersRef.current = activePlayers;
     gameRef.current = game;

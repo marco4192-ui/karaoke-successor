@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { useRefSnapshot } from '@/hooks/use-ref-snapshot';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import { safeAlert } from '@/lib/safe-dialog';
@@ -26,6 +27,11 @@ export function ReplayModal({ isOpen, onClose, replay, originalAudioUrl, origina
   const [originalVolume, setOriginalVolume] = useState(0.5);
   const [isExporting, setIsExporting] = useState(false);
   const blobUrlRef = useRef<string | null>(null);
+  // R136: blobUrl read render-safe via the uSES bridge (react-hooks/refs);
+  // MUST run before the isOpen early-return below (Rules of Hooks). The ref
+  // is lazily created/revoked in the open/close effect below (event-time);
+  // the timing is identical to the previous direct read.
+  const blobUrl = useRefSnapshot(blobUrlRef);
   const animFrameRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -199,8 +205,6 @@ export function ReplayModal({ isOpen, onClose, replay, originalAudioUrl, origina
   };
 
   if (!isOpen) return null;
-
-  const blobUrl = blobUrlRef.current;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-sm">
