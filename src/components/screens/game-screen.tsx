@@ -65,6 +65,14 @@ function GameScreen(props: Parameters<typeof useGameScreenLogic>[0]) {
   const { t } = useTranslation();
   const g = useGameScreenLogic(props);
 
+  // react-hooks/refs: Refs dürfen NIE als Member-Expression (g.audioRef) im
+  // Render gelesen werden — der React-Compiler taintet sonst das gesamte
+  // g-Objekt und flaggt jeden Property-Load ("Cannot access refs during
+  // render"). Einmalig am Komponenten-Start destrukturieren; ab dann nur noch
+  // die lokalen Ref-Variablen in JSX/Callbacks nutzen. (Das View-Model g
+  // selbst bleibt unverändert — alle übrigen g.*-Zugriffe bleiben sauber.)
+  const { audioRef, videoRef, audioLoadedRef, videoLoadedRef, audioElRefCallback } = g;
+
   // R121: fires after EVERY commit (no dep array) — records the React
   // render+commit span for the hitch attribution (see
   // markGameScreenRenderStart above).
@@ -78,10 +86,16 @@ function GameScreen(props: Parameters<typeof useGameScreenLogic>[0]) {
   // Covers standard songs, tournament duels, missing-words/blind series and
   // rate-my-song on the game screen. Guarded to an actually playing song.
   // NOTE: must be declared BEFORE the early return below (Rules of Hooks).
+  // react-hooks/refs: die Ref-Inhalts-Synchronisation läuft in einem
+  // dep-losen useEffect (kanonisches "latest value"-Muster) statt als
+  // Schreibzugriff während des Renders — der Event-Listener liest die Refs
+  // erst zum Event-Zeitpunkt, der verzögerte Sync ist dafür irrelevant.
   const endSongPlayingRef = useRef(g.isPlaying);
-  endSongPlayingRef.current = g.isPlaying;
   const endSongHandlerRef = useRef(g.endGameAndCleanup);
-  endSongHandlerRef.current = g.endGameAndCleanup;
+  useEffect(() => {
+    endSongPlayingRef.current = g.isPlaying;
+    endSongHandlerRef.current = g.endGameAndCleanup;
+  });
   useEffect(() => {
     const onEndSong = () => {
       if (endSongPlayingRef.current) endSongHandlerRef.current();
@@ -116,10 +130,11 @@ function GameScreen(props: Parameters<typeof useGameScreenLogic>[0]) {
                 g.abortGameLoop();
                 g.stop();
                 if (g.audioEffects) g.audioEffects.disconnect();
-                /* eslint-disable react-hooks/immutability -- imperative DOM cleanup: pause and rewind media refs */
-                if (g.audioRef.current) { g.audioRef.current.pause(); g.audioRef.current.currentTime = 0; }
-                if (g.videoRef.current) { g.videoRef.current.pause(); g.videoRef.current.currentTime = 0; }
-                /* eslint-enable react-hooks/immutability */
+                // Imperative DOM-Bereinigung: Media-Elemente pausieren und
+                // zurückspulen (lokale Ref-Variablen — Ref-Mutation im
+                // Event-Handler ist laut React-Compiler-Regeln erlaubt).
+                if (audioRef.current) { audioRef.current.pause(); audioRef.current.currentTime = 0; }
+                if (videoRef.current) { videoRef.current.pause(); videoRef.current.currentTime = 0; }
                 g.nativeAudio.stop().catch(() => {});
                 g.setIsPlaying(false);
                 g.resetScoring();
@@ -193,7 +208,7 @@ function GameScreen(props: Parameters<typeof useGameScreenLogic>[0]) {
       {g.effectiveSong?.audioUrl && !g.midiMusicActive && (
         <audio
           key={g.effectiveSong.id}
-          ref={g.audioElRefCallback}
+          ref={audioElRefCallback}
           src={g.effectiveSong.audioUrl}
           className="hidden"
           onEnded={g.endGameAndCleanup}
@@ -207,19 +222,18 @@ function GameScreen(props: Parameters<typeof useGameScreenLogic>[0]) {
               src: audio.src?.substring(0, 50)
             });
           }}
-          // eslint-disable-next-line react-hooks/immutability -- event callback: set ref flag for imperative tracking
-          onCanPlay={() => { g.audioLoadedRef.current = true; }}
+          onCanPlay={() => { audioLoadedRef.current = true; }}
           preload="auto"
         />
       )}
       {g.midiMusicActive && g.effectiveSong?.audioUrl && (
         <MidiAudioSource
-          audioRef={g.audioRef}
+          audioRef={audioRef}
           audioUrl={g.effectiveSong.audioUrl}
           songId={g.effectiveSong.id}
           masterVolume={g.masterVolume}
           onEnded={g.endGameAndCleanup}
-          onReady={() => { g.audioLoadedRef.current = true; }}
+          onReady={() => { audioLoadedRef.current = true; }}
         />
       )}
 
@@ -227,7 +241,7 @@ function GameScreen(props: Parameters<typeof useGameScreenLogic>[0]) {
       {g.effectiveSong?.hasEmbeddedAudio && g.effectiveSong?.videoBackground && !g.showBackgroundVideo && !g.isYouTube && !g.effectiveSong?.audioUrl && (
         <video
           key={`video-${g.effectiveSong.id}`}
-          ref={g.videoRef}
+          ref={videoRef}
           src={g.effectiveSong.videoBackground}
           className="hidden"
           muted={false}
@@ -256,13 +270,12 @@ function GameScreen(props: Parameters<typeof useGameScreenLogic>[0]) {
           isAdPlaying={g.isAdPlaying}
           songEnergy={g.isLowPerf ? 0 : (g.songEnergy ?? 0)}
           volume={g.volume}
-          videoRef={g.videoRef}
+          videoRef={videoRef}
           onYoutubeTimeUpdate={g.setYoutubeTime}
           onAdStart={g.handleAdStart}
           onAdEnd={g.handleAdEnd}
           onVideoEnded={g.endGameAndCleanup}
-          // eslint-disable-next-line react-hooks/immutability -- event callback: set ref flag for imperative tracking
-          onVideoCanPlay={() => { g.videoLoadedRef.current = true; }}
+          onVideoCanPlay={() => { videoLoadedRef.current = true; }}
           onYoutubeError={(errorCode) => {
             const messages: Record<number, string> = {
               100: t('gameScreen.youtubeErrorDeleted'),

@@ -44,19 +44,26 @@ const MemoGameBackground = memo(GameBackground);
 export function PtmGameScreen(props: Parameters<typeof usePtmGameLogic>[0]) {
   const { t } = useTranslation();
   const g = usePtmGameLogic(props);
+
+  // react-hooks/refs: Refs NIE als Member-Expression (g.audioRef) im Render
+  // lesen — der React-Compiler taintet sonst das gesamte g-Objekt und flaggt
+  // jeden Property-Load ("Cannot access refs during render"). Einmalig am
+  // Komponenten-Start destrukturieren; ab dann nur die lokalen Variablen in
+  // JSX/Callbacks nutzen. (View-Model g bleibt unverändert.)
+  const { audioRef, videoRef, videoLoadedRef } = g;
+
   const ptmSongSelection = usePartyStore((s) => s.ptmSongSelection);
 
   // 89-dB-Normalisierung + Master-Volume (User-Punkt 4): Der PTM-Screen lief
   // vorher VÖLLIG roh (volume 1.0, keine Regelung) — im Medley pro Snippet-
   // Song, sonst pro Song; Embedded-Audio-Songs laufen über das Video-Element.
   useNormalizedMediaVolume(
-    g.audioSong?.audioUrl ? g.audioRef : g.videoRef,
+    g.audioSong?.audioUrl ? audioRef : videoRef,
     g.audioSong,
   );
 
   // R111 (user 8): stable callback identities for the memoized GameBackground
   // (the ref objects they close over are stable across renders).
-  const videoLoadedRef = g.videoLoadedRef;
   const handleVideoCanPlay = useCallback(() => {
     videoLoadedRef.current = true;
   }, [videoLoadedRef]);
@@ -67,10 +74,16 @@ export function PtmGameScreen(props: Parameters<typeof usePtmGameLogic>[0]) {
   // evaluation and advance to song-results. Guarded to the playing phase
   // (a stray command during intro/results/transition is a no-op).
   // NOTE: must be declared BEFORE the early returns below (Rules of Hooks).
+  // react-hooks/refs: die Ref-Inhalts-Synchronisation läuft in einem
+  // dep-losen useEffect (kanonisches "latest value"-Muster) statt als
+  // Schreibzugriff während des Renders — der Event-Listener liest die Refs
+  // erst zum Event-Zeitpunkt, der verzögerte Sync ist dafür irrelevant.
   const endSongPhaseRef = useRef(g.phase);
-  endSongPhaseRef.current = g.phase;
   const endSongHandlerRef = useRef(g.handleEndSong);
-  endSongHandlerRef.current = g.handleEndSong;
+  useEffect(() => {
+    endSongPhaseRef.current = g.phase;
+    endSongHandlerRef.current = g.handleEndSong;
+  });
   useEffect(() => {
     const onEndSong = () => {
       if (endSongPhaseRef.current === 'playing') endSongHandlerRef.current();
@@ -111,8 +124,8 @@ export function PtmGameScreen(props: Parameters<typeof usePtmGameLogic>[0]) {
         startGame={g.startGame}
         audioSong={g.audioSong ?? undefined}
         isYouTube={g.isYouTube}
-        audioRef={g.audioRef}
-        videoRef={g.videoRef}
+        audioRef={audioRef}
+        videoRef={videoRef}
         playersCount={g.players.length}
         songSelectionMethod={ptmSongSelection}
       />
@@ -175,7 +188,7 @@ export function PtmGameScreen(props: Parameters<typeof usePtmGameLogic>[0]) {
           canplay and seeks to the snippet start on the persistent element. */}
       {g.audioSong?.audioUrl && (
         <audio
-          ref={g.audioRef}
+          ref={audioRef}
           src={g.audioSong.audioUrl}
           className="hidden"
           onEnded={g.handleMediaEnded}
@@ -188,7 +201,7 @@ export function PtmGameScreen(props: Parameters<typeof usePtmGameLogic>[0]) {
       {!g.audioSong?.audioUrl && g.audioSong?.videoBackground && !g.isYouTube && (
         <video
           key={`video-${g.audioSong.id}`}
-          ref={g.videoRef}
+          ref={videoRef}
           src={g.audioSong.videoBackground}
           className="hidden"
           muted={false}
@@ -219,7 +232,7 @@ export function PtmGameScreen(props: Parameters<typeof usePtmGameLogic>[0]) {
           isAdPlaying={g.isAdPlaying}
           songEnergy={g.songEnergy}
           volume={0.8}
-          videoRef={g.videoRef}
+          videoRef={videoRef}
           onYoutubeTimeUpdate={g.onYoutubeTimeUpdate}
           onAdStart={g.handleAdStart}
           onAdEnd={g.handleAdEnd}

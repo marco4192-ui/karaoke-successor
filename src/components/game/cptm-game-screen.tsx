@@ -50,10 +50,17 @@ export function CptmGameScreen(props: Parameters<typeof useCptmGameLogic>[0]) {
   const { t } = useTranslation();
   const g = useCptmGameLogic(props);
 
+  // react-hooks/refs: Refs NIE als Member-Expression (g.audioRef) im Render
+  // lesen — der React-Compiler taintet sonst das gesamte g-Objekt und flaggt
+  // jeden Property-Load ("Cannot access refs during render"). Einmalig am
+  // Komponenten-Start destrukturieren; ab dann nur die lokalen Variablen in
+  // JSX/Callbacks nutzen. (View-Model g bleibt unverändert.)
+  const { audioRef, videoRef } = g;
+
   // 89-dB-Normalisierung + Master-Volume (User-Punkt 4): CPTM lief vorher
   // VÖLLIG roh (volume 1.0) — jetzt pro (Medley-)Snippet-Song geregelt.
   useNormalizedMediaVolume(
-    g.audioSong?.audioUrl ? g.audioRef : g.videoRef,
+    g.audioSong?.audioUrl ? audioRef : videoRef,
     g.audioSong,
   );
   const cptmSongSelection = usePartyStore((s) => s.cptmSongSelection);
@@ -79,12 +86,16 @@ export function CptmGameScreen(props: Parameters<typeof useCptmGameLogic>[0]) {
 
   // Auto-Start, sobald ALLE Spieler bestätigt haben + Medien bereit sind.
   // Ref-Guard verhindert Doppel-Starts bei Re-Renders.
+  // (Lokale Destrukturierung statt g.*-Membern im Effect-Body: react-hooks/
+  //  exhaustive-deps verlangt bei Member-Expressions sonst das ganze g-Objekt
+  //  als Dependency.)
   const autoStartRef = useRef(false);
+  const { phase, mediaLoaded, startGame } = g;
   useEffect(() => {
-    if (g.phase !== 'intro' || !allConfirmed || !g.mediaLoaded || autoStartRef.current) return;
+    if (phase !== 'intro' || !allConfirmed || !mediaLoaded || autoStartRef.current) return;
     autoStartRef.current = true;
-    void g.startGame();
-  }, [g.phase, allConfirmed, g.mediaLoaded, g.startGame]);
+    void startGame();
+  }, [phase, allConfirmed, mediaLoaded, startGame]);
 
   // ── Companion "Song beenden" (R37) ──
   // Any connected companion phone can end the current song early — same
@@ -92,10 +103,16 @@ export function CptmGameScreen(props: Parameters<typeof useCptmGameLogic>[0]) {
   // evaluation, advance to song-results, signal the next turn. Guarded to
   // the playing phase (stray commands elsewhere are no-ops).
   // NOTE: must be declared BEFORE the early return below (Rules of Hooks).
+  // react-hooks/refs: die Ref-Inhalts-Synchronisation läuft in einem
+  // dep-losen useEffect (kanonisches "latest value"-Muster) statt als
+  // Schreibzugriff während des Renders — der Event-Listener liest die Refs
+  // erst zum Event-Zeitpunkt, der verzögerte Sync ist dafür irrelevant.
   const endSongPhaseRef = useRef(g.phase);
-  endSongPhaseRef.current = g.phase;
   const endSongHandlerRef = useRef(g.handleEndSong);
-  endSongHandlerRef.current = g.handleEndSong;
+  useEffect(() => {
+    endSongPhaseRef.current = g.phase;
+    endSongHandlerRef.current = g.handleEndSong;
+  });
   useEffect(() => {
     const onEndSong = () => {
       if (endSongPhaseRef.current === 'playing') endSongHandlerRef.current();
@@ -310,7 +327,7 @@ export function CptmGameScreen(props: Parameters<typeof useCptmGameLogic>[0]) {
           at every player handoff (audible stutter). ── */}
       {g.audioSong?.audioUrl && (
         <audio
-          ref={g.audioRef}
+          ref={audioRef}
           src={g.audioSong.audioUrl}
           className="hidden"
           onEnded={g.handleMediaEnded}
@@ -323,7 +340,7 @@ export function CptmGameScreen(props: Parameters<typeof useCptmGameLogic>[0]) {
       {!g.audioSong?.audioUrl && g.audioSong?.videoBackground && (
         <video
           key={`video-${g.audioSong.id}`}
-          ref={g.videoRef}
+          ref={videoRef}
           src={g.audioSong.videoBackground}
           className="hidden"
           muted={false}
@@ -348,7 +365,7 @@ export function CptmGameScreen(props: Parameters<typeof useCptmGameLogic>[0]) {
           isAdPlaying={false}
           songEnergy={0}
           volume={0.8}
-          videoRef={g.videoRef}
+          videoRef={videoRef}
           onYoutubeTimeUpdate={() => {}}
           onAdStart={() => {}}
           onAdEnd={() => {}}
