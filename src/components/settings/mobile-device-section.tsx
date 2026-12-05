@@ -8,6 +8,7 @@ import { PhoneIcon } from '@/components/settings/settings-icons';
 import { buildCompanionUrl, detectLocalIP, updateCompanionHttpsInfo } from '@/lib/qr-code';
 import { useQRCode } from '@/hooks/use-qr-code';
 import { useCompanionHttpsInfo } from '@/hooks/use-companion-https-info';
+import { useNowMs } from '@/hooks/use-now';
 import { QrWlanHint } from '@/components/qr-wlan-hint';
 import { useTranslation } from '@/lib/i18n/translations';
 
@@ -124,6 +125,10 @@ function TrustedCertSection({
   const [elapsed, setElapsed] = useState(0);
   const [linkCopied, setLinkCopied] = useState(false);
   const linkCopyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // R135: „Jetzt" als State statt Date.now() im Render-Body (react-hooks/
+  // purity) — Mount-Zeitpunkt ohne Interval genügt der Tages-Präzision von
+  // daysLeft; die Karte baut sich beim Öffnen der Section neu auf.
+  const nowMs = useNowMs();
 
   const loadStatus = useCallback(async (): Promise<HttpsDomainStatusDto | null> => {
     try {
@@ -280,7 +285,7 @@ function TrustedCertSection({
   // ── (c) Zertifikat aktiv: grüne Status-Karte ──
   if (status?.certActive) {
     const expires = status.certExpiresAt ? new Date(status.certExpiresAt) : null;
-    const daysLeft = expires ? Math.ceil((expires.getTime() - Date.now()) / 86_400_000) : null;
+    const daysLeft = expires ? Math.ceil((expires.getTime() - nowMs) / 86_400_000) : null;
     return (
       <div
         className="p-4 bg-emerald-500/10 border border-emerald-500/30 rounded-lg"

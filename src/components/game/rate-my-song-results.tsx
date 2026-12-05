@@ -31,6 +31,21 @@ import { useRecordPartySession } from '@/hooks/use-record-party-session';
 
 // ===================== RESULTS SCREEN =====================
 
+// R135: Deterministischer Pseudo-Zufall für die Konfetti-Partikel. Math.random()
+// im Render war (a) eine react-hooks/purity-Warnung und (b) ein echter
+// visueller Bug: Score-Count-up und Tipp-Animation re-rendern den Screen
+// mehrfach pro Sekunde — dabei wurden ALLE Partikel neu ausgewürfelt
+// (Position/Dauer/Form/Farbe sprangen bei jedem Pass). Der seeded Hash
+// liefert pro (Index, Kanal) einen stabilen Wert in [0, 1): Partikel bleiben
+// über alle Re-Renders fix, die Streuung über die 50 Partikel bleibt
+// gleichmäßig. Math.sin/Math.floor sind pure — der Render bleibt
+// Compiler-konform deterministisch.
+const CONFETTI_COLORS = ['#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#22c55e', '#ec4899'];
+const confettiRand = (i: number, salt: number): number => {
+  const x = Math.sin((i + 1) * 12.9898 + salt * 78.233) * 43758.5453;
+  return x - Math.floor(x);
+};
+
 export function RateMySongResultsScreen({
   result,
   songId,
@@ -312,14 +327,14 @@ export function RateMySongResultsScreen({
                 key={i}
                 className="absolute animate-rms-confetti-fall"
                 style={{
-                  left: `${Math.random() * 100}%`,
+                  left: `${confettiRand(i, 1) * 100}%`,
                   top: '-20px',
-                  animationDelay: `${Math.random() * 2}s`,
-                  animationDuration: `${2 + Math.random() * 3}s`,
+                  animationDelay: `${confettiRand(i, 2) * 2}s`,
+                  animationDuration: `${2 + confettiRand(i, 3) * 3}s`,
                   width: '8px',
                   height: '8px',
-                  borderRadius: Math.random() > 0.5 ? '50%' : '0',
-                  backgroundColor: ['#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#22c55e', '#ec4899'][Math.floor(Math.random() * 6)],
+                  borderRadius: confettiRand(i, 4) > 0.5 ? '50%' : '0',
+                  backgroundColor: CONFETTI_COLORS[Math.floor(confettiRand(i, 5) * CONFETTI_COLORS.length)],
                 }}
               />
             ))}

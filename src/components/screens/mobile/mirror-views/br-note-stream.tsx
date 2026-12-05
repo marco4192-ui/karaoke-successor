@@ -88,6 +88,13 @@ export function BrNoteStream({ notes, getSongPos, currentPitch, active, getNoteV
   const HIT_FILL = playerColor || DEFAULT_HIT_FILL;
   const TRAIL_STROKE = playerColor || DEFAULT_TRAIL_STROKE;
   const [songPos, setSongPos] = useState<number | null>(null);
+  // R135: „Jetzt" als State statt Date.now() im Render-Body (react-hooks/
+  // purity) — getaktet vom selben ~15-Hz-Ticker wie die Position, ohne
+  // zweiten Timer. Auf inactive wird nowMs auf +∞ gesetzt: trailFresh ist
+  // damit garantiert false (Gesangslinie aus), sobald die Runde vorbei
+  // ist — mit Date.now() passierte dasselbe 500 ms nach dem letzten
+  // Detektionsframe.
+  const [nowMs, setNowMs] = useState(0);
 
   // ── Position ticker (~15 Hz): the stream advances smoothly without any
   // per-frame work in the parent. rAF would also work, but the phone's rAF
@@ -95,9 +102,13 @@ export function BrNoteStream({ notes, getSongPos, currentPitch, active, getNoteV
   useEffect(() => {
     if (!active) {
       setSongPos(null);
+      setNowMs(Number.POSITIVE_INFINITY);
       return;
     }
-    const tick = () => setSongPos(getSongPos());
+    const tick = () => {
+      setSongPos(getSongPos());
+      setNowMs(Date.now());
+    };
     tick();
     const iv = setInterval(tick, TICK_MS);
     return () => clearInterval(iv);
@@ -141,7 +152,7 @@ export function BrNoteStream({ notes, getSongPos, currentPitch, active, getNoteV
   const visuals = getNoteVisuals?.() ?? null;
   const fillArr = visuals?.fill ?? null;
   const trail = visuals?.trail ?? EMPTY_TRAIL;
-  const trailFresh = !!visuals && Date.now() - visuals.lastFrameAt < TRAIL_FRESH_MS;
+  const trailFresh = !!visuals && nowMs - visuals.lastFrameAt < TRAIL_FRESH_MS;
 
   // ── Gesangslinie: SVG-Polylinien über den Vergangenheitsbereich. Bruch
   //    bei Stille (midi null) und bei Sample-Lücken. Der neueste Punkt

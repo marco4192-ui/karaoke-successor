@@ -36,25 +36,40 @@ import { useGameScreenLogic } from '@/components/screens/game-screen-hook';
 
 // ===================== GAME SCREEN =====================
 
+// R121/R135: Render-Start-Zeitmarke für die screenCommit-Messung (siehe
+// useLayoutEffect in GameScreen). Das Lesen der Uhr ist per Definition
+// nebenläufig/impure — im Component-Body löst es react-hooks/purity aus,
+// und der Schreibzugriff auf renderStartRef während des Renders zusätzlich
+// react-hooks/refs. Bewusst als modul-globale Diagnose-Variable gelöst:
+// markGameScreenRenderStart() wird ausschließlich vom Body DIESER
+// Komponente gerufen, der Layout-Effect liest danach den Start des jüngsten
+// Render-Passes. StrictMode-Double-Render überschreibt harmlos — gemessen
+// wird ohnehin der letzte Pass vor dem Commit. (perfDiag selbst ist vor dem
+// ersten Overlay-Aufruf ein No-Op, die Messung kostet nur einen Timestamp.)
+let gameScreenRenderStart = 0;
+function markGameScreenRenderStart(): void {
+  gameScreenRenderStart =
+    typeof performance !== 'undefined' ? performance.now() : Date.now();
+}
+
 function GameScreen(props: Parameters<typeof useGameScreenLogic>[0]) {
   // R121 (Stocken-Diagnose): render-pass start of the CURRENT GameScreen
-  // render, recorded into a ref at the top of the body on every pass and
-  // read by the useLayoutEffect below (which React calls synchronously
-  // after the DOM mutation, before paint). The span [render start →
-  // layout-effect end] therefore covers React reconciliation + DOM
-  // mutation of the whole game tree — the one hitch source the Shift+F9
-  // report could not attribute yet (React.Profiler is a NO-OP in
-  // production builds, so this measures from the OUTSIDE).
-  const renderStartRef = useRef(0);
-  renderStartRef.current =
-    typeof performance !== 'undefined' ? performance.now() : Date.now();
+  // render, recorded at the top of the body on every pass and read by the
+  // useLayoutEffect below (which React calls synchronously after the DOM
+  // mutation, before paint). The span [render start → layout-effect end]
+  // therefore covers React reconciliation + DOM mutation of the whole game
+  // tree — the one hitch source the Shift+F9 report could not attribute yet
+  // (React.Profiler is a NO-OP in production builds, so this measures from
+  // the OUTSIDE).
+  markGameScreenRenderStart();
   const { t } = useTranslation();
   const g = useGameScreenLogic(props);
 
   // R121: fires after EVERY commit (no dep array) — records the React
-  // render+commit span for the hitch attribution (see renderStartRef).
+  // render+commit span for the hitch attribution (see
+  // markGameScreenRenderStart above).
   useLayoutEffect(() => {
-    perfDiag.span('screenCommit', performance.now() - renderStartRef.current);
+    perfDiag.span('screenCommit', performance.now() - gameScreenRenderStart);
   });
 
   // ── Companion "Song beenden" (R37) ──

@@ -7,6 +7,7 @@ import { ensureSongUrls } from '@/lib/game/song-url-restore';
 import { getSongLoudnessGainDb, applyLoudnessVolume, createSongMediaFallback } from '@/lib/audio/loudness';
 import { getPlaylistById } from '@/lib/playlist-manager';
 import { getAvailableDecades, songMatchesEra } from '@/lib/game/era-filter';
+import { useNowMs } from '@/hooks/use-now';
 import { getActiveJukeboxPoolId, setJukeboxPool } from './jukebox-pool';
 import { fuzzyScore } from '@/lib/fuzzy-search';
 import { getJsonOptional, setJson } from '@/lib/storage';
@@ -283,6 +284,27 @@ export function useJukebox(refs?: {
 
   // ==================== FILTER SONGS ====================
 
+  // R135: „Jetzt" als State statt Date.now() im Memo-Body (react-hooks/
+  // purity). Nur getaktet, während der F7-Filter aktiv ist (Minuten-Granular-
+  // lität genügt dem Ausschlussfenster). Nebeneffekt: Der Ausschluss aktualisiert
+  // sich jetzt laufend — zuvor wurde Date.now() nur bei sonstigen Dep-Änderungen
+  // neu bewertet und blieb dazwischen stehn.
+  const recentNowMs = useNowMs(recentlyPlayedMinutes > 0 ? 60_000 : null);
+
+  // R135: Aufräumen der F7-Historie (Einträge hinter dem Ausschlussfenster
+  // +1 h) — war ein Ref-Schreibzugriff im Render-Pfad des Memos
+  // (react-hooks/refs), läuft jetzt als Effect nach dem Commit. Das
+  // recentIds-Filtern im Memo wendet seine eigene playedAt > cutoff-Bedingung
+  // an, das Ergebnis ist identisch; der Effekt hält nur die Ref-Liste kompakt.
+  useEffect(() => {
+    if (recentlyPlayedMinutes <= 0) return;
+    const horizon =
+      recentNowMs - recentlyPlayedMinutes * 60 * 1000 - 60 * 60 * 1000;
+    recentlyPlayedRef.current = recentlyPlayedRef.current.filter(
+      e => e.playedAt > horizon
+    );
+  }, [recentNowMs, recentlyPlayedMinutes]);
+
   const filteredSongs = useMemo(() => {
     let filtered = songs;
 
@@ -328,8 +350,7 @@ export function useJukebox(refs?: {
     }
     // F7: Recently played exclusion
     if (recentlyPlayedMinutes > 0) {
-      const cutoff = Date.now() - recentlyPlayedMinutes * 60 * 1000;
-      recentlyPlayedRef.current = recentlyPlayedRef.current.filter(e => e.playedAt > cutoff - 60 * 60 * 1000);
+      const cutoff = recentNowMs - recentlyPlayedMinutes * 60 * 1000;
       const recentIds = new Set(
         recentlyPlayedRef.current
           .filter(e => e.playedAt > cutoff)
@@ -340,7 +361,7 @@ export function useJukebox(refs?: {
       }
     }
     return filtered;
-  }, [songs, filterGenre, filterArtist, filterEra, filterYear, searchQuery, minDuration, maxDuration, recentlyPlayedMinutes, poolChangeCounter]);
+  }, [songs, filterGenre, filterArtist, filterEra, filterYear, searchQuery, minDuration, maxDuration, recentlyPlayedMinutes, recentNowMs, poolChangeCounter]);
 
   // ==================== DERIVED STATE ====================
 
