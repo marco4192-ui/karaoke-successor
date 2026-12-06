@@ -533,11 +533,13 @@ export function PartyGameScreens({ screen, setScreen }: PartyGameScreensProps) {
       party.setSetupDraft({
         selectedPlayers: bracket.players.map(p => p.id),
         settings: {
-          maxPlayers: s.maxPlayers,
+          // 3.2.1: maxPlayers entfällt — die Bracket-Größe wird automatisch
+          // aus der Spielerzahl bestimmt (start-tournament.ts).
           shortMode: s.songDuration === 60,
           tournamentType: s.tournamentType,
           tiebreakMode: s.tiebreakMode,
           dynamicDifficulty: s.dynamicDifficulty,
+          // 3.4: stellt die Song-Auswahl 'Abstimmung' im Setup wieder her
           songSelectionMode: s.songSelectionMode,
           seedingMode: s.seedingMode,
         },

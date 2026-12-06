@@ -8,7 +8,6 @@ export async function startTournament(ctx: StartHandlerContext): Promise<void> {
   // (filterGenre/filterLanguage) the unified setup wrote at "Ready to Play".
   const s = result.settings as GameModeSettingsMap['tournament'];
 
-  const rawMaxPlayers = s.maxPlayers || 8;
   const shortMode = s.shortMode !== false;
   const tournamentPlayers: TournamentPlayer[] = result.players.map((p, i) => ({
     id: p.id,
@@ -19,20 +18,27 @@ export async function startTournament(ctx: StartHandlerContext): Promise<void> {
     lossCount: 0,
     seed: i + 1,
   }));
-  // Clamp to nearest valid tournament size: 2, 4, 8, 16, or 32
+
+  // ── 3.2.1 (user request): AUTOMATIC bracket size ──
+  // The former "Bracket Size" setting was removed — the size is derived from
+  // the actual player count: the next power of two that fits (2/4/8/16/32).
+  // A non-exact fit (e.g. 6 players → bracket of 8) means 2 players get a
+  // bye round ("Freirunde") — drawn randomly by the engine per Los
+  // (createTournament → selectByePositions).
   const validSizes = [2, 4, 8, 16, 32] as const;
-  const maxPlayers = validSizes.reduce((prev, curr) =>
-    Math.abs(curr - rawMaxPlayers) < Math.abs(prev - rawMaxPlayers) ? curr : prev
-  );
+  const playerCount = tournamentPlayers.length;
+
   const settings: TournamentSettings = {
-    maxPlayers,
+    maxPlayers: validSizes.find(size => size >= playerCount) ?? 32,
     songDuration: shortMode ? 60 : 180,
     randomSongs: true,
     difficulty: result.difficulty,
     tournamentType: (s.tournamentType as 'single' | 'double') ?? 'single',
     tiebreakMode: (s.tiebreakMode as 'coinflip' | 'accuracy' | 'combo' | 'goldenmic') ?? 'accuracy',
     dynamicDifficulty: s.dynamicDifficulty ?? false,
-    songSelectionMode: (s.songSelectionMode as 'random' | 'vote') ?? 'random',
+    // 3.4: Song-Auswahl 'Abstimmung' im Setup setzt den pro-Match-Vote-Modus
+    // (legacy drafts may still carry the setting itself).
+    songSelectionMode: (s.songSelectionMode as 'random' | 'vote') ?? (result.songSelection === 'vote' ? 'vote' : 'random'),
     seedingMode: (s.seedingMode as 'random' | 'strength') ?? 'random',
     filterGenre: s.filterGenre || 'all',
     filterLanguage: s.filterLanguage || 'all',
@@ -45,7 +51,6 @@ export async function startTournament(ctx: StartHandlerContext): Promise<void> {
     tournamentPlayerInputs: s.tournamentPlayerInputs ?? {},
   };
   // Validate player count before creating tournament
-  const playerCount = tournamentPlayers.length;
   if (playerCount < 2) {
     toast({
       title: t('partySetup.tournamentError'),
@@ -54,10 +59,22 @@ export async function startTournament(ctx: StartHandlerContext): Promise<void> {
     });
     return;
   }
-  if (playerCount > maxPlayers) {
+  if (playerCount > 32) {
     toast({
       title: t('partySetup.tournamentError'),
-      description: t('partySetup.tournamentMaxPlayers').replace(/\{n\}/g, String(maxPlayers)),
+      description: t('partySetup.tournamentMaxPlayers').replace(/\{n\}/g, '32'),
+      variant: 'destructive',
+    });
+    return;
+  }
+  // Double elimination needs an exact power of two without byes — explain
+  // BEFORE createTournament throws (translated message instead of the
+  // engine's English error).
+  const isExactPowerOfTwo = playerCount >= 2 && (playerCount & (playerCount - 1)) === 0;
+  if (settings.tournamentType === 'double' && (playerCount < 4 || !isExactPowerOfTwo)) {
+    toast({
+      title: t('partySetup.tournamentError'),
+      description: t('partySetup.tournamentDoubleElimSize'),
       variant: 'destructive',
     });
     return;

@@ -157,40 +157,34 @@ const PARTY_MODE_INFO: Record<string, PartyModeInfo> = {
     color: 'from-amber-500 to-yellow-500', minPlayers: 2, maxPlayers: 32,
     supportsCompanionApp: false, sharedMic: false, deviceAssignmentMode: 'flexible',
     settings: [
-      { key: 'maxPlayers', labelKey: 'modeSettings.bracketSize', fallback: 'Turnier-Groesse', type: 'select',
-        options: [
-          { value: 2, labelKey: 'modeSettings.bracket2', fallback: '2 - Duell' },
-          { value: 4, labelKey: 'modeSettings.bracket4', fallback: '4 Spieler' },
-          { value: 8, labelKey: 'modeSettings.bracket8', fallback: '8 Spieler' },
-          { value: 16, labelKey: 'modeSettings.bracket16', fallback: '16 Spieler' },
-          { value: 32, labelKey: 'modeSettings.bracket32', fallback: '32 Spieler' },
-        ], defaultValue: 8 },
+      // 3.2.1 (user request): "Turnier-Groesse" (Bracket Size) entfallen —
+      // die Bracketgroesse wird automatisch aus der Spielerzahl bestimmt
+      // (naechste Zweierpotenz; Differenz = Freirunden per Los).
       { key: 'shortMode', labelKey: 'modeSettings.shortMode', fallback: 'Kurz-Modus', descKey: 'modeSettings.shortModeDesc', descFallback: 'Jedes Match dauert nur 60 Sekunden', type: 'toggle', defaultValue: true },
-      { key: 'tournamentType', labelKey: 'tournament.type', fallback: 'Turnier-Typ', type: 'select',
+      { key: 'tournamentType', labelKey: 'tournament.type', fallback: 'Turnier-Typ', descKey: 'unifiedSetup.tournamentTypeDesc', descFallback: 'Einfach: eine Niederlage = aus. Doppelt: nach der ersten Niederlage geht es im Loser-Bracket weiter.', type: 'select',
         options: [
           { value: 'single', labelKey: 'modeSettings.singleElimination', fallback: 'Single Elimination' },
           { value: 'double', labelKey: 'modeSettings.doubleElimination', fallback: 'Double Elimination' },
         ], defaultValue: 'single' },
-      { key: 'tiebreakMode', labelKey: 'tournament.tiebreak', fallback: 'Tiebreak', type: 'select',
+      { key: 'tiebreakMode', labelKey: 'tournament.tiebreak', fallback: 'Tiebreak', descKey: 'unifiedSetup.tournamentTiebreakDesc', descFallback: 'Entscheidung bei Gleichstand: Muenzwurf, Genauigkeit, Combo oder Golden Note', type: 'select',
         options: [
           { value: 'coinflip', labelKey: 'modeSettings.coinFlip', fallback: 'Muenzwurf' },
           { value: 'accuracy', labelKey: 'modeSettings.accuracy', fallback: 'Genauigkeit' },
           { value: 'combo', labelKey: 'modeSettings.maxCombo', fallback: 'Max. Combo' },
           { value: 'goldenmic', labelKey: 'modeSettings.goldenMic', fallback: 'Golden Mic' },
         ], defaultValue: 'accuracy' },
-      { key: 'dynamicDifficulty', labelKey: 'tournament.dynamicDifficulty', fallback: 'Dynamische Schwierigkeit', type: 'toggle', defaultValue: false },
-      { key: 'songSelectionMode', labelKey: 'tournament.songSelection', fallback: 'Song-Auswahl', type: 'select',
-        options: [
-          { value: 'random', labelKey: 'modeSettings.random', fallback: 'Zufall' },
-          { value: 'vote', labelKey: 'modeSettings.vote', fallback: 'Abstimmung' },
-        ], defaultValue: 'random' },
-      { key: 'seedingMode', labelKey: 'tournament.seeding', fallback: 'Seeding', type: 'select',
+      { key: 'dynamicDifficulty', labelKey: 'tournament.dynamicDifficulty', fallback: 'Dynamische Schwierigkeit', descKey: 'unifiedSetup.tournamentDynamicDifficultyDesc', descFallback: 'Schwierigkeit pro Duell an beide Spieler angepasst', type: 'toggle', defaultValue: false },
+      // 3.4 (user request): Song-Auswahl-Modus entfaellt hier — 'Vote' wird
+      // unten im Song-Auswahl-Abschnitt gewaehlt (pro Match Abstimmung).
+      { key: 'seedingMode', labelKey: 'tournament.seeding', fallback: 'Setzung', descKey: 'unifiedSetup.tournamentSeedingDesc', descFallback: 'Paarungen der ersten Runde: zufaellig oder nach Staerke', type: 'select',
         options: [
           { value: 'random', labelKey: 'modeSettings.random', fallback: 'Zufall' },
           { value: 'strength', labelKey: 'modeSettings.byStrength', fallback: 'Nach Staerke' },
         ], defaultValue: 'random' },
     ],
-    songSelectionOptions: ['random'],
+    // 3.4 (user request): 'Vote' ergänzt — Turnier-Abstimmung = Song-Voting
+    // pro Match (der Desktop setzt daraus songSelectionMode='vote').
+    songSelectionOptions: ['random', 'vote'],
   },
   'battle-royale': {
     command: 'start_br', icon: '\u{1F451}', labelKey: 'party.battleRoyaleTitle', fallback: 'Battle Royale',
@@ -756,11 +750,14 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
       // desktop's Ready-to-Play button via the existing `party_start` command.
       // The config needs ~500ms to apply (desktop applies it, then marks the
       // song selection after a 200ms timeout) — retry covers slower devices.
-      if (songSelection === 'random' || songSelection === 'medley') {
+      // 3.4 (Mirror): Turnier-'Vote' springt wie random/medley NICHT auf einen
+      // separaten Abstimmungs-Screen — der Desktop setzt nur den pro-Match-
+      // Vote-Modus, also auch hier auto-starten.
+      if (songSelection === 'random' || songSelection === 'medley' || (modeKey === 'tournament' && songSelection === 'vote')) {
         setTimeout(() => onSendDesktopCommand('party_start'), 700);
         setTimeout(() => onSendDesktopCommand('party_start'), 1500);
       }
-    }, [canStart, modeInfo, songSelection, sendConfig, onSendDesktopCommand]);
+    }, [canStart, modeInfo, modeKey, songSelection, sendConfig, onSendDesktopCommand]);
 
     // -------- Alle Hooks MUSS vor dem fruehen Return stehen (Rules of Hooks) --------
     const renderLeaveDialog = useCallback(() => {
@@ -851,6 +848,18 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
           <SectionHeader>
             {t('partySetup.players') || 'Spieler'} ({selectedPlayers.length}/{modeInfo.minPlayers}-{modeInfo.maxPlayers})
           </SectionHeader>
+          {/* 3 + 3.2.1 (user request, Mirror): Erklärung zur Spielerwahl —
+              Maximal-Spielerzahl + automatische Bracket-Größe (Freirunden
+              per Los) im Turnier-Setup. */}
+          {modeKey === 'tournament' ? (
+            <p className="text-[11px] text-white/40 mb-2 px-1 leading-relaxed">
+              {t('unifiedSetup.tournamentPlayerHint').replace('{n}', String(modeInfo.maxPlayers))}
+            </p>
+          ) : modeInfo.maxPlayers > modeInfo.minPlayers ? (
+            <p className="text-[11px] text-white/40 mb-2 px-1">
+              {t('unifiedSetup.maxPlayersHint').replace('{n}', String(modeInfo.maxPlayers))}
+            </p>
+          ) : null}
           <div className="grid grid-cols-2 gap-2">
             {activeProfiles.map((profile, idx: number) => {
               const isSelected = selectedPlayers.includes(profile.id);
@@ -1201,6 +1210,10 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
           <SectionHeader>
             {t('unifiedSetup.songFilter')}
           </SectionHeader>
+          {/* 3.3 (user request, Mirror): kurze Erklärung zum Song-Filter */}
+          <p className="text-[11px] text-white/40 mb-2.5 px-1 leading-relaxed">
+            {t('unifiedSetup.songFilterDesc')}
+          </p>
           <div className="flex flex-col gap-2.5">
             {/* Free-text search (artist/title, fuzzy) — first control, like the desktop */}
             <div>

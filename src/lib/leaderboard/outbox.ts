@@ -40,6 +40,8 @@ const MAX_ATTEMPTS = 5;
 const MAX_STORED_NOTES = 2000;
 /** Minimum distance between focus-triggered flushes. */
 const FOCUS_FLUSH_THROTTLE_MS = 60_000;
+/** Delay of the app-start flush (lets the app settle first). */
+const STARTUP_FLUSH_DELAY_MS = 6_000;
 
 /** Everything needed to rebuild + submit the score later. */
 export interface OutboxEntry {
@@ -52,6 +54,17 @@ export interface OutboxEntry {
   proofInputs?: {
     scoringMeta: ScoringMetaForProof;
     noteResults: NoteProofEntry[];
+  };
+  /** Bugfix „Scores wurden nicht online gespeichert“: Minimaldaten zur
+   * (Nach-)Registrierung des Profils, falls beim Enqueue noch keine sync_code
+   * vorlag (z.B. weil der Leaderboard-Server beim ersten Upload nicht
+   * erreichbar war). Der Flush registriert dann selbst nach. */
+  registration?: {
+    name: string;
+    color: string;
+    country: string | null;
+    showOnLeaderboard: boolean;
+    showCountry: boolean;
   };
 }
 
@@ -72,7 +85,10 @@ function readFile(): Array<OutboxEntry> {
     if (!raw) return [];
     const parsed = JSON.parse(raw) as Partial<{ entries: Array<OutboxEntry> }> | null;
     if (!parsed || !Array.isArray(parsed.entries)) return [];
-    return parsed.entries.filter(e => e && e.payload && e.proofInputs);
+    // Bugfix: früher wurden Einträge OHNE proofInputs beim Lesen still verworfen
+    // (proofInputs ist laut Interface optional — Einreichungen ohne Proof
+    // verschwanden damit sang- und klanglos aus der Queue).
+    return parsed.entries.filter(e => e && e.payload);
   } catch {
     return [];
   }
@@ -151,10 +167,63 @@ export function scoreOutboxSize(): number {
 /** Serializes flushes — a game-end flush and a focus flush must not race. */
 let flushPromise: Promise<void> | null = null;
 
+/** True when the error looks like a "profile not found" server response. */
+function isProfileNotFound(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : '';
+  return /HTTP 404|not found|nicht gefunden/i.test(msg);
+}
+
+/** Registration body for a queued entry — prefers the stored snapshot, falls
+ * back to the LOCAL profile (by syncUid/id) so name/color/privacy stay
+ * current even for entries queued without a snapshot. */
+async function resolveRegistration(entry: OutboxEntry): Promise<{
+  profile_uid: string;
+  display_name: string;
+  color: string;
+  country_code: string | null;
+  show_on_board: 1 | 0;
+  show_country: 1 | 0;
+} | null> {
+  const uid = entry.payload.profile_uid;
+  if (entry.registration) {
+    const r = entry.registration;
+    return {
+      profile_uid: uid,
+      display_name: r.name,
+      color: r.color,
+      country_code: r.country ?? null,
+      show_on_board: r.showOnLeaderboard ? 1 : 0,
+      show_country: r.showCountry ? 1 : 0,
+    };
+  }
+  try {
+    const { useGameStore } = await import('@/lib/game/store');
+    const profile = useGameStore.getState().profiles.find(p => (p.syncUid || p.id) === uid);
+    if (!profile) return null;
+    return {
+      profile_uid: uid,
+      display_name: profile.name,
+      color: profile.color,
+      country_code: profile.country ?? null,
+      show_on_board: profile.privacy?.showOnLeaderboard === false ? 0 : 1,
+      show_country: profile.privacy?.showCountry ? 1 : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Try to flush queued submissions (FIFO, stop on first failure). The proof
  * is rebuilt with a fresh timestamp; a still-failing entry stays queued
  * with attempts+1. Resolves when the flush round settled.
+ *
+ * Bugfix „Scores wurden nicht online gespeichert“: Einträge ohne sync_code
+ * (Registrierung war beim Enqueue unmöglich — „Leaderboard noch nicht in der
+ * App geladen“) werden jetzt beim Flush NACHREGISTRIERT; dasselbe gilt für
+ * 404-Antworten (Profil serverseitig verschwunden). Der frisch erhaltene
+ * Code wird ins Payload übernommen UND im lokalen Profil persistiert, damit
+ * künftige Uploads ihn direkt mitführen.
  */
 export function flushScoreOutbox(): Promise<void> {
   if (flushPromise) return flushPromise;
@@ -164,6 +233,28 @@ export function flushScoreOutbox(): Promise<void> {
         import('@/lib/api/leaderboard-service'),
       ]);
 
+      /** Register the entry's profile server-side; returns the fresh sync
+       * code (persisted to the local profile) or null when impossible. */
+      const registerFor = async (entry: OutboxEntry): Promise<string | null> => {
+        const body = await resolveRegistration(entry);
+        if (!body) return null;
+        try {
+          const profile = await leaderboardService.registerProfileRaw(body);
+          const code = profile?.sync_code;
+          if (!code) return null;
+          // Persist the code locally so future games submit directly with it.
+          try {
+            const { useGameStore } = await import('@/lib/game/store');
+            const store = useGameStore.getState();
+            const local = store.profiles.find(p => (p.syncUid || p.id) === entry.payload.profile_uid);
+            if (local && local.syncCode !== code) store.updateProfile(local.id, { syncCode: code });
+          } catch { /* non-critical */ }
+          return code;
+        } catch {
+          return null;
+        }
+      };
+
       for (let i = 0; i <= MAX_ENTRIES; i++) {
         const entries = prune(readFile());
         if (entries.length === 0) return;
@@ -171,6 +262,12 @@ export function flushScoreOutbox(): Promise<void> {
         const rest = entries.slice(1);
 
         try {
+          // Missing sync_code → register NOW and attach the code.
+          let syncCode: string | undefined = entry.payload.sync_code || undefined;
+          if (!syncCode) {
+            syncCode = (await registerFor(entry)) ?? undefined;
+          }
+
           let proof: import('./anti-cheat-proof').ScoreProofPackage | undefined;
           if (entry.proofInputs) {
             const { generateProofPackage } = await import('@/lib/leaderboard/anti-cheat-proof');
@@ -186,8 +283,25 @@ export function flushScoreOutbox(): Promise<void> {
               fingerprintVersion: entry.payload.song_hash_v2 ? 'v2' : 'v1',
             });
           }
-          await leaderboardService.submitScorePayload({ ...entry.payload, proof });
-          writeFile(rest); // flushed — drop the entry
+          const payload: typeof entry.payload & { sync_code?: string } = { ...entry.payload };
+          if (syncCode) payload.sync_code = syncCode;
+
+          try {
+            await leaderboardService.submitScorePayload({ ...payload, proof });
+            writeFile(rest); // flushed — drop the entry
+          } catch (submitErr) {
+            // Profile vanished server-side (fresh server, deleted profile):
+            // re-register once with our identity and retry this entry.
+            if (isProfileNotFound(submitErr)) {
+              const code = (await registerFor(entry));
+              if (code) {
+                await leaderboardService.submitScorePayload({ ...payload, sync_code: code, proof });
+                writeFile(rest);
+                continue;
+              }
+            }
+            throw submitErr;
+          }
         } catch {
           // Server (still) unreachable — keep the entry with attempts+1 and
           // stop this flush round; the rest would fail the same way.
@@ -221,4 +335,14 @@ if (typeof window !== 'undefined') {
       void flushScoreOutbox();
     }, 3000);
   });
+
+  // ── App-Start-Flush ──────────────────────────────────────────────────
+  // Bugfix „Online-Leaderboard noch nicht in die App geladen“: Offline
+  // gequeuehte Scores wurden bisher erst beim nächsten Spielende oder nach
+  // einem Fenster-Fokus-Wechsel hochgeladen. Beim App-Start (Modul-Laden)
+  // wird jetzt einmalig verzögert gespült — auch wenn der Nutzer danach
+  // weder weiterspielt noch das Fenster wechselt.
+  window.setTimeout(() => {
+    void flushScoreOutbox();
+  }, STARTUP_FLUSH_DELAY_MS);
 }

@@ -42,7 +42,8 @@ partySetup: {
   minPlayers: 'Mindestens 2 Spieler werden benötigt...',
   minPlayersRequired: 'Mindestens 2 Spieler werden benötigt. Du hast {n} Spieler ausgewählt.',
   maxPlayers: 'Das Turnier ist für maximal {n} Spieler konfiguriert...',
-  tournamentMaxPlayers: 'Das Turnier ist für maximal {n} Spieler konfiguriert (Bracket Size: {n}), aber du hast {n} Spieler ausgewählt. Reduziere die Anzahl der Spieler oder erhöhe die Bracket Size in den Einstellungen.',
+  tournamentMaxPlayers: 'Ein Turnier erlaubt maximal {n} Spieler — wähle weniger Spieler.',
+  tournamentDoubleElimSize: 'Doppelte Elimination benötigt genau 4, 8, 16 oder 32 Spieler (ohne Freirunden). Wähle „Einfache Elimination“ oder passe die Spielerzahl an.',
   unknownError: 'Unbekannter Fehler beim Erstellen des Turniers.',
   tournamentCreateError: 'Unbekannter Fehler beim Erstellen des Turniers.',
   battleRoyaleError: 'Fehler beim Starten von Battle Royale:',
@@ -361,6 +362,16 @@ unifiedSetup: {
   connected: '(verbunden)',
   minPlayersRequired: '⚠️ Mindestens {n} aktive Profile benötigt. Erstelle weitere in der Charakterauswahl oder aktiviere bestehende.',
   songFilter: 'Song-Filter',
+  songFilterDesc: 'Schränkt den Song-Pool für diese Party ein — Zufallsauswahl, Abstimmung und Medley greifen nur auf die gefilterten Songs zu.',
+  maxPlayersHint: 'Maximal {n} Spieler',
+  tournamentPlayerHint: 'Maximal {n} Spieler. Die Bracket-Größe wird automatisch passend zur Spielerzahl gewählt — geht die Anzahl nicht auf, zieht das Los Freirunden.',
+  // 3.2.2 (user request): Kurzerklärungen der Turnier-Regeln im Setup —
+  // bewusst unter unifiedSetup (NICHT tournament.*) angesiedelt, damit sie
+  // nicht mit den gleichnamigen Keys der medleyTournament-Locale kollidieren.
+  tournamentTypeDesc: 'Einfach: eine Niederlage = ausgeschieden. Doppelt: nach der ersten Niederlage geht es im Loser-Bracket weiter.',
+  tournamentTiebreakDesc: 'Entscheidung bei Punktegleichstand: Münzwurf, höhere Genauigkeit, längste Combo oder die Golden-Note-Wertung.',
+  tournamentDynamicDifficultyDesc: 'Passt die Schwierigkeit pro Duell an beide Spieler an — der stärkere Sänger bekommt das härtere Notenbild.',
+  tournamentSeedingDesc: 'Wie die Paarungen der ersten Runde entstehen: rein zufällig oder nach Spielerstärke gesetzt.',
   songsOfTotal: '{n} von {m} Songs',
   genre: '🎸 Genre',
   allGenres: 'Alle Genres',
@@ -392,7 +403,9 @@ unifiedSetup: {
   noMicAssigned: '— Kein Mikro zugewiesen —',
   removeAssignment: 'Zuordnung entfernen',
   // ── Singing Device Assignment ──
-  singingDeviceAssignment: 'Singing Device Assignment',
+  // 3.1 (user request): echte deutsche Übersetzung statt des englischen
+  // Hard-Codes.
+  singingDeviceAssignment: 'Gesangsgeräte-Zuweisung',
   singingDeviceAssignmentDesc: 'Wähle pro Spieler: Singen per Mikrofon oder Companion-App.',
   deviceChooseMic: '— Mikrofon wählen —',
   deviceMicAuto: 'Mikrofon (automatisch)',

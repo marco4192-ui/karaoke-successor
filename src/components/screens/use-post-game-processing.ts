@@ -914,6 +914,9 @@ export function usePostGameProcessing({
                   notesHit: playerResult.notesHit,
                   notesMissed: playerResult.notesMissed,
                   proofInputs: buildProofInputs(),
+                  // Bugfix „Scores wurden nicht online gespeichert“: falls
+                  // submitScore selbst registrieren musste, Code persistieren.
+                  onRegistered: (code) => updateProfile(profile.id, { syncCode: code }),
                 })
               );
             })

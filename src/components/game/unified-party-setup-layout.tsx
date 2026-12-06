@@ -46,24 +46,31 @@ function SettingControl({
       );
     case 'toggle':
       return (
-        <div className="flex items-center justify-between py-2">
-          <div>
+        <div className="py-2">
+          {/* 3.2.3 (user request): An/Aus-Button steht jetzt LINKS neben dem
+              Label (wie die Buttons der Select-Optionen darunter) statt am
+              rechten Rand — übersichtlicher. */}
+          <div className="flex items-center gap-3 flex-wrap">
             <label className="font-medium">{label}</label>
-            {description && <p className="text-sm text-white/60">{description}</p>}
+            <Button
+              variant={value ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => onChange(setting.key, !value)}
+              className={value ? 'bg-cyan-500 hover:bg-cyan-600' : 'border-white/20'}
+            >
+              {value ? t('unifiedSetup.on') : t('unifiedSetup.off')}
+            </Button>
           </div>
-          <Button
-            variant={value ? 'default' : 'outline'}
-            onClick={() => onChange(setting.key, !value)}
-            className={value ? 'bg-cyan-500 hover:bg-cyan-600' : 'border-white/20'}
-          >
-            {value ? t('unifiedSetup.on') : t('unifiedSetup.off')}
-          </Button>
+          {description && <p className="text-sm text-white/60 mt-1">{description}</p>}
         </div>
       );
     case 'select':
       return (
         <div className="space-y-2">
           <label className="text-sm text-white/60 block">{label}</label>
+          {/* 3.2.2 (user request): kurze Erklärung auch bei Auswahl-Regeln —
+              bisher wurden descriptions nur bei Toggles gerendert. */}
+          {description && <p className="text-sm text-white/60">{description}</p>}
           <div className="flex gap-2 flex-wrap">
             {setting.options?.map(opt => (
               <Button

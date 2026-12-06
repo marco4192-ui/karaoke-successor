@@ -7,7 +7,11 @@ import { useGameStore } from '@/lib/game/store';
 import { StorageKeys, setItem, removeItem, setJson, getJson, getJsonOptional, getString } from '@/lib/storage';
 import { isMicIdConnected } from '@/lib/audio/mic-device-resolver';
 import { useSavedMicsLiveSync } from '@/hooks/use-saved-mics-live-sync';
-import { t } from '@/lib/i18n/locales';
+// 3.1-Fix: der Hook nutzte das STANDALONE t() (Default-Sprache EN) —
+// Fehler- und Block-Grund-Texte blieben dadurch immer Englisch, obwohl
+// deutsche Übersetzungen existierten (wirkt wie hartkodiertes Englisch).
+// Die reaktive useTranslation-t() folgt dagegen der App-Sprache.
+import { useTranslation } from '@/lib/i18n/translations';
 
 /** Saved mic entry shape from MULTI_MIC_CONFIG */
 interface SavedMic {
@@ -64,6 +68,7 @@ export function usePartySetup({
   connectedProfileIds,
 }: UsePartySetupArgs) {
   const config = PARTY_GAME_CONFIGS[gameMode] || PARTY_GAME_CONFIGS['pass-the-mic'];
+  const { t } = useTranslation();
   const deviceMode = config.deviceAssignmentMode
     ?? (config.sharedMic ? 'shared-mic' : config.forceInputMode === 'companion' ? 'none' : 'flexible');
 
@@ -238,7 +243,16 @@ export function usePartySetup({
   // The chosen song-selection method ('random' | 'library' | 'vote' | 'medley').
   // Picking a method NEVER starts the game — the explicit "Ready to Play"
   // button (handleReadyToPlay) is the only start trigger.
-  const [songSelection, setSongSelection] = useState<SongSelectionOption | null>(initialSongSelection);
+  // 3.4 (user request): for the TOURNAMENT, 'vote' means per-match song
+  // voting (settings.songSelectionMode) — a restored draft with vote mode
+  // pre-selects the Abstimmung button.
+  const [songSelection, setSongSelection] = useState<SongSelectionOption | null>(
+    initialSongSelection ?? (
+      gameMode === 'tournament' && (initialDraft?.settings as { songSelectionMode?: 'random' | 'vote' } | undefined)?.songSelectionMode === 'vote'
+        ? 'vote'
+        : null
+    )
+  );
   // Explicitly chosen song (library pick / vote winner) — null for random/medley.
   const [resolvedSong, setResolvedSong] = useState<Song | null>(initialSelectedSong);
 
@@ -357,7 +371,7 @@ export function usePartySetup({
       });
       return [...prev, playerId];
     });
-  }, [config.maxPlayers, persistMicAssignments, persistDeviceAssignments, deviceMode, defaultDeviceFor]);
+  }, [config.maxPlayers, persistMicAssignments, persistDeviceAssignments, deviceMode, defaultDeviceFor, t]);
 
   /** Switch a player's singing device between 'mic' and 'companion'. */
   const setPlayerDevice = useCallback((playerId: string, choice: PlayerDeviceChoice) => {
@@ -471,6 +485,8 @@ export function usePartySetup({
   const songReady =
     songSelection === 'random' ||
     songSelection === 'medley' ||
+    // 3.4: Turnier-Abstimmung = pro Match Voten (kein fester Song im Setup)
+    (gameMode === 'tournament' && songSelection === 'vote') ||
     ((songSelection === 'library' || songSelection === 'vote') && !!resolvedSong);
 
   const devicesReady = (() => {
@@ -530,7 +546,7 @@ export function usePartySetup({
       default:
         return null;
     }
-  }, [devicesReady, deviceMode, playersWithoutDevice.length, micCount, config.supportsCompanionApp, selectedPlayers, deviceAssignments, tournamentMic1Id, tournamentMic2Id]);
+  }, [devicesReady, deviceMode, playersWithoutDevice.length, micCount, config.supportsCompanionApp, selectedPlayers, deviceAssignments, tournamentMic1Id, tournamentMic2Id, t]);
 
   const createPlayers = useCallback((): SelectedPlayer[] => {
     // Shared mic mode: all players use the same mic
@@ -742,10 +758,23 @@ export function usePartySetup({
       case 'medley':
         // Random/medley need no explicit song — just mark the method as selected.
         // The game starts exclusively via the "Ready to Play" button.
+        if (gameMode === 'tournament') {
+          // 3.4: Song-Auswahl steuert beim Turnier den pro-Match-Modus.
+          setSettings(prev => ({ ...prev, songSelectionMode: 'random' }));
+        }
         setResolvedSong(null);
         onClearSelectedSong?.();
         break;
       case 'vote': {
+        if (gameMode === 'tournament') {
+          // 3.4 (user request): Turnier-"Abstimmung" = Song-Voting PRO MATCH
+          // (tournament-song-vote-overlay), NICHT der 3-Song-Setup-Vote.
+          // Kein fester Song, keine Navigation — nur den Modus setzen.
+          setSettings(prev => ({ ...prev, songSelectionMode: 'vote' }));
+          setResolvedSong(null);
+          onClearSelectedSong?.();
+          break;
+        }
         // Navigate to the voting screen — the game is NOT started here.
         // Picking a song in the voting modal returns to this setup.
         saveDraft();
@@ -754,7 +783,7 @@ export function usePartySetup({
         break;
       }
     }
-  }, [selectedPlayers, config.minPlayers, createPlayers, settings, difficulty, resolvedSong, filteredSongs, filterGenre, filterLanguage, filterCombined, filterReleaseYear, filterEra, filterSearch, onSelectLibrary, onVoteMode, derivedInputMode, config.sharedMic, selectedMicId, selectedMicName, onClearSelectedSong, onSaveDraft, deviceAssignments, deviceMode, tournamentMic1Id, tournamentMic1Name, tournamentMic2Id, tournamentMic2Name]);
+  }, [selectedPlayers, config.minPlayers, createPlayers, settings, difficulty, resolvedSong, filteredSongs, filterGenre, filterLanguage, filterCombined, filterReleaseYear, filterEra, filterSearch, onSelectLibrary, onVoteMode, derivedInputMode, config.sharedMic, selectedMicId, selectedMicName, onClearSelectedSong, onSaveDraft, deviceAssignments, deviceMode, tournamentMic1Id, tournamentMic1Name, tournamentMic2Id, tournamentMic2Name, gameMode, t]);
 
   // ── "Ready to Play" — the single explicit start action for every party mode ──
   const handleReadyToPlay = useCallback(() => {
@@ -806,7 +835,7 @@ export function usePartySetup({
 
     setError(null);
     onStartGame(result);
-  }, [readyToPlay, selectedPlayers, config.minPlayers, createPlayers, settings, difficulty, songSelection, resolvedSong, filterGenre, filterLanguage, filterCombined, filterReleaseYear, filterEra, filterSearch, onStartGame, derivedInputMode, config.sharedMic, selectedMicId, selectedMicName, songReady, devicesReady, deviceBlockReason, deviceAssignments, deviceMode, tournamentMic1Id, tournamentMic1Name, tournamentMic2Id, tournamentMic2Name]);
+  }, [readyToPlay, selectedPlayers, config.minPlayers, createPlayers, settings, difficulty, songSelection, resolvedSong, filterGenre, filterLanguage, filterCombined, filterReleaseYear, filterEra, filterSearch, onStartGame, derivedInputMode, config.sharedMic, selectedMicId, selectedMicName, songReady, devicesReady, deviceBlockReason, deviceAssignments, deviceMode, tournamentMic1Id, tournamentMic1Name, tournamentMic2Id, tournamentMic2Name, t]);
 
   // ── Remote companion config apply ──
   const handleSongSelectionRef = useRef(handleSongSelection);

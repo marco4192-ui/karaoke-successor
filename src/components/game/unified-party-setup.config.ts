@@ -82,32 +82,33 @@ export const PARTY_GAME_CONFIGS: Record<string, PartyGameConfig> = {
     minPlayers: 2,
     maxPlayers: 32,
     settings: [
-      { key: 'maxPlayers', label: 'Bracket Size', labelKey: 'modeSettings.bracketSize', type: 'select', options: [
-        { value: 2, label: '2 - Duel', labelKey: 'modeSettings.bracket2' }, { value: 4, label: '4 Players', labelKey: 'modeSettings.bracket4' },
-        { value: 8, label: '8 Players', labelKey: 'modeSettings.bracket8' }, { value: 16, label: '16 Players', labelKey: 'modeSettings.bracket16' }, { value: 32, label: '32 Players', labelKey: 'modeSettings.bracket32' },
-      ], defaultValue: 8 },
+      // 3.2.1 (user request): "Bracket Size" setting REMOVED — the bracket
+      // size is now derived AUTOMATICALLY from the selected player count:
+      // next power of two (2/4/8/16/32); players beyond the exact fit get a
+      // randomly drawn bye round ("Freirunde per Los", see
+      // tournament-utils.selectByePositions / start-tournament.ts).
       { key: 'shortMode', label: 'Short Mode', description: 'Each match lasts only 60 seconds', labelKey: 'modeSettings.shortMode', descriptionKey: 'modeSettings.shortModeDesc', type: 'toggle', defaultValue: true },
-      { key: 'tournamentType', label: 'Tournament Type', labelKey: 'tournament.type', type: 'select', options: [
+      { key: 'tournamentType', label: 'Tournament Type', description: 'Single: one loss eliminates. Double: a first loss drops into the losers bracket.', labelKey: 'tournament.type', descriptionKey: 'unifiedSetup.tournamentTypeDesc', type: 'select', options: [
         { value: 'single', label: 'Single Elimination', labelKey: 'modeSettings.singleElimination' },
         { value: 'double', label: 'Double Elimination', labelKey: 'modeSettings.doubleElimination' },
       ], defaultValue: 'single' },
-      { key: 'tiebreakMode', label: 'Tiebreak Mode', labelKey: 'tournament.tiebreak', type: 'select', options: [
+      { key: 'tiebreakMode', label: 'Tiebreak Mode', description: 'Decides tied matches: coin flip, higher accuracy, longest combo or golden mic', labelKey: 'tournament.tiebreak', descriptionKey: 'unifiedSetup.tournamentTiebreakDesc', type: 'select', options: [
         { value: 'coinflip', label: 'Coin Flip', labelKey: 'modeSettings.coinFlip' },
         { value: 'accuracy', label: 'Accuracy', labelKey: 'modeSettings.accuracy' },
         { value: 'combo', label: 'Max Combo', labelKey: 'modeSettings.maxCombo' },
         { value: 'goldenmic', label: 'Golden Mic', labelKey: 'modeSettings.goldenMic' },
       ], defaultValue: 'accuracy' },
-      { key: 'dynamicDifficulty', label: 'Dynamic Difficulty', labelKey: 'tournament.dynamicDifficulty', type: 'toggle', defaultValue: false },
-      { key: 'songSelectionMode', label: 'Song Selection Mode', labelKey: 'tournament.songSelection', type: 'select', options: [
-        { value: 'random', label: 'Random', labelKey: 'modeSettings.random' },
-        { value: 'vote', label: 'Vote', labelKey: 'modeSettings.vote' },
-      ], defaultValue: 'random' },
-      { key: 'seedingMode', label: 'Seeding Mode', labelKey: 'tournament.seeding', type: 'select', options: [
+      { key: 'dynamicDifficulty', label: 'Dynamic Difficulty', description: 'Adapts the difficulty per duel to both players\' skill', labelKey: 'tournament.dynamicDifficulty', descriptionKey: 'unifiedSetup.tournamentDynamicDifficultyDesc', type: 'toggle', defaultValue: false },
+      // 3.4 (user request): the "Song Selection Mode" setting was removed as
+      // a game setting — it is now chosen in the dedicated Song-Auswahl
+      // section ('random' | 'vote', per-match song voting). See
+      // unified-party-setup.hook.ts handleSongSelection + start-tournament.ts.
+      { key: 'seedingMode', label: 'Seeding Mode', description: 'How first-round pairings are built: fully random or seeded by strength', labelKey: 'tournament.seeding', descriptionKey: 'unifiedSetup.tournamentSeedingDesc', type: 'select', options: [
         { value: 'random', label: 'Random', labelKey: 'modeSettings.random' },
         { value: 'strength', label: 'By Strength', labelKey: 'modeSettings.byStrength' },
       ], defaultValue: 'random' },
     ],
-    songSelectionOptions: ['random'],
+    songSelectionOptions: ['random', 'vote'],
     supportsCompanionApp: true,
     deviceAssignmentMode: 'tournament-duel',
   },

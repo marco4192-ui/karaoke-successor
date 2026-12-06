@@ -63,6 +63,19 @@ export function PlayerGrid({
             </span>
           )}
         </CardTitle>
+        {/* 3 + 3.2.1 (user request): Erklärung zur Spielerwahl — die maximale
+            Spielerzahl ("Maximal 32 Spieler" im Turnier-Setup) plus, beim
+            Turnier, wie die Bracket-Größe automatisch daraus entsteht
+            (Freirunden per Los). */}
+        {config.mode === 'tournament' ? (
+          <p className="text-xs text-white/50 mt-1.5 leading-relaxed">
+            {t('unifiedSetup.tournamentPlayerHint').replace('{n}', String(config.maxPlayers))}
+          </p>
+        ) : config.maxPlayers > config.minPlayers ? (
+          <p className="text-xs text-white/50 mt-1.5">
+            {t('unifiedSetup.maxPlayersHint').replace('{n}', String(config.maxPlayers))}
+          </p>
+        ) : null}
       </CardHeader>
       <CardContent>
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3" {...playerContainerProps}>
@@ -204,6 +217,9 @@ export function SongFilterSection({
             </Badge>
           )}
         </CardTitle>
+        {/* 3.3 (user request): kurze Erklärung, wofür der Song-Filter steht —
+            welchen Song-Pool Zufall/Abstimmung/Medley daraus ziehen. */}
+        <p className="text-xs text-white/50 mt-1.5 leading-relaxed">{t('unifiedSetup.songFilterDesc')}</p>
       </CardHeader>
       <CardContent>
         {/* Free-text search (artist/title, fuzzy) — first control, full-width row above the dropdowns */}

@@ -172,17 +172,32 @@ async function testConnection(): Promise<boolean> {
  *  without this, downloaded profiles would register a duplicate row and
  *  collide on the sync_code (R67 fix). */
 async function registerProfile(profile: PlayerProfile): Promise<OnlineProfile> {
+  return registerProfileRaw({
+    profile_uid: profile.syncUid || profile.id,
+    display_name: profile.name,
+    color: profile.color,
+    country_code: profile.country || null,
+    show_on_board: profile.privacy?.showOnLeaderboard ? 1 : 0,
+    show_country: profile.privacy?.showCountry ? 1 : 0,
+    sync_code: profile.syncCode || undefined,
+  });
+}
+
+/** Bugfix "Scores wurden nicht online gespeichert": low-level (Nach-)
+ * Registrierung — auch der Outbox-Flush kann so ein Profil registrieren,
+ * fuer das beim Enqueue noch keine sync_code vorlag. */
+async function registerProfileRaw(body: {
+  profile_uid: string;
+  display_name: string;
+  color: string;
+  country_code: string | null;
+  show_on_board: 1 | 0;
+  show_country: 1 | 0;
+  sync_code?: string;
+}): Promise<OnlineProfile> {
   return request<OnlineProfile>('/profiles', {
     method: 'POST',
-    body: JSON.stringify({
-      profile_uid: profile.syncUid || profile.id,
-      display_name: profile.name,
-      color: profile.color,
-      country_code: profile.country || null,
-      show_on_board: profile.privacy?.showOnLeaderboard ? 1 : 0,
-      show_country: profile.privacy?.showCountry ? 1 : 0,
-      sync_code: profile.syncCode || undefined,
-    }),
+    body: JSON.stringify(body),
   });
 }
 
@@ -193,7 +208,15 @@ async function registerProfile(profile: PlayerProfile): Promise<OnlineProfile> {
  * then submits. On failure the submission is queued in the offline outbox
  * (retried at the next game end / window focus) and an OfflineQueuedError
  * is thrown so the UI can say "queued" instead of "lost".
- * Set retryOffline:false to get the old fire-and-forget behaviour. */
+ * Set retryOffline:false to get the old fire-and-forget behaviour.
+ *
+ * Bugfix „Scores wurden nicht online gespeichert“: Fehlte dem Profil noch
+ * die sync_code (erste Online-Partie nach Aktivierung) und schlug die
+ * Registrierung fehl (Server gerade nicht erreichbar — „Leaderboard noch
+ * nicht in der App geladen“), wurde der Score früher mit einem nackten
+ * Fehler VERWORFEN. Jetzt: hier selbst nachregistrieren, andernfalls MIT
+ * Registrierungs-Snapshot queueht der Score und wird beim Flush (auch
+ * nach App-Neustart) nachregistriert und hochgeladen. */
 async function submitScore(params: {
   profile: PlayerProfile;
   song: Song;
@@ -213,8 +236,11 @@ async function submitScore(params: {
   scoringMetadata?: ScoringMetadata;
   /** Queue the submission for retry when the upload fails (default true). */
   retryOffline?: boolean;
+  /** Bugfix: called with the sync_code when submitScore had to register the
+   *  profile itself — lets the caller persist the code on the profile. */
+  onRegistered?: (syncCode: string) => void;
 }): Promise<SubmitScoreResult> {
-  const { profile, song, gameMode, score, maxScore, accuracy, maxCombo, difficulty, rating, notesHit, notesMissed, proofInputs, scoringMetadata, retryOffline = true } = params;
+  const { profile, song, gameMode, score, maxScore, accuracy, maxCombo, difficulty, rating, notesHit, notesMissed, proofInputs, scoringMetadata, retryOffline = true, onRegistered } = params;
 
   const rawNotes = songNotesFromSong(song);
   const gameType = toGameType(gameMode);
@@ -246,10 +272,16 @@ async function submitScore(params: {
   }
 
   // The server requires the profile's sync_code on every submission.
-  // The caller is responsible for registering the profile first (and
-  // persisting the code) when it doesn't have one yet.
-  if (!profile.syncCode) {
-    throw new Error('Profile is not registered for online submissions (missing sync code)');
+  // Bugfix: the caller no longer has to guarantee a code — if it is missing
+  // we register HERE; if that fails the submission is queued (with a
+  // registration snapshot) instead of being thrown away.
+  let syncCode = profile.syncCode;
+  if (!syncCode) {
+    const registered = await registerProfile(profile).catch(() => null);
+    syncCode = registered?.sync_code;
+    if (syncCode) {
+      try { onRegistered?.(syncCode); } catch { /* non-critical */ }
+    }
   }
 
   // R69: the proof is built HERE from the real per-note inputs — the
@@ -271,7 +303,7 @@ async function submitScore(params: {
 
   const payload: SubmitScorePayload = {
     profile_uid: profile.syncUid || profile.id,
-    sync_code: profile.syncCode,
+    sync_code: syncCode || '',
     song_hash: v1Hash,
     game_type: gameType,
     score,
@@ -290,18 +322,41 @@ async function submitScore(params: {
   const queueForRetry = () => {
     if (!retryOffline) return false;
     enqueueScore({
-      payload: { ...payload },
+      // Without a sync_code the queue entry carries no code — the flush
+      // re-registers via the registration snapshot (see outbox.ts).
+      ...(syncCode
+        ? { payload: { ...payload } }
+        : {
+            payload: (() => {
+              const { sync_code: _omit, ...rest } = payload;
+              return rest as Omit<SubmitScorePayload, 'proof'>;
+            })(),
+            registration: {
+              name: profile.name,
+              color: profile.color,
+              country: profile.country || null,
+              showOnLeaderboard: profile.privacy?.showOnLeaderboard !== false,
+              showCountry: !!profile.privacy?.showCountry,
+            },
+          }),
       ...(proofInputs ? { proofInputs } : {}),
     });
     return true;
   };
+
+  // Bugfix: no code AND registration just failed → queue right away with
+  // the registration snapshot instead of a wire call the server must reject.
+  if (!syncCode) {
+    if (queueForRetry()) throw new OfflineQueuedError();
+    throw new Error('Profile is not registered for online submissions (missing sync code)');
+  }
 
   try {
     return await submitScorePayload(payload);
   } catch (err) {
     // The profile vanished server-side (fresh server, deleted profile):
     // re-register with our identity + code and retry a single time.
-    if (/HTTP 404/.test(err instanceof Error ? err.message : '')) {
+    if (/HTTP 404|not found|nicht gefunden/i.test(err instanceof Error ? err.message : '')) {
       try {
         await registerProfile(profile).catch(() => null);
         return await submitScorePayload(payload);
@@ -755,6 +810,7 @@ export const leaderboardService = {
   testConnection,
   testConnectionDetailed,
   registerProfile,
+  registerProfileRaw,
   submitScore,
   submitScorePayload,
   fetchSongLeaderboard,

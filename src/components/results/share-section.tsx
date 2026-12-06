@@ -281,8 +281,10 @@ export function ShareSection({
     <Card className="bg-white/5 border-white/10 h-full flex flex-col min-h-0">
       {/* R44/5.1: slim header — less padding, smaller title */}
       <CardHeader className={compact ? 'py-3 pb-1 px-4' : 'pb-2 py-4'}>
+        {/* Hinweis: shareSection.*-Keys tragen ihre Emojis selbst (📤/📸/🎬) —
+            KEIN zusätzliches Emoji-Präfix hier, sonst doppelt. */}
         <CardTitle className={`${compact ? 'text-sm' : 'text-base'} flex items-center gap-2`}>
-          📤 {t('shareSection.title')}
+          {t('shareSection.title')}
         </CardTitle>
       </CardHeader>
       <CardContent className="flex-1 min-h-0 flex flex-col">
@@ -315,8 +317,8 @@ export function ShareSection({
 
         <Tabs defaultValue="card" className="w-full flex flex-col flex-1 min-h-0">
           <TabsList className={`grid w-full grid-cols-2 ${compact ? 'h-8 mb-2' : 'mb-4 h-9'}`}>
-            <TabsTrigger value="card" className="text-xs">📸 {t('shareSection.scoreCard')}</TabsTrigger>
-            <TabsTrigger value="video" className="text-xs">🎬 {t('shareSection.videoShort')}</TabsTrigger>
+            <TabsTrigger value="card" className="text-xs">{t('shareSection.scoreCard')}</TabsTrigger>
+            <TabsTrigger value="video" className="text-xs">{t('shareSection.videoShort')}</TabsTrigger>
           </TabsList>
 
           {/* R44/5.1: preview area — claims ALL remaining space, NO scrolling
