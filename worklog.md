@@ -17,7 +17,7 @@
 1. **Nutzer-Verifikation ausstehend:** Tauri-spezifische Fixes sind code-verifiziert (tsc + Logik-Review + Browser-Regression), laufen real aber nur in der Nutzer-App — Bestätigung kommt mit dem nächsten Nutzer-Report.
 2. `node scripts/prepare-bundle.mjs` (TS-Check) führt der NUTZER selbst aus — nie der Agent.
 3. exhaustive-deps-Restklasse (82 Warnungen): bewusst belassen (legitime Seiteneffekte); kein Handlungsbedarf, sofern nicht der Nutzer etwas anderes wünscht.
-4. **Backlog (nachrangig):** `FEATURE_IDEAS.md` priorisieren · BR mit echten Mikrofonen testen (nicht headless-fähig) · Medley-Übergangszeit ist fix 2 s (bewusst — bei Wunsch wieder ein Regler).
+4. **Backlog (nachrangig):** BR mit echten Mikrofonen testen (nicht headless-fähig) · Medley-Übergangszeit ist fix 2 s (bewusst — bei Wunsch wieder ein Regler) · `FEATURE_IDEAS.md` wurde vom Nutzer gelöscht (Commit ca351aaa) — Ideen-Backlog lebt nur noch in der Git-Historie.
 5. i18n-Konvention bei neuen Keys beachten (siehe unten) — der Paritäts-Guard lässt die Suite rot laufen, wenn Locales auseinanderlaufen.
 
 ## Wichtige Konventionen
