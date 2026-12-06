@@ -453,8 +453,8 @@ export function MetadataStudio({
               variant="outline"
               onClick={onToggleSelectMode}
               className={selectMode
-                ? 'bg-violet-500 hover:bg-violet-400 border-violet-500 text-white font-semibold text-xs'
-                : 'border-violet-400/40 text-violet-300 hover:bg-violet-500/15 hover:border-violet-300 text-xs'}
+                ? 'bg-violet-500 hover:bg-violet-400 hover:shadow-[0_0_14px_rgba(139,92,246,0.4)] hover:brightness-110 active:scale-95 border-violet-500 text-white font-semibold text-xs'
+                : 'border-violet-400/40 text-violet-300 hover:bg-violet-500/15 hover:border-violet-300 hover:shadow-[0_0_14px_rgba(139,92,246,0.35)] active:scale-95 text-xs'}
               data-testid="studio-select-songs"
             >
               {selectMode
@@ -470,7 +470,7 @@ export function MetadataStudio({
               onClick={onClearSelection}
               disabled={selectedIds.size === 0}
               title={selectedIds.size === 0 ? undefined : `${t('editor.studioDeselect')} (${selectedIds.size})`}
-              className="border-violet-400/40 text-violet-300 hover:bg-violet-500/15 hover:border-violet-300 text-xs disabled:opacity-40"
+              className="border-violet-400/40 text-violet-300 hover:bg-violet-500/15 hover:border-violet-300 hover:shadow-[0_0_14px_rgba(139,92,246,0.35)] active:scale-95 text-xs disabled:opacity-40"
               data-testid="studio-deselect-songs"
             >
               {t('editor.studioDeselect')}{selectedIds.size > 0 ? ` (${selectedIds.size})` : ''}
@@ -483,7 +483,7 @@ export function MetadataStudio({
                 size="sm"
                 onClick={handleRuleStart}
                 disabled={ruleRunning || rulePlan.length === 0 || !!applyProgress || (scope === 'selection' && selectedIds.size === 0)}
-                className="bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs"
+                className="bg-cyan-500 hover:bg-cyan-400 hover:shadow-[0_0_16px_rgba(34,211,238,0.45)] active:scale-95 text-black font-semibold text-xs"
                 data-testid="studio-rule-start"
               >
                 🧹 {applyProgress
@@ -499,8 +499,8 @@ export function MetadataStudio({
                 disabled={isLoading || noFieldsSelected || selectedIds.size === 0}
                 title={selectedIds.size === 0 ? t('editor.studioRunNeedsSelection') : undefined}
                 className={mode === 'verify'
-                  ? 'bg-emerald-500 hover:bg-emerald-400 text-black font-semibold text-xs'
-                  : 'bg-violet-500 hover:bg-violet-400 text-white font-semibold text-xs'}
+                  ? 'bg-emerald-500 hover:bg-emerald-400 hover:shadow-[0_0_16px_rgba(16,185,129,0.45)] active:scale-95 text-black font-semibold text-xs'
+                  : 'bg-violet-500 hover:bg-violet-400 hover:shadow-[0_0_16px_rgba(139,92,246,0.45)] active:scale-95 text-white font-semibold text-xs'}
                 data-testid="studio-run"
               >
                 {isLoading ? (
@@ -725,7 +725,7 @@ export function MetadataStudio({
                   size="sm"
                   variant="outline"
                   onClick={() => { setSuggestions([]); setStats(null); }}
-                  className="flex-1 border-white/20 text-white/80 hover:bg-white/10 text-xs"
+                  className="flex-1 border-white/20 text-white/80 hover:bg-white/20 hover:border-white/30 active:scale-95 text-xs"
                   data-testid="studio-dismiss"
                 >
                   {t('editor.aiBatchClose')}
@@ -740,7 +740,7 @@ export function MetadataStudio({
                     variant="outline"
                     onClick={() => handleMarkCorrect(suggestions.map(s => s.songId))}
                     disabled={suggestions.length === 0 || !!applyProgress}
-                    className="flex-1 border-emerald-400/50 text-emerald-300 hover:bg-emerald-500/15 hover:border-emerald-300 text-xs"
+                    className="flex-1 border-emerald-400/50 text-emerald-300 hover:bg-emerald-500/15 hover:border-emerald-300 hover:shadow-[0_0_14px_rgba(16,185,129,0.3)] active:scale-95 text-xs"
                     data-testid="studio-mark-rest-correct"
                   >
                     <BadgeCheck className="w-3 h-3 mr-1" aria-hidden="true" />
@@ -751,7 +751,7 @@ export function MetadataStudio({
                   size="sm"
                   onClick={() => setShowWarning(true)}
                   disabled={applicableCount === 0 || !!applyProgress}
-                  className="flex-1 bg-green-500 hover:bg-green-400 text-black font-semibold text-xs disabled:opacity-40"
+                  className="flex-1 bg-green-500 hover:bg-green-400 hover:shadow-[0_0_16px_rgba(34,197,94,0.45)] active:scale-95 text-black font-semibold text-xs disabled:opacity-40"
                   data-testid="studio-apply-all"
                 >
                   {t('editor.aiApplyAll')} ({applicableCount}

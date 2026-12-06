@@ -62,7 +62,7 @@ export function ManualReviewList({
             variant="outline"
             disabled={manualReview.length === 0 || manualApplyProgress !== null}
             onClick={onSkipAll}
-            className="h-7 px-3 border-white/20 text-white/70 hover:bg-white/10 hover:text-white text-[11px]"
+            className="h-7 px-3 border-white/20 text-white/70 hover:bg-white/20 hover:border-white/30 active:scale-95 hover:text-white text-[11px]"
             title={t('editor.manualReviewSkipAllHint')}
             data-testid="studio-manual-skip-all"
           >

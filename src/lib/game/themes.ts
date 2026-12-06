@@ -435,6 +435,71 @@ export function applyTheme(theme: Theme): void {
     .border-white\\/20 { border-color: ${blendBorder(0.2)} !important; }
     .border-white\\/30 { border-color: ${blendBorder(0.3)} !important; }
 
+    /* === GLOBAL HOVER COUNTERPARTS (user feedback: "Buttons have no
+       glow/hover effect") ===
+       The !important overrides above beat every normal Tailwind hover:
+       rule on the same property (background-color / border-color / color),
+       because !important ignores specificity. That silently killed ALL
+       hover feedback on white-based controls app-wide — shadcn outline
+       buttons (bg-white/10 + hover:bg-white/20), ghost buttons, the editor's
+       Metadata-Studio chips, selection bar, song cards …
+       These :hover twins restore it: same blend values as their base
+       utilities, slightly boosted so the change is clearly visible.
+       Each selector is prefixed with :root, lifting it to (0,3,0) so the
+       hover rule ALSO beats the later, equally-important scoped overrides
+       (e.g. ".theme-container .bg-white/5", 0,2,0) no matter where this
+       block sits in the sheet — :hover still decides, the base wins at
+       rest, the hover twin wins while hovered. */
+    :root .hover\\:bg-white\\/5:hover  { background-color: ${blendBg(0.12)} !important; }
+    :root .hover\\:bg-white\\/10:hover { background-color: ${blendBg(0.18)} !important; }
+    :root .hover\\:bg-white\\/20:hover { background-color: ${blendBg(0.28)} !important; }
+    :root .hover\\:bg-white\\/30:hover { background-color: ${blendBg(0.38)} !important; }
+    :root .hover\\:bg-white\\/50:hover { background-color: ${blendBg(0.58)} !important; }
+    :root .hover\\:border-white\\/5:hover  { border-color: ${blendBorder(0.16)} !important; }
+    :root .hover\\:border-white\\/10:hover { border-color: ${blendBorder(0.2)} !important; }
+    :root .hover\\:border-white\\/20:hover { border-color: ${blendBorder(0.3)} !important; }
+    :root .hover\\:border-white\\/30:hover { border-color: ${blendBorder(0.4)} !important; }
+    :root .hover\\:text-white\\/40:hover { color: ${cText70} !important; }
+    :root .hover\\:text-white\\/50:hover { color: ${cText80} !important; }
+    :root .hover\\:text-white\\/60:hover { color: ${cText80} !important; }
+    :root .hover\\:text-white\\/70:hover { color: ${cText90} !important; }
+    :root .hover\\:text-white\\/80:hover { color: ${cText90} !important; }
+    :root .hover\\:text-white\\/90:hover { color: ${cTextMain} !important; }
+    :root .hover\\:text-white\\/95:hover { color: ${cTextMain} !important; }
+    :root .hover\\:text-white:hover  { color: ${cTextMain} !important; }
+
+    /* Colored hover utilities that sit ON TOP of the overridden white bases
+       (e.g. outline Button + hover:bg-violet-500/15): same !important
+       treatment with their native palette values, so they beat the white
+       base overrides. The values equal what Tailwind generates — purely
+       additive winning-power, no visual change anywhere else. :root keeps
+       them above the scoped container overrides as well. */
+    :root .hover\\:bg-violet-500\\/15:hover  { background-color: rgba(139,92,246,0.15) !important; }
+    :root .hover\\:bg-cyan-500\\/15:hover    { background-color: rgba(6,182,212,0.15) !important; }
+    :root .hover\\:bg-cyan-500\\/20:hover    { background-color: rgba(6,182,212,0.2) !important; }
+    :root .hover\\:bg-emerald-500\\/15:hover { background-color: rgba(16,185,129,0.15) !important; }
+    :root .hover\\:bg-amber-500\\/10:hover   { background-color: rgba(245,158,11,0.1) !important; }
+    :root .hover\\:bg-red-500\\/10:hover     { background-color: rgba(239,68,68,0.1) !important; }
+    :root .hover\\:border-violet-300:hover      { border-color: #c4b5fd !important; }
+    :root .hover\\:border-violet-400\\/40:hover { border-color: rgba(167,139,250,0.4) !important; }
+    :root .hover\\:border-violet-400\\/50:hover { border-color: rgba(167,139,250,0.5) !important; }
+    :root .hover\\:border-violet-500\\/50:hover { border-color: rgba(139,92,246,0.5) !important; }
+    :root .hover\\:border-cyan-400\\/40:hover   { border-color: rgba(34,211,238,0.4) !important; }
+    :root .hover\\:border-cyan-400\\/50:hover   { border-color: rgba(34,211,238,0.5) !important; }
+    :root .hover\\:border-cyan-500\\/50:hover   { border-color: rgba(6,182,212,0.5) !important; }
+    :root .hover\\:border-emerald-300:hover     { border-color: #6ee7b7 !important; }
+    :root .hover\\:border-emerald-400\\/40:hover { border-color: rgba(52,211,153,0.4) !important; }
+    :root .hover\\:border-emerald-400\\/50:hover { border-color: rgba(52,211,153,0.5) !important; }
+    :root .hover\\:border-amber-400\\/40:hover  { border-color: rgba(251,191,36,0.4) !important; }
+    :root .hover\\:border-amber-400\\/50:hover  { border-color: rgba(251,191,36,0.5) !important; }
+    :root .hover\\:border-orange-400\\/50:hover { border-color: rgba(251,146,60,0.5) !important; }
+    :root .hover\\:border-purple-400\\/50:hover { border-color: rgba(192,132,252,0.5) !important; }
+    :root .hover\\:border-rose-400\\/50:hover   { border-color: rgba(251,113,133,0.5) !important; }
+    :root .hover\\:border-fuchsia-400\\/50:hover { border-color: rgba(232,121,249,0.5) !important; }
+    :root .hover\\:border-teal-400\\/50:hover   { border-color: rgba(45,212,191,0.5) !important; }
+    :root .hover\\:text-cyan-300:hover  { color: #67e8f9 !important; }
+    :root .hover\\:text-amber-300:hover { color: #fcd34d !important; }
+
     /* === SETTINGS PANEL === */
     .settings-theme-container,
     .theme-container,

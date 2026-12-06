@@ -58,7 +58,7 @@ export function ApplyAllWarning({
             variant="outline"
             onClick={onCancel}
             disabled={!!applyProgress}
-            className="flex-1 border-white/20 text-white/80 hover:bg-white/10 text-xs"
+            className="flex-1 border-white/20 text-white/80 hover:bg-white/20 hover:border-white/30 active:scale-95 text-xs"
           >
             {t('editor.aiHarmonizeWarnCancel')}
           </Button>

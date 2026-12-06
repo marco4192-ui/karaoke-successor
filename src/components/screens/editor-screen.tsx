@@ -394,7 +394,7 @@ export function EditorScreen({ onBack }: { onBack: () => void }) {
               <Button
                 onClick={refreshSongsWithReconcile}
                 variant="outline"
-                className="border-white/20"
+                className="border-white/20 hover:border-cyan-400/50 hover:shadow-[0_0_16px_rgba(34,211,238,0.25)] active:scale-95"
                 title={t('editor.refreshTitle')}
                 data-testid="editor-refresh-button"
                 disabled={isLibraryLoading}
@@ -408,7 +408,7 @@ export function EditorScreen({ onBack }: { onBack: () => void }) {
                   <>🔄 {t('editor.refreshBtn')}</>
                 )}
               </Button>
-              <Button onClick={onBack} variant="outline" className="border-white/20" data-testid="editor-back-button">
+              <Button onClick={onBack} variant="outline" className="border-white/20 hover:border-cyan-400/50 hover:shadow-[0_0_16px_rgba(34,211,238,0.25)] active:scale-95" data-testid="editor-back-button">
                 ← {t('editor.back')}
               </Button>
               <FullscreenButton />
@@ -439,7 +439,7 @@ export function EditorScreen({ onBack }: { onBack: () => void }) {
               <Button
                 onClick={() => setFilterMode(filterMode === 'no-genre' ? 'all' : 'no-genre')}
                 variant={filterMode === 'no-genre' ? 'default' : 'outline'}
-                className={filterMode === 'no-genre' ? 'bg-orange-500 ring-1 ring-orange-300/60 shadow-[0_0_10px_rgba(249,115,22,0.35)]' : 'border-white/20 text-white'}
+                className={filterMode === 'no-genre' ? 'bg-orange-500 ring-1 ring-orange-300/60 shadow-[0_0_10px_rgba(249,115,22,0.35)] hover:brightness-110' : 'border-white/20 text-white hover:border-orange-400/50 hover:shadow-[0_0_12px_rgba(249,115,22,0.3)] active:scale-95'}
                 size="sm"
                 data-testid="editor-filter-nogenre"
               >
@@ -448,7 +448,7 @@ export function EditorScreen({ onBack }: { onBack: () => void }) {
               <Button
                 onClick={() => setFilterMode(filterMode === 'no-language' ? 'all' : 'no-language')}
                 variant={filterMode === 'no-language' ? 'default' : 'outline'}
-                className={filterMode === 'no-language' ? 'bg-purple-500 ring-1 ring-purple-300/60 shadow-[0_0_10px_rgba(168,85,247,0.35)]' : 'border-white/20 text-white'}
+                className={filterMode === 'no-language' ? 'bg-purple-500 ring-1 ring-purple-300/60 shadow-[0_0_10px_rgba(168,85,247,0.35)] hover:brightness-110' : 'border-white/20 text-white hover:border-purple-400/50 hover:shadow-[0_0_12px_rgba(168,85,247,0.3)] active:scale-95'}
                 size="sm"
                 data-testid="editor-filter-nolanguage"
               >
@@ -457,7 +457,7 @@ export function EditorScreen({ onBack }: { onBack: () => void }) {
               <Button
                 onClick={() => setFilterMode(filterMode === 'no-year' ? 'all' : 'no-year')}
                 variant={filterMode === 'no-year' ? 'default' : 'outline'}
-                className={filterMode === 'no-year' ? 'bg-emerald-500 hover:bg-emerald-400 ring-1 ring-emerald-300/60 shadow-[0_0_10px_rgba(16,185,129,0.35)]' : 'border-white/20 text-white'}
+                className={filterMode === 'no-year' ? 'bg-emerald-500 hover:bg-emerald-400 ring-1 ring-emerald-300/60 shadow-[0_0_10px_rgba(16,185,129,0.35)] hover:brightness-110' : 'border-white/20 text-white hover:border-emerald-400/50 hover:shadow-[0_0_12px_rgba(16,185,129,0.3)] active:scale-95'}
                 size="sm"
                 data-testid="editor-filter-noyear"
               >
@@ -468,7 +468,7 @@ export function EditorScreen({ onBack }: { onBack: () => void }) {
               <Button
                 onClick={() => setFilterMode(filterMode === 'no-video' ? 'all' : 'no-video')}
                 variant={filterMode === 'no-video' ? 'default' : 'outline'}
-                className={filterMode === 'no-video' ? 'bg-rose-500 hover:bg-rose-400 ring-1 ring-rose-300/60 shadow-[0_0_10px_rgba(244,63,94,0.35)]' : 'border-white/20 text-white'}
+                className={filterMode === 'no-video' ? 'bg-rose-500 hover:bg-rose-400 ring-1 ring-rose-300/60 shadow-[0_0_10px_rgba(244,63,94,0.35)] hover:brightness-110' : 'border-white/20 text-white hover:border-rose-400/50 hover:shadow-[0_0_12px_rgba(244,63,94,0.3)] active:scale-95'}
                 size="sm"
                 data-testid="editor-filter-novideo"
               >
@@ -477,7 +477,7 @@ export function EditorScreen({ onBack }: { onBack: () => void }) {
               <Button
                 onClick={() => setFilterMode(filterMode === 'no-cover' ? 'all' : 'no-cover')}
                 variant={filterMode === 'no-cover' ? 'default' : 'outline'}
-                className={filterMode === 'no-cover' ? 'bg-fuchsia-500 hover:bg-fuchsia-400 ring-1 ring-fuchsia-300/60 shadow-[0_0_10px_rgba(217,70,239,0.35)]' : 'border-white/20 text-white'}
+                className={filterMode === 'no-cover' ? 'bg-fuchsia-500 hover:bg-fuchsia-400 ring-1 ring-fuchsia-300/60 shadow-[0_0_10px_rgba(217,70,239,0.35)] hover:brightness-110' : 'border-white/20 text-white hover:border-fuchsia-400/50 hover:shadow-[0_0_12px_rgba(217,70,239,0.3)] active:scale-95'}
                 size="sm"
                 data-testid="editor-filter-nocover"
               >
@@ -486,7 +486,7 @@ export function EditorScreen({ onBack }: { onBack: () => void }) {
               <Button
                 onClick={() => setFilterMode(filterMode === 'no-background' ? 'all' : 'no-background')}
                 variant={filterMode === 'no-background' ? 'default' : 'outline'}
-                className={filterMode === 'no-background' ? 'bg-teal-500 hover:bg-teal-400 ring-1 ring-teal-300/60 shadow-[0_0_10px_rgba(20,184,166,0.35)]' : 'border-white/20 text-white'}
+                className={filterMode === 'no-background' ? 'bg-teal-500 hover:bg-teal-400 ring-1 ring-teal-300/60 shadow-[0_0_10px_rgba(20,184,166,0.35)] hover:brightness-110' : 'border-white/20 text-white hover:border-teal-400/50 hover:shadow-[0_0_12px_rgba(20,184,166,0.3)] active:scale-95'}
                 size="sm"
                 data-testid="editor-filter-nobackground"
               >
@@ -585,7 +585,7 @@ export function EditorScreen({ onBack }: { onBack: () => void }) {
                     variant="outline"
                     onClick={selectNextBatch}
                     disabled={unselectedInFilter.length === 0}
-                    className="border-violet-400/40 text-violet-300 hover:bg-violet-500/15 hover:border-violet-300 disabled:opacity-40 text-xs h-8 whitespace-nowrap"
+                    className="border-violet-400/40 text-violet-300 hover:bg-violet-500/15 hover:border-violet-300 hover:shadow-[0_0_14px_rgba(139,92,246,0.35)] active:scale-95 disabled:opacity-40 text-xs h-8 whitespace-nowrap"
                     data-testid="editor-select-all-button"
                   >
                     {t('editor.aiBatchSelectNext').replace('{n}', String(Math.min(SELECT_BATCH_SIZE, unselectedInFilter.length)))}
@@ -598,7 +598,7 @@ export function EditorScreen({ onBack }: { onBack: () => void }) {
                     variant="outline"
                     onClick={() => setConfirmSelectAll(true)}
                     disabled={unselectedInFilter.length === 0}
-                    className="border-violet-400/40 text-violet-300 hover:bg-violet-500/15 hover:border-violet-300 disabled:opacity-40 text-xs h-8 whitespace-nowrap"
+                    className="border-violet-400/40 text-violet-300 hover:bg-violet-500/15 hover:border-violet-300 hover:shadow-[0_0_14px_rgba(139,92,246,0.35)] active:scale-95 disabled:opacity-40 text-xs h-8 whitespace-nowrap"
                     data-testid="editor-select-all-remaining-button"
                   >
                     {t('editor.aiBatchSelectRemaining').replace('{n}', String(unselectedInFilter.length))}
@@ -607,7 +607,7 @@ export function EditorScreen({ onBack }: { onBack: () => void }) {
                     size="sm"
                     variant="outline"
                     onClick={clearSelection}
-                    className="border-white/20 text-white/80 hover:bg-white/10 text-xs h-8"
+                    className="border-white/20 text-white/80 hover:bg-white/20 hover:border-white/30 active:scale-95 text-xs h-8"
                     data-testid="editor-clear-selection-button"
                   >
                     {t('editor.aiBatchClear')}
@@ -618,7 +618,7 @@ export function EditorScreen({ onBack }: { onBack: () => void }) {
                   <Button
                     size="sm"
                     onClick={openStudioWithSelection}
-                    className="bg-violet-500 hover:bg-violet-400 text-white font-semibold text-xs h-8 gap-1.5"
+                    className="bg-violet-500 hover:bg-violet-400 hover:shadow-[0_0_16px_rgba(139,92,246,0.45)] active:scale-95 text-white font-semibold text-xs h-8 gap-1.5"
                     data-testid="editor-batch-suggest-button"
                   >
                     <span>🎛️</span>
@@ -654,7 +654,7 @@ export function EditorScreen({ onBack }: { onBack: () => void }) {
             {!selectMode && (
               <button
                 onClick={() => setShowNewSongDialog(true)}
-                className="border-2 border-dashed border-white/20 hover:border-cyan-500/50 rounded-lg overflow-hidden transition-all group flex flex-col items-center justify-center min-h-[60px] hover:bg-white/5"
+                className="border-2 border-dashed border-white/20 hover:border-cyan-500/50 rounded-lg overflow-hidden transition-all group flex flex-col items-center justify-center min-h-[60px] hover:bg-white/5 hover:shadow-[0_0_16px_rgba(34,211,238,0.3)] active:scale-95"
                 data-testid="editor-new-song-button"
               >
                 <div className="w-8 h-8 rounded-full bg-cyan-500/10 flex items-center justify-center mb-1 group-hover:bg-cyan-500/20 transition-colors">
@@ -670,7 +670,7 @@ export function EditorScreen({ onBack }: { onBack: () => void }) {
                 key={song.id}
                 onClick={() => handleCardClick(song)}
                 data-testid={`editor-song-card-${song.id}`}
-                className={`theme-adaptive-bg hover:brightness-110 border rounded-lg overflow-hidden transition-all group relative ${
+                className={`theme-adaptive-bg hover:brightness-110 border rounded-lg overflow-hidden transition-all group relative hover:shadow-[0_0_12px_rgba(34,211,238,0.3)] ${
                   selectMode
                     ? selectedIds.has(song.id)
                       ? 'border-violet-500 ring-2 ring-violet-500/30'
@@ -757,7 +757,7 @@ export function EditorScreen({ onBack }: { onBack: () => void }) {
               <Button
                 onClick={() => setVisibleCount(prev => prev + 50)}
                 variant="outline"
-                className="border-white/20 text-white/70 hover:bg-white/10"
+                className="border-white/20 text-white/70 hover:bg-white/20 hover:border-cyan-400/50 hover:shadow-[0_0_14px_rgba(34,211,238,0.25)] active:scale-95"
               >
                 {t('editor.loadMore')} ({filteredSongs.length - visibleCount})
               </Button>
@@ -821,13 +821,13 @@ export function EditorScreen({ onBack }: { onBack: () => void }) {
               <Button
                 variant="outline"
                 onClick={() => setConfirmSelectAll(false)}
-                className="flex-1 border-white/20 text-white/80 hover:bg-white/10 text-xs"
+                className="flex-1 border-white/20 text-white/80 hover:bg-white/20 hover:border-white/30 active:scale-95 text-xs"
               >
                 {t('editor.aiHarmonizeWarnCancel')}
               </Button>
               <Button
                 onClick={selectAllRemaining}
-                className="flex-1 bg-violet-500 hover:bg-violet-400 text-white font-semibold text-xs"
+                className="flex-1 bg-violet-500 hover:bg-violet-400 hover:shadow-[0_0_16px_rgba(139,92,246,0.45)] active:scale-95 text-white font-semibold text-xs"
                 data-testid="editor-select-all-confirm"
               >
                 {t('editor.selectAllConfirm')}
