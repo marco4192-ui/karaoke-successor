@@ -32,11 +32,13 @@ export const PARTY_GAME_CONFIGS: Record<string, PartyGameConfig> = {
     color: 'from-emerald-500 to-teal-500',
     minPlayers: 2,
     maxPlayers: 8,
-    settings: [
-      { key: 'minTurnDuration', label: 'Min Turn Duration', labelKey: 'modeSettings.minTurnDuration', type: 'slider', min: 5, max: 30, step: 5, defaultValue: 15, unit: 's' },
-      { key: 'maxTurnDuration', label: 'Max Turn Duration', labelKey: 'modeSettings.maxTurnDuration', type: 'slider', min: 30, max: 90, step: 5, defaultValue: 45, unit: 's' },
-      { key: 'blinkWarning', label: 'Blink Warning', description: 'Warning time before switch', labelKey: 'modeSettings.blinkWarning', descriptionKey: 'modeSettings.blinkWarningDesc', type: 'slider', min: 1, max: 5, step: 1, defaultValue: 3, unit: 's' },
-    ],
+    // 2.1 + 2.2 (user request): "Min./Max. Runden-Dauer" und "Blink-Warnung"
+    // ENTFERNT — die Segmentlängen bestimmt das Spiel selbst
+    // (generateBalancedPartySegments: gleiche Gesangs-Materialmenge pro
+    // Spieler → faire Score-Berechnung), die Blink-Vorwarnzeit ist fest auf
+    // 2 Sekunden fixiert (DEFAULT_BLINK_LEAD_TIME / DEFAULT_CPTM_SETTINGS in
+    // cptm-game-hook.ts bzw. cptm-types.ts).
+    settings: [],
     songSelectionOptions: ['random', 'library', 'vote', 'medley'],
     supportsCompanionApp: true,
     forceInputMode: 'companion',
@@ -63,7 +65,7 @@ export const PARTY_GAME_CONFIGS: Record<string, PartyGameConfig> = {
         { value: 1, label: '1v1 (5 Snippets)', labelKey: 'modeSettings.1v1Snippets' },
         { value: 2, label: '2v2 (4 Snippets)', labelKey: 'modeSettings.2v2Snippets' },
       ], defaultValue: 1 },
-      { key: 'snippetDuration', label: 'Snippet Duration', labelKey: 'modeSettings.snippetDuration', type: 'slider', min: 15, max: 60, step: 5, defaultValue: 30, unit: 's' },
+      { key: 'snippetDuration', label: 'Snippet Duration', labelKey: 'modeSettings.snippetDuration', description: 'Length of each individual song snippet', descriptionKey: 'modeSettings.snippetDurationDesc', type: 'slider', min: 15, max: 60, step: 5, defaultValue: 30, unit: 's' },
       { key: 'transitionTime', label: 'Transition Time', description: 'Time between snippets', labelKey: 'modeSettings.transitionTime', descriptionKey: 'modeSettings.transitionTimeDesc', type: 'slider', min: 1, max: 5, step: 1, defaultValue: 3, unit: 's' },
     ],
     songSelectionOptions: ['random'],
@@ -238,11 +240,11 @@ export const PARTY_GAME_CONFIGS: Record<string, PartyGameConfig> = {
     minPlayers: 1,
     maxPlayers: 2,
     settings: [
-      { key: 'duration', label: 'Duration', labelKey: 'modeSettings.duration', type: 'select', options: [
+      { key: 'duration', label: 'Duration', labelKey: 'modeSettings.duration', description: 'Length of each performance: 60 seconds or the full song', descriptionKey: 'modeSettings.durationDesc', type: 'select', options: [
         { value: 'short', label: 'Short (60s)', labelKey: 'modeSettings.short60s' },
         { value: 'normal', label: 'Normal', labelKey: 'modeSettings.normalDuration' },
       ], defaultValue: 'normal' },
-      { key: 'seriesRounds', label: 'Rounds', labelKey: 'modeSettings.seriesRounds', type: 'select', options: [
+      { key: 'seriesRounds', label: 'Rounds', labelKey: 'modeSettings.seriesRounds', description: 'Number of rounds — the overall rating totals all rounds', descriptionKey: 'modeSettings.seriesRoundsDesc', type: 'select', options: [
         { value: 1, label: '1 Round', labelKey: 'modeSettings.round1' },
         { value: 3, label: '3 Rounds', labelKey: 'modeSettings.rounds3' },
         { value: 5, label: '5 Rounds', labelKey: 'modeSettings.rounds5' },

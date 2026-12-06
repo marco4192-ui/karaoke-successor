@@ -70,11 +70,10 @@ const PARTY_MODE_INFO: Record<string, PartyModeInfo> = {
     command: 'start_companion_singalong', icon: '\u{1F4F1}', labelKey: 'party.companionSingalong', fallback: 'Companion Singalong',
     color: 'from-emerald-500 to-teal-500', minPlayers: 2, maxPlayers: 8,
     supportsCompanionApp: true, forceInputMode: 'companion', sharedMic: false, deviceAssignmentMode: 'none',
-    settings: [
-      { key: 'minTurnDuration', labelKey: 'modeSettings.minTurnDuration', fallback: 'Min. Runden-Dauer', type: 'slider', min: 5, max: 30, step: 5, defaultValue: 15, unit: 's' },
-      { key: 'maxTurnDuration', labelKey: 'modeSettings.maxTurnDuration', fallback: 'Max. Runden-Dauer', type: 'slider', min: 30, max: 90, step: 5, defaultValue: 45, unit: 's' },
-      { key: 'blinkWarning', labelKey: 'modeSettings.blinkWarning', fallback: 'Blink-Warnung', descKey: 'modeSettings.blinkWarningDesc', descFallback: 'Warnzeit vor Wechsel', type: 'slider', min: 1, max: 5, step: 1, defaultValue: 3, unit: 's' },
-    ],
+    // 2.1 + 2.2 (user request, Mirror): "Min./Max. Runden-Dauer" und
+    // "Blink-Warnung" entfallen — das Spiel bestimmt die Segmentlaengen
+    // selbst (faire Berechnung), die Blink-Vorwarnzeit ist fest auf 2 s.
+    settings: [],
     songSelectionOptions: ['library', 'random', 'vote', 'medley'],
   },
   'medley': {
@@ -82,19 +81,20 @@ const PARTY_MODE_INFO: Record<string, PartyModeInfo> = {
     color: 'from-purple-500 to-pink-500', minPlayers: 2, maxPlayers: 4,
     supportsCompanionApp: true, sharedMic: false, deviceAssignmentMode: 'exclusive',
     settings: [
-      { key: 'playMode', labelKey: 'modeSettings.playMode', fallback: 'Spielmodus', type: 'select',
+      // 3.1 (user request, Mirror): Erklueerungen zu allen Medley-Regeln.
+      { key: 'playMode', labelKey: 'modeSettings.playMode', fallback: 'Spielmodus', descKey: 'modeSettings.playModeDesc', descFallback: 'FFA, Team oder Elimination', type: 'select',
         options: [
           { value: 'ffa', labelKey: 'modeSettings.ffa', fallback: 'FFA (Alle vs Alle)' },
           { value: 'team', labelKey: 'modeSettings.team', fallback: 'Team (1v1 / 2v2)' },
           { value: 'elimination', labelKey: 'modeSettings.elimination', fallback: 'Elimination' },
         ], defaultValue: 'ffa' },
-      { key: 'teamSize', labelKey: 'modeSettings.teamSize', fallback: 'Team-Groesse', type: 'select',
+      { key: 'teamSize', labelKey: 'modeSettings.teamSize', fallback: 'Team-Groesse', descKey: 'modeSettings.teamSizeDesc', descFallback: 'Fuer Team-Modus', type: 'select',
         options: [
           { value: 1, labelKey: 'modeSettings.1v1Snippets', fallback: '1v1 (5 Snippets)' },
           { value: 2, labelKey: 'modeSettings.2v2Snippets', fallback: '2v2 (4 Snippets)' },
         ], defaultValue: 1 },
-      { key: 'snippetDuration', labelKey: 'modeSettings.snippetDuration', fallback: 'Snippet-Dauer', type: 'slider', min: 15, max: 60, step: 5, defaultValue: 30, unit: 's' },
-      { key: 'transitionTime', labelKey: 'modeSettings.transitionTime', fallback: 'Ueberblendzeit', type: 'slider', min: 1, max: 5, step: 1, defaultValue: 3, unit: 's' },
+      { key: 'snippetDuration', labelKey: 'modeSettings.snippetDuration', fallback: 'Snippet-Dauer', descKey: 'modeSettings.snippetDurationDesc', descFallback: 'Laenge jedes Song-Ausschnitts', type: 'slider', min: 15, max: 60, step: 5, defaultValue: 30, unit: 's' },
+      { key: 'transitionTime', labelKey: 'modeSettings.transitionTime', fallback: 'Ueberblendzeit', descKey: 'modeSettings.transitionTimeDesc', descFallback: 'Zeit zwischen Snippets', type: 'slider', min: 1, max: 5, step: 1, defaultValue: 3, unit: 's' },
     ],
     songSelectionOptions: ['random'],
   },
@@ -191,32 +191,39 @@ const PARTY_MODE_INFO: Record<string, PartyModeInfo> = {
     color: 'from-red-600 to-pink-600', minPlayers: 2, maxPlayers: 24,
     supportsCompanionApp: true, sharedMic: false, deviceAssignmentMode: 'exclusive',
     settings: [
-      { key: 'roundDuration', labelKey: 'modeSettings.roundDuration', fallback: 'Runden-Dauer', type: 'slider', min: 30, max: 180, step: 15, defaultValue: 60, unit: 's' },
-      { key: 'finalRoundDuration', labelKey: 'modeSettings.finalRoundDuration', fallback: 'Finale-Dauer', type: 'slider', min: 60, max: 300, step: 30, defaultValue: 120, unit: 's' },
-      { key: 'medleyMode', labelKey: 'modeSettings.medleyMode', fallback: 'Medley-Modus', descKey: 'modeSettings.medleyModeDesc', descFallback: 'Mehrere Song-Snippets pro Runde', type: 'toggle', defaultValue: false },
-      { key: 'grandFinaleBestOf', labelKey: 'modeSettings.grandFinale', fallback: 'Grosses Finale', type: 'select',
+      // 4.1 (user request, Mirror): Erklueerungen zu allen BR-Regeln — und
+      // Sync mit dem Desktop-Setup: der alte "Medley-Modus"-Toggle ist
+      // entfallen (Medley wird ueber die Song-Auswahl gewaehlt), dafuer der
+      // "Eliminations-Show"-Toggle (R99) ergaenzt.
+      { key: 'roundDuration', labelKey: 'modeSettings.brEliminationInterval', fallback: 'Ausscheide-Intervall', descKey: 'modeSettings.brEliminationIntervalDesc', descFallback: 'Der schwaechste Spieler scheidet in diesem Intervall aus (Zufall/Abstimmung); im Medley: Runden-Budget', type: 'slider', min: 30, max: 180, step: 15, defaultValue: 60, unit: 's' },
+      { key: 'finalRoundDuration', labelKey: 'modeSettings.finalRoundDuration', fallback: 'Finale-Dauer', descKey: 'modeSettings.finalRoundDurationDesc', descFallback: 'Laenge der Final-Runde (letztes Duell bzw. Grand-Finale)', type: 'slider', min: 60, max: 300, step: 30, defaultValue: 120, unit: 's' },
+      { key: 'grandFinaleBestOf', labelKey: 'modeSettings.grandFinale', fallback: 'Grosses Finale', descKey: 'modeSettings.grandFinaleDesc', descFallback: 'Format der letzten 2 Spieler', type: 'select',
         options: [
           { value: 1, labelKey: 'modeSettings.normalFinal', fallback: 'Normales Finale' },
           { value: 3, labelKey: 'modeSettings.bestOf3', fallback: 'Best of 3' },
           { value: 5, labelKey: 'modeSettings.bestOf5', fallback: 'Best of 5' },
         ], defaultValue: 1 },
       { key: 'escalatingDifficulty', labelKey: 'modeSettings.escalatingDifficulty', fallback: 'Steigende Schwierigkeit', descKey: 'modeSettings.escalatingDifficultyDesc', descFallback: 'Schwierigkeit steigt alle 3 Runden', type: 'toggle', defaultValue: false },
-      { key: 'shrinkingTimer', labelKey: 'modeSettings.shrinkingTimer', fallback: 'Schrumpfender Timer', type: 'toggle', defaultValue: false },
-      { key: 'noRepeatProtection', labelKey: 'modeSettings.noRepeatProtection', fallback: 'Kein-Wiederholung-Schutz', type: 'toggle', defaultValue: true },
+      { key: 'shrinkingTimer', labelKey: 'modeSettings.shrinkingTimer', fallback: 'Schrumpfender Timer', descKey: 'modeSettings.shrinkingTimerDesc', descFallback: 'Runden werden ueber Zeit kuerzer', type: 'toggle', defaultValue: false },
+      { key: 'noRepeatProtection', labelKey: 'modeSettings.noRepeatProtection', fallback: 'Kein-Wiederholung-Schutz', descKey: 'modeSettings.noRepeatProtectionDesc', descFallback: 'Kuerzlich gespielte Songs verhindern', type: 'toggle', defaultValue: true },
+      { key: 'eliminationAnimation', labelKey: 'modeSettings.eliminationAnimation', fallback: 'Eliminations-Show', descKey: 'modeSettings.eliminationAnimationDesc', descFallback: 'Dramatische Kamera- und Gefahrenzonen-Effekte beim Eliminations-Countdown', type: 'toggle', defaultValue: true },
     ],
-    songSelectionOptions: ['random', 'vote'],
+    songSelectionOptions: ['random', 'vote', 'medley'],
   },
   'rate-my-song': {
     command: 'start_rate_my_song', icon: '\u{2B50}', labelKey: 'party.rateMySongTitle', fallback: 'Rate My Song',
     color: 'from-amber-500 to-orange-500', minPlayers: 1, maxPlayers: 2,
     supportsCompanionApp: true, sharedMic: false, deviceAssignmentMode: 'flexible',
     settings: [
-      { key: 'duration', labelKey: 'modeSettings.duration', fallback: 'Dauer', type: 'select',
+      // 5.1 (user request, Mirror): Erklueerungen zu allen RMS-Regeln — plus
+      // Sync mit dem Desktop: 'vote' als Song-Auswahl und der "Duett statt
+      // Duell"-Toggle (R102) ergaenzt.
+      { key: 'duration', labelKey: 'modeSettings.duration', fallback: 'Dauer', descKey: 'modeSettings.durationDesc', descFallback: 'Dauer jeder Performance: 60 Sekunden oder der komplette Song', type: 'select',
         options: [
           { value: 'short', labelKey: 'modeSettings.short60s', fallback: 'Kurz (60s)' },
           { value: 'normal', labelKey: 'modeSettings.normalDuration', fallback: 'Normal' },
         ], defaultValue: 'normal' },
-      { key: 'seriesRounds', labelKey: 'modeSettings.seriesRounds', fallback: 'Runden', type: 'select',
+      { key: 'seriesRounds', labelKey: 'modeSettings.seriesRounds', fallback: 'Runden', descKey: 'modeSettings.seriesRoundsDesc', descFallback: 'Anzahl der Runden — die Gesamtwertung summiert alle Runden', type: 'select',
         options: [
           { value: 1, labelKey: 'modeSettings.round1', fallback: '1 Runde' },
           { value: 3, labelKey: 'modeSettings.rounds3', fallback: '3 Runden' },
@@ -226,8 +233,9 @@ const PARTY_MODE_INFO: Record<string, PartyModeInfo> = {
       { key: 'categoriesEnabled', labelKey: 'modeSettings.categories', fallback: 'Kategorien', descKey: 'modeSettings.categoriesDesc', descFallback: '4 Bewertungskategorien', type: 'toggle', defaultValue: true },
       { key: 'challengesEnabled', labelKey: 'modeSettings.challenges', fallback: 'Challenges', descKey: 'modeSettings.challengesDesc', descFallback: 'Zufaellige Challenges vor jeder Runde', type: 'toggle', defaultValue: false },
       { key: 'bettingEnabled', labelKey: 'modeSettings.betting', fallback: 'Wetten', descKey: 'modeSettings.bettingDesc', descFallback: 'Publikum kann Punkte tippen', type: 'toggle', defaultValue: false },
+      { key: 'duetMode', labelKey: 'modeSettings.rmsDuetMode', fallback: 'Duett statt Duell', descKey: 'modeSettings.rmsDuetModeDesc', descFallback: 'Zusammen als Team singen statt gegeneinander', type: 'toggle', defaultValue: false },
     ],
-    songSelectionOptions: ['library', 'random'],
+    songSelectionOptions: ['library', 'random', 'vote'],
   },
 };
 
@@ -1122,7 +1130,13 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
               {modeInfo.settings.map((setting) => {
                 const currentValue = settings[setting.key] ?? setting.defaultValue;
                 const sLabel = t(setting.labelKey);
-                const sDesc = setting.descKey ? t(setting.descKey) : null;
+                // 6 (user request, Mirror): Slider-Regeln zeigen jetzt ihre
+                // Erkluerung (bisher nur Select/Toggle); {n}-Platzhalter in
+                // Beschreibungen werden mit dem aktuellen Wert befuellt.
+                const sDescRaw = setting.descKey ? t(setting.descKey) : null;
+                const sDesc = sDescRaw && sDescRaw.includes('{n}')
+                  ? sDescRaw.replace('{n}', String(currentValue))
+                  : sDescRaw;
 
                 if (setting.type === 'select' && setting.options) {
                   return (
@@ -1162,6 +1176,7 @@ export function MirrorPartySetupLite({ gameState, onSendDesktopCommand, availabl
                         <span className="text-sm font-medium text-white">{sLabel}</span>
                         <span className="text-xs font-mono text-cyan-400">{currentValue}{setting.unit || ''}</span>
                       </div>
+                      {sDesc ? <p className="text-[11px] text-white/30 mb-2">{sDesc}</p> : null}
                       <DragSlider
                         value={Number(currentValue)}
                         min={setting.min}

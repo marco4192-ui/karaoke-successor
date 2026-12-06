@@ -36,7 +36,9 @@ export interface CptmSettings {
 export const DEFAULT_CPTM_SETTINGS: CptmSettings = {
   difficulty: 'medium',
   segmentDuration: 30,
-  blinkWarning: 3,
+  // 2.2 (user request): Blink-Vorwarnzeit ist kein Setup-Regler mehr —
+  // fest auf 2 Sekunden fixiert.
+  blinkWarning: 2,
 };
 
 export type GamePhase = 'intro' | 'countdown' | 'playing' | 'song-results' | 'series-results';

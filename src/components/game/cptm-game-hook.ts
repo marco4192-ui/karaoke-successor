@@ -23,8 +23,9 @@ import { usePtmMedley } from './use-ptm-medley';
 
 // ===================== CONSTANTS =====================
 
-/** Default lead time in seconds before segment end to start blink warning */
-const DEFAULT_BLINK_LEAD_TIME = 3;
+/** Default lead time in seconds before segment end to start blink warning.
+ *  2.2 (user request): fest auf 2 Sekunden — der Setup-Regler wurde entfernt. */
+const DEFAULT_BLINK_LEAD_TIME = 2;
 
 // ===================== HOOK INTERFACES =====================
 

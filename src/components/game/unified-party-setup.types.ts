@@ -149,10 +149,11 @@ export interface PassTheMicSettings extends BaseModeSettings {
   sharedMicName?: string | null;
 }
 
-/** Companion Sing-Along (powered by CPTM segment engine) */
+/** Companion Sing-Along (powered by CPTM segment engine) — 2.1/2.2 (user
+ *  request): Min./Max. Runden-Dauer ENTFERNT (Segmentlängen bestimmt das
+ *  Spiel selbst); blinkWarning bleibt als optionaler Typ existent, wird
+ *  aber fest auf 2 s gesetzt (kein Setup-Regler mehr). */
 export interface CompanionSingAlongSettings extends BaseModeSettings {
-  minTurnDuration?: number;
-  maxTurnDuration?: number;
   blinkWarning?: number;
 }
 

@@ -59,7 +59,12 @@ export function PlayerGrid({
           {t('unifiedSetup.playerSelectionCount').replace('{n}', String(selectedPlayers.length)).replace('{m}', String(config.maxPlayers))}
           {showConnectionStatus && (
             <span className="text-xs text-white/40 font-normal ml-2">
-              {t('unifiedSetup.micPlayersCompanion')}
+              {/* 2.4 (user request): Companion-only-Modi (CPTM) zeigen nur den
+                  Companion-Hinweis — "Mikrofon-Spieler" ergibt dort keinen
+                  Sinn, gesungen wird ausschließlich per App. */}
+              {config.forceInputMode === 'companion'
+                ? t('unifiedSetup.companionPlayersOnly')
+                : t('unifiedSetup.micPlayersCompanion')}
             </span>
           )}
         </CardTitle>

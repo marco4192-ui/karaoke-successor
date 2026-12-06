@@ -76,6 +76,9 @@ function toCptmPlayers(players: { id: string; name: string; avatar?: string; col
 function toCptmSettings(s: { difficulty?: import('@/types/game').Difficulty; blinkWarning?: number }): CptmSettings {
   return {
     difficulty: s.difficulty ?? 'medium',
-    blinkWarning: s.blinkWarning ?? 3,
+    // 2.2 (user request): Blink-Warnung fest auf 2 s — der Setup-Regler
+    // wurde entfernt (kein UI-Zugriff mehr, alte Mirror-Pushes mit eigenem
+    // Wert werden ignoriert).
+    blinkWarning: 2,
   };
 }

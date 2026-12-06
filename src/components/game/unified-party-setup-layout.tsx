@@ -23,15 +23,27 @@ function SettingControl({
 }) {
   const { t } = useTranslation();
   const label = setting.labelKey ? t(setting.labelKey) : setting.label;
-  const description = setting.descriptionKey ? t(setting.descriptionKey) : setting.description;
+  const rawDescription = setting.descriptionKey ? t(setting.descriptionKey) : setting.description;
+  // 6 (user request): einheitliche Typografie über ALLE Setups —
+  // Unterpunkt-Überschrift größer & weiß (wie "Dynamische Schwierigkeit"),
+  // Erklärung darunter kleiner. Descriptions mit {n}-Platzhalter (z. B.
+  // brEliminationIntervalDesc) bekommen den aktuellen Wert eingesetzt,
+  // statt den Platzhalter roh anzuzeigen.
+  const description = rawDescription && rawDescription.includes('{n}')
+    ? rawDescription.replace('{n}', String(value))
+    : rawDescription;
 
   switch (setting.type) {
     case 'slider':
       return (
         <div className="space-y-2">
-          <label className="text-sm text-white/60 block">
-            {label}: {value}{setting.unit || ''}
-          </label>
+          <div className="flex items-baseline justify-between gap-3">
+            <label className="text-base font-medium text-white block">{label}</label>
+            <span className="text-sm text-cyan-400 font-semibold tabular-nums">
+              {value}{setting.unit || ''}
+            </span>
+          </div>
+          {description && <p className="text-sm text-white/60">{description}</p>}
           <input
             type="range" min={setting.min} max={setting.max} step={setting.step}
             value={typeof value === 'boolean' ? (value ? 1 : 0) : value}
@@ -51,7 +63,7 @@ function SettingControl({
               Label (wie die Buttons der Select-Optionen darunter) statt am
               rechten Rand — übersichtlicher. */}
           <div className="flex items-center gap-3 flex-wrap">
-            <label className="font-medium">{label}</label>
+            <label className="text-base font-medium text-white">{label}</label>
             <Button
               variant={value ? 'default' : 'outline'}
               size="sm"
@@ -67,7 +79,7 @@ function SettingControl({
     case 'select':
       return (
         <div className="space-y-2">
-          <label className="text-sm text-white/60 block">{label}</label>
+          <label className="text-base font-medium text-white block">{label}</label>
           {/* 3.2.2 (user request): kurze Erklärung auch bei Auswahl-Regeln —
               bisher wurden descriptions nur bei Toggles gerendert. */}
           {description && <p className="text-sm text-white/60">{description}</p>}
@@ -228,8 +240,10 @@ export function SettingsPanel({
   onDifficultyChange: (_d: Difficulty) => void;
 }) {
   const { t } = useTranslation();
-  if (config.settings.length === 0) return null;
-
+  // 1.1 (user request): der Difficulty-Regler wird jetzt IMMER gerendert —
+  // vorher kehrte das Panel bei modes ohne Extra-Einstellungen (Pass the
+  // Mic) früh mit null zurück und die Schwierigkeit fehlte komplett im
+  // Setup, obwohl sie Teil des Start-Ergebnisses ist.
   return (
     <Card className="bg-white/5 border-white/10 mb-6">
       <CardHeader>
@@ -239,8 +253,8 @@ export function SettingsPanel({
         {config.settings.map(s => (
           <SettingControl key={s.key} setting={s} value={settings[s.key]} onChange={onSettingChange} />
         ))}
-        <div className="pt-4 border-t border-white/10">
-          <label className="text-sm text-white/60 mb-2 block">{t('unifiedSetup.difficulty')}</label>
+        <div className={config.settings.length > 0 ? 'pt-4 border-t border-white/10' : undefined}>
+          <label className="text-base font-medium text-white mb-2 block">{t('unifiedSetup.difficulty')}</label>
           <div className="flex gap-2">
             {(['easy', 'medium', 'hard'] as Difficulty[]).map(diff => (
               <Button
