@@ -175,7 +175,9 @@ export const PARTY_GAME_CONFIGS: Record<string, PartyGameConfig> = {
     mode: 'blind',
     title: 'Blind Karaoke',
     icon: '🙈',
-    description: 'Musical passages go blind! Solo, Co-op, or Competitive.',
+    // Wave-3 (user request 2.1): cooperative play does NOT exist in this mode —
+    // sub-heading now reads "Solo or Competitive" only.
+    description: 'Musical passages go blind! Solo or Competitive.',
     titleKey: 'gameModes.blind.title',
     descriptionKey: 'gameModes.blind.description',
     extendedDescriptionKey: 'blind',
@@ -183,13 +185,16 @@ export const PARTY_GAME_CONFIGS: Record<string, PartyGameConfig> = {
     minPlayers: 1,
     maxPlayers: 4,
     settings: [
-      { key: 'blindFrequency', label: 'Blind Frequency', description: 'How often passages go blind', labelKey: 'modeSettings.blindFrequency', descriptionKey: 'modeSettings.blindFrequencyDesc', type: 'select', options: [
+      // Wave-3 (user request 1.2/2.2): precise explanations — what each setting
+      // actually changes (share of passages, first verse always visible,
+      // 70%→150% escalating curve, Swiss pairing, reveal behaviour).
+      { key: 'blindFrequency', label: 'Blind Frequency', description: 'Share of passages (verse/chorus/bridge) sung without note help — the first verse always stays visible', labelKey: 'modeSettings.blindFrequency', descriptionKey: 'modeSettings.blindFrequencyDesc', type: 'select', options: [
         { value: 'light', label: 'Light (15%)', labelKey: 'modeSettings.blindLight' }, { value: 'normal', label: 'Normal (30%)', labelKey: 'modeSettings.blindNormal' },
         { value: 'hard', label: 'Hard (60%)', labelKey: 'modeSettings.blindHard' }, { value: 'insane', label: 'Insane (90%)', labelKey: 'modeSettings.blindInsane' },
       ], defaultValue: 'normal' },
-      { key: 'hardcore', label: 'Hardcore Mode', description: 'Text hidden when notes visible, and vice versa', labelKey: 'modeSettings.hardcoreMode', descriptionKey: 'modeSettings.hardcoreModeDesc', type: 'toggle', defaultValue: false },
-      { key: 'escalating', label: 'Escalating', description: 'Frequency increases each round', labelKey: 'modeSettings.escalating', descriptionKey: 'modeSettings.escalatingDesc', type: 'toggle', defaultValue: false },
-      { key: 'bestOf', label: 'Best of', description: 'Number of rounds per player', labelKey: 'modeSettings.bestOf', descriptionKey: 'modeSettings.bestOfDesc', type: 'select', options: [
+      { key: 'hardcore', label: 'Hardcore Mode', description: 'Flips the blind rule: while the notes are visible the text is hidden — and vice versa. Text and notes are never visible at the same time', labelKey: 'modeSettings.hardcoreMode', descriptionKey: 'modeSettings.hardcoreModeDesc', type: 'toggle', defaultValue: false },
+      { key: 'escalating', label: 'Escalating', description: 'Frequency grows per round: from 70% of the set value in round 1 up to 150% in the final round', labelKey: 'modeSettings.escalating', descriptionKey: 'modeSettings.escalatingDesc', type: 'toggle', defaultValue: false },
+      { key: 'bestOf', label: 'Best of', description: 'Rounds each player sings — in competitive mode the Swiss system pairs players with similar scores, in solo mode the total score counts', labelKey: 'modeSettings.bestOf', descriptionKey: 'modeSettings.bestOfDesc', type: 'select', options: [
         { value: 1, label: '1 Round', labelKey: 'modeSettings.1Round' }, { value: 3, label: 'Best of 3', labelKey: 'modeSettings.bestOf3' },
         { value: 5, label: 'Best of 5', labelKey: 'modeSettings.bestOf5' }, { value: 7, label: 'Best of 7', labelKey: 'modeSettings.bestOf7' },
       ], defaultValue: 3 },
@@ -202,7 +207,9 @@ export const PARTY_GAME_CONFIGS: Record<string, PartyGameConfig> = {
     mode: 'missing-words',
     title: 'Missing Words',
     icon: '📝',
-    description: 'Words or passages disappear! Solo, Co-op, or Competitive.',
+    // Wave-3 (user request 1.1): cooperative play does NOT exist in this mode —
+    // sub-heading now reads "Solo or Competitive" only.
+    description: 'Words or passages disappear! Solo or Competitive.',
     titleKey: 'gameModes.missingWords.title',
     descriptionKey: 'gameModes.missingWords.description',
     extendedDescriptionKey: 'missingWords',
@@ -210,16 +217,16 @@ export const PARTY_GAME_CONFIGS: Record<string, PartyGameConfig> = {
     minPlayers: 1,
     maxPlayers: 4,
     settings: [
-      { key: 'missingWordFrequency', label: 'Missing Words Frequency', description: 'How much text is hidden', labelKey: 'modeSettings.missingWordFrequency', descriptionKey: 'modeSettings.missingWordFrequencyDesc', type: 'select', options: [
+      { key: 'missingWordFrequency', label: 'Missing Words Frequency', description: 'Share of the lyrics that gets hidden — the first verse always stays visible. Higher values mean more gaps to fill from memory', labelKey: 'modeSettings.missingWordFrequency', descriptionKey: 'modeSettings.missingWordFrequencyDesc', type: 'select', options: [
         { value: 'light', label: 'Light (15%)', labelKey: 'modeSettings.mwLight' }, { value: 'normal', label: 'Normal (30%)', labelKey: 'modeSettings.mwNormal' },
         { value: 'hard', label: 'Hard (60%)', labelKey: 'modeSettings.mwHard' }, { value: 'insane', label: 'Insane (90%)', labelKey: 'modeSettings.mwInsane' },
       ], defaultValue: 'normal' },
-      { key: 'granularity', label: 'Hiding Mode', description: 'Words, passages, or both', labelKey: 'modeSettings.missingGranularity', descriptionKey: 'modeSettings.missingGranularityDesc', type: 'select', options: [
+      { key: 'granularity', label: 'Hiding Mode', description: 'Words: scattered single words vanish. Passages: complete sections vanish. Both: a mix of both', labelKey: 'modeSettings.missingGranularity', descriptionKey: 'modeSettings.missingGranularityDesc', type: 'select', options: [
         { value: 'word', label: 'Words', labelKey: 'modeSettings.mwWords' }, { value: 'passage', label: 'Passages', labelKey: 'modeSettings.mwPassages' }, { value: 'both', label: 'Both', labelKey: 'modeSettings.mwBoth' },
       ], defaultValue: 'passage' },
-      { key: 'hardcoreMissingWords', label: 'Hardcore Mode', description: 'Hidden words stay hidden until song ends', labelKey: 'modeSettings.mwHardcoreMode', descriptionKey: 'modeSettings.mwHardcoreModeDesc', type: 'toggle', defaultValue: false },
-      { key: 'escalating', label: 'Escalating', description: 'Frequency increases each round', labelKey: 'modeSettings.mwEscalating', descriptionKey: 'modeSettings.mwEscalatingDesc', type: 'toggle', defaultValue: false },
-      { key: 'bestOf', label: 'Best of', description: 'Number of rounds per player', labelKey: 'modeSettings.bestOf', descriptionKey: 'modeSettings.bestOfDesc', type: 'select', options: [
+      { key: 'hardcoreMissingWords', label: 'Hardcore Mode', description: 'Normally a hidden word appears once you sang it — here the gap stays invisible until the song ends', labelKey: 'modeSettings.mwHardcoreMode', descriptionKey: 'modeSettings.mwHardcoreModeDesc', type: 'toggle', defaultValue: false },
+      { key: 'escalating', label: 'Escalating', description: 'Frequency grows per round: from 70% of the set value in round 1 up to 150% in the final round', labelKey: 'modeSettings.mwEscalating', descriptionKey: 'modeSettings.mwEscalatingDesc', type: 'toggle', defaultValue: false },
+      { key: 'bestOf', label: 'Best of', description: 'Rounds each player sings — in competitive mode the Swiss system pairs players with similar scores, in solo mode the total score counts', labelKey: 'modeSettings.bestOf', descriptionKey: 'modeSettings.bestOfDesc', type: 'select', options: [
         { value: 1, label: '1 Round', labelKey: 'modeSettings.1Round' }, { value: 3, label: 'Best of 3', labelKey: 'modeSettings.bestOf3' },
         { value: 5, label: 'Best of 5', labelKey: 'modeSettings.bestOf5' }, { value: 7, label: 'Best of 7', labelKey: 'modeSettings.bestOf7' },
       ], defaultValue: 3 },
