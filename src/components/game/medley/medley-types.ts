@@ -107,6 +107,11 @@ export const VOICE_MODIFIERS: VoiceModifierDef[] = [
   { id: 'acapella', labelKey: 'medley.acapella', icon: '🎤', descriptionKey: 'medley.acapellaDesc', playbackRate: 1.0 },
 ];
 
+/** R140: transition time between snippets is FIXED at 2 seconds (user
+ * request 1) — the "Übergangszeit" setup slider was removed; the game hook
+ * applies this constant regardless of any pushed legacy settings value. */
+export const MEDLEY_TRANSITION_TIME = 2;
+
 export interface MedleySettings {
   playMode: MedleyPlayMode;
   teamSize: TeamSize;
@@ -117,7 +122,9 @@ export interface MedleySettings {
   genre?: string;
   /** Optional language filter for random song selection */
   language?: string;
-  /** Transition time between snippets in seconds */
+  /** Transition time between snippets in seconds — R140: FIXED at 2 s
+   * (user request); medley-game-hook hardcodes this value, the setup slider
+   * was removed. Field kept for settings-object compatibility. */
   transitionTime: number;
   /** Feature #9: Dynamically ramp difficulty from easy → hard across snippets */
   dynamicDifficulty: boolean;
@@ -140,7 +147,7 @@ export function getDefaultSettings(mode: MedleyPlayMode, teamSize: TeamSize): Me
     snippetDuration: 30,
     snippetCount,
     difficulty: 'medium',
-    transitionTime: 3,
+    transitionTime: MEDLEY_TRANSITION_TIME,
     dynamicDifficulty: false,
     modifiersEnabled: false,
     mysteryMode: false,

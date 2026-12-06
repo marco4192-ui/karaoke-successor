@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 import type { Note } from '@/types/game';
 import { NoteBlock } from './note-block';
 import { LyricTrack } from './lyric-track';
-import { Play, Pause, ZoomIn, ZoomOut, RotateCcw, SkipBack, SkipForward, Gauge, Magnet, Columns2, Info, X } from 'lucide-react';
+import { Play, Pause, ZoomIn, ZoomOut, RotateCcw, SkipBack, SkipForward, Gauge, Magnet, Columns2, Info, Star, X } from 'lucide-react';
 import { EDITOR_PLAYBACK_RATES } from '@/hooks/use-editor-playback';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
@@ -128,6 +128,19 @@ export function Timeline({
     () => allNotes.some(n => n.player === 'P1' || n.player === 'P2' || n.player === 'P4' || n.player === 'P8'),
     [allNotes],
   );
+  // ── Golden notes coverage (R140, user request 4) ──
+  // Live stat: allNotes re-derives from song.lyrics on EVERY note add /
+  // remove / type change, so the coverage updates just-in-time. "Optimal"
+  // is the user-defined band of 5–10% of the total ticks.
+  const goldenNotesStat = useMemo(() => {
+    const total = allNotes.length;
+    const golden = allNotes.reduce((acc, n) => (n.isGolden ? acc + 1 : acc), 0);
+    const pct = total > 0 ? (golden / total) * 100 : 0;
+    const optimalMin = Math.max(1, Math.ceil(total * 0.05));
+    const optimalMax = Math.max(optimalMin, Math.floor(total * 0.1));
+    const status: 'low' | 'ok' | 'high' = pct < 5 ? 'low' : pct <= 10 ? 'ok' : 'high';
+    return { total, golden, pct, optimalMin, optimalMax, status };
+  }, [allNotes]);
   // Voices present in the song, in singing order (P1, P2, P4=3rd, P8=4th)
   const presentVoices = useMemo(() => {
     const voices: Array<'P1' | 'P2' | 'P4' | 'P8'> = [];
@@ -1009,8 +1022,8 @@ export function Timeline({
           data-testid="editor-note-details-band"
         >
           <div className="h-full flex flex-col px-3 py-2 min-w-0">
-            {/* Header row: title + selection count */}
-            <div className="flex items-center gap-2 shrink-0 min-w-0">
+            {/* Header row: title + selection count + golden-notes coverage */}
+            <div className="flex flex-wrap items-center gap-2 shrink-0 min-w-0">
               <h3 className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5 shrink-0">
                 <Info className="w-3 h-3 text-cyan-400" aria-hidden />
                 {t('editor.noteDetails.title')}
@@ -1023,6 +1036,41 @@ export function Timeline({
                   {t('editor.noteDetails.selectedCount').replace('{count}', String(multiSelectCount))}
                 </span>
               )}
+              {/* Golden notes coverage (R140, user request 4): ticks + % of
+                  golden notes plus the optimal recommendation (5–10% of
+                  ticks) — updates just-in-time with every note edit. */}
+              <div
+                className="ml-auto flex items-center gap-1.5 shrink-0"
+                title={`${t(`editor.noteDetails.goldenStatus${goldenNotesStat.status === 'low' ? 'Low' : goldenNotesStat.status === 'ok' ? 'Ok' : 'High'}`)} · ${t('editor.noteDetails.goldenOptimal')
+                  .replace('{min}', String(goldenNotesStat.optimalMin))
+                  .replace('{max}', String(goldenNotesStat.optimalMax))}`}
+                data-testid="editor-golden-notes-stat"
+              >
+                <Star
+                  className={cn(
+                    'w-3 h-3',
+                    goldenNotesStat.status === 'ok' ? 'text-amber-400' : goldenNotesStat.status === 'low' ? 'text-amber-400/60' : 'text-rose-400',
+                  )}
+                  aria-hidden
+                />
+                <span
+                  className={cn(
+                    'text-[10px] font-mono font-semibold whitespace-nowrap tabular-nums',
+                    goldenNotesStat.status === 'ok' ? 'text-emerald-300' : goldenNotesStat.status === 'low' ? 'text-amber-300/80' : 'text-rose-300',
+                  )}
+                  data-testid="editor-golden-notes-stat-value"
+                >
+                  {t('editor.noteDetails.goldenStat')
+                    .replace('{golden}', String(goldenNotesStat.golden))
+                    .replace('{total}', String(goldenNotesStat.total))
+                    .replace('{pct}', goldenNotesStat.total > 0 ? goldenNotesStat.pct.toFixed(1) : '0.0')}
+                </span>
+                <span className="text-[10px] text-slate-500 whitespace-nowrap">
+                  {t('editor.noteDetails.goldenOptimal')
+                    .replace('{min}', String(goldenNotesStat.optimalMin))
+                    .replace('{max}', String(goldenNotesStat.optimalMax))}
+                </span>
+              </div>
             </div>
 
             {selectedDetailNote ? (

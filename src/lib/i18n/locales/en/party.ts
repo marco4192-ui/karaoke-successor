@@ -619,7 +619,7 @@ export const partyTranslations = {
     hardcoreMode: 'Hardcore Mode',
     hardcoreModeDesc: 'Flips the blind rule: while the notes are visible the text is hidden — and vice versa. Text and notes are never visible at the same time',
     escalating: 'Escalating',
-    escalatingDesc: 'Frequency grows per round: from 70% of the set value in round 1 up to 150% in the final round',
+    escalatingDesc: 'Frequency grows per round: from 70% of the set value in round 1 up to 150% in the final round. The result is capped at 95% — the first passage always stays visible, so the text never disappears completely',
     '1Round': '1 Round',
     bestOf7: 'Best of 7',
     // Missing Words
@@ -633,7 +633,7 @@ export const partyTranslations = {
     mwHardcoreMode: 'Hardcore Mode',
     mwHardcoreModeDesc: 'Normally a hidden word appears once you sang it — here the gap stays invisible until the song ends',
     mwEscalating: 'Escalating',
-    mwEscalatingDesc: 'Frequency grows per round: from 70% of the set value in round 1 up to 150% in the final round',
+    mwEscalatingDesc: 'Frequency grows per round: from 70% of the set value in round 1 up to 150% in the final round. The result is capped at 95% — the first passage always stays visible, so the text never disappears completely',
     // Rate My Song
     duration: 'Duration',
     short60s: 'Short (60s)',

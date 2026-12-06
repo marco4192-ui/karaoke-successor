@@ -157,13 +157,13 @@ export interface CompanionSingAlongSettings extends BaseModeSettings {
   blinkWarning?: number;
 }
 
-/** Medley Contest */
+/** Medley Contest — R140 (user request 1): transitionTime field REMOVED; the
+ * snippet transition is fixed at 2 s (MEDLEY_TRANSITION_TIME, medley-types.ts). */
 export interface MedleyModeSettings extends BaseModeSettings {
   playMode?: 'ffa' | 'team' | 'elimination';
   teamSize?: 1 | 2;
   snippetCount?: number;
   snippetDuration?: number;
-  transitionTime?: number;
 }
 
 /** Tournament */

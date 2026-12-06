@@ -868,6 +868,11 @@ export const libraryTranslations = {
       rap: 'Rap',
       freestyleHint: 'Freestyle: pitch doesn\u2019t matter — any sound counts',
       rapHint: 'Rap: timing counts, pitch ignored',
+      goldenStat: 'Golden notes: {golden}/{total} ticks ({pct}%)',
+      goldenOptimal: 'Optimal: {min}–{max} ticks (5–10%)',
+      goldenStatusLow: 'Below the optimal range (under 5%) — add a few more golden notes',
+      goldenStatusOk: 'Within the optimal range of 5–10%',
+      goldenStatusHigh: 'Above the optimal range (over 10%) — too many golden notes',
     },
     // The five UltraStar note types (: * F R G)
     noteType: {

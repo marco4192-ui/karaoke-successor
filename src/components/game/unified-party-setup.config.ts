@@ -66,7 +66,10 @@ export const PARTY_GAME_CONFIGS: Record<string, PartyGameConfig> = {
         { value: 2, label: '2v2 (4 Snippets)', labelKey: 'modeSettings.2v2Snippets' },
       ], defaultValue: 1 },
       { key: 'snippetDuration', label: 'Snippet Duration', labelKey: 'modeSettings.snippetDuration', description: 'Length of each individual song snippet', descriptionKey: 'modeSettings.snippetDurationDesc', type: 'slider', min: 15, max: 60, step: 5, defaultValue: 30, unit: 's' },
-      { key: 'transitionTime', label: 'Transition Time', description: 'Time between snippets', labelKey: 'modeSettings.transitionTime', descriptionKey: 'modeSettings.transitionTimeDesc', type: 'slider', min: 1, max: 5, step: 1, defaultValue: 3, unit: 's' },
+      // R140 (user request 1): "Transition Time" setting REMOVED — the
+      // transition between snippets is FIXED at 2 seconds
+      // (MEDLEY_TRANSITION_TIME in medley-types.ts; medley-game-hook sets it
+      // hard, pushed setup values with a custom transitionTime are ignored).
     ],
     songSelectionOptions: ['random'],
     supportsCompanionApp: true,

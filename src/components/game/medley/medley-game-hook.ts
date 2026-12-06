@@ -26,10 +26,11 @@ import { calculateScoringMetadata, evaluateTick, type TickNoteKind, type Scoring
 import { useGameSettings } from '@/hooks/use-game-settings';
 import type { Note, LyricLine, PitchDetectionResult, Song, Difficulty } from '@/types/game';
 import { EMPTY_PLAYER_SCORE, isFreestyleNote } from '@/types/game';
-import type {
-  MedleyPlayer, MedleySong, MedleySettings, SnippetMatchup,
-  MedleyGamePhase, MedleyRoundResult, MedleyScoringEvent,
-  VoiceModifier, MedleyHighlight, TeamBonusResult,
+import {
+  MEDLEY_TRANSITION_TIME,
+  type MedleyPlayer, type MedleySong, type MedleySettings, type SnippetMatchup,
+  type MedleyGamePhase, type MedleyRoundResult, type MedleyScoringEvent,
+  type VoiceModifier, type MedleyHighlight, type TeamBonusResult,
 } from './medley-types';
 import { getDynamicDifficulty } from './medley-scoring';
 import { setMedleySyncSnapshot, clearMedleySyncSnapshot, type MedleySyncMatchup } from '@/lib/game/medley-sync';
@@ -1018,7 +1019,10 @@ export function useMedleyGame({
   // SAME short countdown before advancing.
   useEffect(() => {
     if (phase !== 'transition') return;
-    const transitionTime = Math.max(0, settings.transitionTime ?? 3);
+    // R140 (user request 1): transition time is FIXED at 2 s — legacy setup
+    // values in settings.transitionTime (pre-R140 pushes) are deliberately
+    // ignored so every game uses the same fair pause.
+    const transitionTime = MEDLEY_TRANSITION_TIME;
     let count = transitionTime;
     // React-Compiler (set-state-in-effect): der reine Anzeige-Zähler startet
     // im Microtask; die Countdown-Logik unten läuft ohnehin im Interval.

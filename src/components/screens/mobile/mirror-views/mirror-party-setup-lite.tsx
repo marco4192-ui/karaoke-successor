@@ -94,7 +94,9 @@ const PARTY_MODE_INFO: Record<string, PartyModeInfo> = {
           { value: 2, labelKey: 'modeSettings.2v2Snippets', fallback: '2v2 (4 Snippets)' },
         ], defaultValue: 1 },
       { key: 'snippetDuration', labelKey: 'modeSettings.snippetDuration', fallback: 'Snippet-Dauer', descKey: 'modeSettings.snippetDurationDesc', descFallback: 'Laenge jedes Song-Ausschnitts', type: 'slider', min: 15, max: 60, step: 5, defaultValue: 30, unit: 's' },
-      { key: 'transitionTime', labelKey: 'modeSettings.transitionTime', fallback: 'Ueberblendzeit', descKey: 'modeSettings.transitionTimeDesc', descFallback: 'Zeit zwischen Snippets', type: 'slider', min: 1, max: 5, step: 1, defaultValue: 3, unit: 's' },
+      // R140 (user request 1): "Ueberblendzeit"-Regler ENTFERNT — die
+      // Übergangszeit ist fest auf 2 s fixiert (MEDLEY_TRANSITION_TIME,
+      // medley-types.ts); Desktop- und Mirror-Setup sind synchron.
     ],
     songSelectionOptions: ['random'],
   },

@@ -829,6 +829,11 @@ editor: {
     rap: 'Rap',
     freestyleHint: 'Freestyle: Tonhöhe egal — Geräusche genügen',
     rapHint: 'Rap: Timing zählt, Tonhöhe egal',
+    goldenStat: 'Goldene Noten: {golden}/{total} Ticks ({pct} %)',
+    goldenOptimal: 'Optimal: {min}–{max} Ticks (5–10 %)',
+    goldenStatusLow: 'Unter dem Optimalbereich (unter 5 %) — ein paar goldene Noten hinzufügen',
+    goldenStatusOk: 'Im Optimalbereich von 5–10 %',
+    goldenStatusHigh: 'Über dem Optimalbereich (über 10 %) — zu viele goldene Noten',
   },
   // The five UltraStar note types (: * F R G)
   noteType: {

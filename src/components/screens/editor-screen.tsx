@@ -390,7 +390,9 @@ export function EditorScreen({ onBack }: { onBack: () => void }) {
               <h1 className="text-3xl font-bold mb-2">{t('editor.title')}</h1>
               <p className="text-white/60">{t('editor.subtitle')}</p>
             </div>
-            <div className="flex gap-2">
+            {/* Header buttons — wrap on narrow screens (R140, same overflow
+                guard as the filter row) */}
+            <div className="flex flex-wrap gap-2">
               <Button
                 onClick={refreshSongsWithReconcile}
                 variant="outline"
@@ -434,8 +436,10 @@ export function EditorScreen({ onBack }: { onBack: () => void }) {
               </svg>
             </div>
 
-            {/* Filter Buttons - Only for no-genre and no-language */}
-            <div className="flex gap-2">
+            {/* Filter Buttons - Only for no-genre and no-language
+                R140 (user request 3): flex-wrap — on narrow screens the filter
+                buttons wrap to the next line instead of overflowing the edge. */}
+            <div className="flex flex-wrap gap-2">
               <Button
                 onClick={() => setFilterMode(filterMode === 'no-genre' ? 'all' : 'no-genre')}
                 variant={filterMode === 'no-genre' ? 'default' : 'outline'}
