@@ -1556,3 +1556,69 @@ Vier Sonden-Runden (21 getestete Formen; wichtige methodische Korrektur: Sonden-
 TSC 0 · **Lint: `react-hooks/refs` 144 → 0 — die Regel ist Projekt-weit eliminiert (R-Reihe: 534→530→144→0)**; Projekt-Gesamt 372 → 225 Warnungen, 0 Errors; keine einzige NEUE Warnung einer anderen Regel (set-state-in-effect 105 unverändert, exhaustive-deps 97→90 nur durch entfernte Disables, immutability/preserve-manual-memoization unverändert). vitest 294/294 (inkl. i18n-Parität). Browser-E2E (agent-browser, Profil CleanTester per localStorage + „Lint Test Song" mit 6-s-WAV-Data-URL): **Jukebox** komplett — Start → WAV-Wiedergabe (t=1.4 s, Anzeige 0:01) → Pause-Toggle über togglePlayPause (liest den effect-gespiegelten currentSongRef) → natürliches Ende; Regressionstest gegen den Originalcode via git-stash: DERSELBE post-Ende-Zustand (ein-Song-Wrap friert in beiden Versionen identisch — Sandbox-Verhalten, kein R136-Artefakt). **GameScreen** komplett ×2 — Mount → Autostart → HUD-Uhr läuft (0:04→0:05) → Note-Highway rendert Noten-Elemente (uSES-Snapshots) → natürliches Ende → Post-Game-Processing → Results mit Score-Card/Leaderboard → Play-Again-Run bis zurück zur Library; 1. Lauf-Crash (`profile.achievements.map`) war das unvollständige E2E-Seed-Profil (R135-Präzedenzfall: Artefakt, kein Code-Fehler — mit vervollständigtem Seed sauber). **Daily** — Spielerauswahl faltet die Tabs aus, Anchor-Scroll + Highlight-Ring (destrukturierte useScrollHighlight-Werte) sichtbar. null Page-Errors, null Console-Errors im Endzustand; dev.log zeigt nur die bekannten Sandbox-Artefakte (Mikrofon-los) + den dokumentierten Seed-Crash.
 
 **AKTIONEN NUTZER:** Keine — Migration ist verhalten-neutral (gleiche Werte, gleiche Aktualisierungs-Takte; die einzige beabsichtigte Nuance: Jukebox-Requester-Stats erscheinen einen Tick früher, s. o.). Die react-hooks-Compiler-Bilanz der R-Reihe: purity 10→0 (R135), refs 534→0 (R122+R136); verbleibende 225 Warnungen verteilen sich auf set-state-in-effect 105, exhaustive-deps 90, immutability 21, preserve-manual-memoization 14 — der nächstgrößte Hebel wäre der set-state-in-effect-Cluster (105, davon die mobile*-Familie ein geschlossenes Feld), sofern gewünscht.
+
+---
+
+## R137 — react-hooks/set-state-in-effect auf 0: die 105 Effect-Body-setStates eliminiert (225 → 120 Projekt-Gesamt)
+
+**Task ID:** R137 · **Agent:** Z.ai Code · **Datum:** 05.12. (Commit 867d3358)
+
+### Task
+
+Fortsetzung der Compiler-Reihe nach R136 (Worklog-Prognose: „nächstgrößter Hebel wäre der set-state-in-effect-Cluster (105, davon die mobile*-Familie ein geschlossenes Feld)"). 73 Dateien, 917+/461− — inkl. der kompletten mobile-mirror-Familie, Editor (metadata-studio/new-song-dialog/timeline), Jukebox, Settings, Daily, Battle-Royale-Hooks und use-roving-focus/use-viral-charts.
+
+### Muster (gemäß R136-Sonden: synchrones setState im Effect-Body warned, Async/Callback-Sets sauber)
+
+1. **Reset-setStates in Event-Handler verlagert** (kanonisch mirror-daily-lite): `setLocalError(false)` aus dem Fetch-Effect-Body in den retry-Handler — der reloadTick löst danach den Refetch aus; keine Verhaltensänderung, der Retry-Kontext ist der korrekte Ort.
+2. **Lade-Initialisierungen in die Async-Fortsetzung** (Promise.then / await): Effekte, die externe Systeme lesen (fetch/IndexedDB/Tauri-invoke), setzen State erst NACH der async-Schwelle — der Effect-Body bleibt frei von synchronem setState.
+3. **Microtask-Muster** für reine Anzeige-Zähler (ptm-game-hook Transition-Countdown, heute auch viral-charts-tab/mobile-client): `void Promise.resolve().then(() => setState(...))` — der Compiler sanktionierte Form (R136-Sonde).
+4. **Adjust-during-render mit Sentinel** für Props/State-Syncs, die vorher im Effect liefen — kein cascading Render.
+5. Render-Derivable (berechnete Werte statt State-Sync-Effekte), wo der Wert ohnehin aus Props/State abgeleitet werden kann.
+
+### Verifikation
+
+TSC 0 · ESLint 0 Errors, 120 Warnungen (set-state-in-effect 105 → 0; exhaustive-deps 90 → 87, immutability 21, preserve-manual-memoization 13 unverändert) · vitest 294/294 · Browser-E2E-Stichproben über die berührten Screens. **Zwei tote useEffect-Imports (metadata-studio, new-song-dialog) blieben als no-unused-vars-Rest zurück — in R138 mit beseitigt.**
+
+**AKTIONEN NUTZER:** Keine — verhalten-neutral (gleiche Zustände, verschobene Set-Zeitpunkte in Event/Async-Kontext).
+
+---
+
+## R138 — immutability + preserve-manual-memoization auf 0: die letzten beiden Compiler-Cluster eliminiert (120 → 83, nur noch exhaustive-deps)
+
+**Task ID:** R138 · **Agent:** Z.ai Code · **Datum:** 06.12.
+
+### Task
+
+Nutzer-Abschluss der Compiler-Reihe („mach die letzten beiden auch noch"): react-hooks/immutability 21 + react-hooks/preserve-manual-memoization 13. Grundlage: 12 Sonden-Runden (Lint-Probes, use-präfixiert; **methodische Lektion: Sonden isolieren diese Regel-Familie schlecht — die "Compilation Skipped"-Diagnosen sind KOMPONENTEN-global, isolierte Reproduktionen blieben sauber, echte Trigger saßen im Kontext. Terminal-Artefakt entlarvt: Die Bash-Ausgabe frisst `[h`-Sequenzen — Zeilen wie `}, [handleStartRound]);` SCHEINEN verstümmelt; Hexdump bewies intakten Quellcode.**).
+
+### Immutability-Muster (21 → 0)
+
+1. **Mega-Hook-Return-Slot-Writes → Hook-AKTIONEN** (medley-game-hook, Sonde: Destrukturierung hilft NICHT — `const {r1} = inner; r1.current = null` warnt weiter!): `audio.effectiveSnippetRef.current = null` / `teamBonuses.teamBonusResultRef.current = {…}` von außen = „Modifying a value returned from a hook". Fix: **resetSnippetState() + stopMediaAndResetRate()** als neue Aktionen in useMedleyAudio, **resetRound()** in use-medley-team-bonuses — der compiler-vorgeschlagene Weg („move the modification into the hook"). Game-Hook ruft nur noch Aktionen; Media-Stop von handleEndEarly läuft in stopMediaAndResetRate (direkte ref.current-Member-Expressions).
+2. **Union-Alias-Mutation im Effect** (use-medley-audio Play-Effekt 496, Sonde bestätigt Trigger = Alias-Mutation, wenn der Ref-Wert von FRÜHEREN Effects erfasst wurde): `media.currentTime = …` mit `media = audio ?? fallbackVideo` → in zwei Zweige aufgelöst, die DIREKT über `audioRef.current.currentTime` / `fallbackVideoRef.current.currentTime` schreiben (direkte Member-Expressions sind compiler-legal; synchroner Single-Thread — Refs können sich zwischen Lese-/Schreibzugriff nicht ändern).
+3. **Capture-vor-Deklaration** (Sonden R4/R5 bestätigen exakt die zwei Meldungs-Varianten): Refs/Funktionen, die von Closures VOR ihrer Deklaration erfasst werden, machen spätere Mirror-Syncs/Mutationen unlegal — „used previously in an effect function" (ptm roundRecordedRef) bzw. „previously passed as an argument to a hook" (use-ptm-scoring pitchResultRef von getEffectivePatch erfasst). **Fix: Deklaration nach oben** — ptm-game-hook roundRecordedRef, use-ptm-scoring pitchResultRef, use-battle-royale-game startGameLoopRef (Noop-Init wie BR-Design), round-handlers handleStartRoundRef, use-game-loop endGameAndCleanupRef (Noop-Init; Mirror-Effekt bleibt am Ort) + audioEffectsRef, mobile-client-view profileRef, viral-charts-tab loadStatus, unified-party-setup availableYears/availableDecades (useMemos VOR dem Setup-Push-Effekt). Alles reine Positions-Moves (Hook-Reihenfolgen geprüft — keine Hooks zwischen alt/neu), null Wert-Änderung.
+4. **In-Place-Mutation von Hook-Argument-Objekten** (use-medley-elimination resetRound `p.isEliminated = false`, use-ptm-scoring `p.score += …`): Slot-Replacement mit frischen Objekten (`playersRef.current[i] = { …p, isEliminated: false }`) — exakt das seit jeher etablierte eliminateLowestScorer-Muster (L50); alle Reader laufen über playersRef.current + forceRender.
+
+### preserve-manual-memoization-Muster (13 → 0)
+
+1. **Fehlende Inferred-Deps ergänzen** (ptm showTransitionText/completeTransition): setTransitionVisible in die Deps — State-Setter sind identitätsstabil, Memo-Verhalten unverändert.
+2. **Nullable-Property-Deps** (mobile-client handleAcquireRemote „inferred `profile`, source `profile?.name`"): destrukturierte Konstante `remoteProfileName = profile?.name ?? null` in Body+Deps — primitiver String-Dep passt zur Inferred-Dependency.
+3. **Union-Ref-.current-Deps** (use-jukebox stopJukebox/togglePlayPause/seekTo „inferred videoRef.current vs [videoRef, audioRef]"): videoRef/audioRef sind UNION-Refs (optional extern ODER lokal) — für Fremd-Refs leitet der Compiler ref.current ab. stop/toggle lesen jetzt die **useRefSnapshot-Brücke** (R136) mit Snapshot-Deps (Methoden-Aufrufe pause()/play() bleiben legal); **seekTo braucht Property-Writes** — die auf Snapshot-Werten verboten wären („Modifying a value returned from a hook") → als **schlichte Funktion ohne useCallback** (der Compiler memoisiert selbst; Dep-Mismatch entfällt per Definition) mit direkten ref.current-Member-Expressions.
+4. **Opake localStorage-Reads als Dep-Ableitung** (daily-challenge „playSlot may be modified later"): playSlot leitet aus getPlayerDailySlotProgress (opaker Import → localStorage) ab — als Memo-Dep compiler-tainted. Fix: **Reads in die Memos/Callbacks verlagert** (sanctioniert wie dailySlots/getDailySlots) mit Deps [challengePlayerId, selectedSlot, …]; **Adjust-Sentinel-Block VOR die playSlot-Ableitung** gezogen (ersetzt selectedSlot-mutations-Punkt — Hook-Reihenfolge unverändert, Werte identisch da setState erst im Re-Render greift). handlePlaySong leitet den Slot im Event-Handler ab (Event-zeit-Lese).
+5. **Unpräservation durch Objekt-Memo-Granularität** (battle-royale playing-view Lyrics-useMemo „memoized in source but not in compilation output"): manuelles useMemo([currentSong, currentTime]) unrettbar konfligierend (Sonden: Deps-Verengung kehrt den Mismatch um, Vorab-Destruktur hilft nicht) → **Memo entfernt**, Berechnung im Body mit let-Variablen — der Compiler memoisiert automatisch mit inferred Deps (lyrics + currentTime), gleiche Werte, gleiche Effizienz.
+
+### Nachbeben + Aufräumarbeit
+
+- mobile-client-view: Der obsolet gewordene set-state-Disable wurde entfernt — die Regel feuerte danach NEU (Kompilierung wiederhergestellt) → `setMicInsecure` in den Microtask (R137-Muster).
+- R137-Reste: 2 tote useEffect-Imports entfernt (metadata-studio, new-song-dialog) — Projekt wieder bei 0 non-Compiler-Regeln.
+
+### Verifikation
+
+TSC 0 · **ESLint: 0 Errors, 83 Warnungen — NUR exhaustive-deps** (immutability 21→0, memoization 13→0, set-state 0; exhaustive-deps 87→83 als legitime Seiteneffekte der Kompilierungs-Wiederherstellung; 2 Probe-Dateien gelöscht). vitest 294/294 (inkl. i18n-Parität). **Browser-E2E (agent-browser, CleanTester-Profil + 6-s-WAV-„Lint Test Song" per IndexedDB, 2. Profil PtmBuddy + Phantom-Mic für Setup-Tiefe):**
+- **Jukebox KOMPLETT**: Start → togglePlayPause startet WAV (CDP-Klick als Gesten-Freigabe, 1.97 s) → Song läuft natürlich bis 6.00 s aus → Seek-Klick auf 50 % des Sliders → **exakt 3.00 s** (seekTo-Rework!) → Stop Jukebox → Audio-Element entfernt, Setup-Ansicht zurück (ein-Song-Wrap = bekanntes Sandbox-Verhalten).
+- **Daily KOMPLETT**: Spielerauswahl → Slots/Song-Choices (In-Memo-playSlot) → Song-Klick startet GameScreen → HUD-Uhr läuft bis 0:07/0:06 → **Post-Game-Processing + Results mit Score-Card** („Lint Test Song", ACCURACY-Statistik) — der 1. Lauf-Crash `profile.achievements.map` war der R135/R136-dokumentierte Seed-Artefakt (mit vervollständigtem Profil sauber — use-post-game-processing war von R138 unberührt).
+- **Standard-Game** (use-game-loop-Ref-Moves): Song-Ende → endGameAndCleanup/Audio-Stop + Cleanup-Pfad laufen (audio weg, Results) — Media-Watchdog/Autoplay-Artefakte wie dokumentiert.
+- **Mobile /mobile KOMPLETT**: Profil-Auswahl (profileRef-Umbau) → Connected-State mit PIN „J7M2" → Home-Tiles + Zertifikatskarte (micInsecure-Microtask + initCompanionHttpsInfo) — null Page-Errors.
+- **Party-Setups** (unified-party-setup-Move): Modus-Raster, **Medley-Setup** (CleanTester, 1v1/2v2-Snippet-Buttons) und **PTM-Setup** (2 Spieler ✓, Random Song ✓, „Test Mic" aktiv) rendern vollständig; der PTM-Spielstart blockiert an der Mic-Hardware (R122-Präzedenz: Umgebungs-Limit) — die PTM/CPTM/Medley/BR-Code-Änderungen sind Deklarations-Moves/Actions mit tsc/vitest/lint-Verifikation.
+- Console: nur bekannte Sandbox-Artefakte (Mikrofon-los, Autoplay-Gate, historischer Seed-Crash); dev.log sauber.
+
+**AKTIONEN NUTZER:** Keine — alle Änderungen verhalten-neutral (Deklarations-Moves, Hook-Aktionen statt äußerer Ref-Writes mit identischen Werten/Reihenfolgen, In-Memo-Ableitungen mit äquivalenter Sentinel-gesteuerter Invalidierung). **Compiler-Reihe abgeschlossen: purity 10→0 (R135), refs 534→0 (R122/R136), set-state-in-effect 105→0 (R137), immutability 21→0 + memoization 13→0 (R138) — Rest: 83 exhaustive-deps (bewusste Restklasse).**

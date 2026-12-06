@@ -8,6 +8,7 @@ import { getSongLoudnessGainDb, applyLoudnessVolume, createSongMediaFallback } f
 import { getPlaylistById } from '@/lib/playlist-manager';
 import { getAvailableDecades, songMatchesEra } from '@/lib/game/era-filter';
 import { useNowMs } from '@/hooks/use-now';
+import { useRefSnapshot } from '@/hooks/use-ref-snapshot';
 import { getActiveJukeboxPoolId, setJukeboxPool } from './jukebox-pool';
 import { fuzzyScore } from '@/lib/fuzzy-search';
 import { getJsonOptional, setJson } from '@/lib/storage';
@@ -215,6 +216,16 @@ export function useJukebox(refs?: {
   const containerRef = refs?.containerRef ?? defaultContainerRef;
   const videoRef = refs?.videoRef ?? defaultVideoRef;
   const audioRef = refs?.audioRef ?? defaultAudioRef;
+  // react-hooks/preserve-manual-memoization: videoRef/audioRef sind UNION-Refs
+  // (optional extern ODER lokal) — für Fremd-Refs leitet der Compiler
+  // `ref.current` als Callback-Dep ab, was zu "Differences in ref.current
+  // access" führt. Die synchronen Media-Callbacks (stopJukebox/togglePlayPause/
+  // seekTo) lesen deshalb die render-sichere Snapshot-Identität (R136-Brücke);
+  // Element-Swaps laufen immer über Renders, Event-Handler laufen post-Commit —
+  // der Snapshot ist zum Event-Zeitpunkt das Live-Element. Die async-Callbacks
+  // (prepareSong & Co.) behalten den Direktzugriff (Event-zeit, unbedenklich).
+  const videoEl = useRefSnapshot(videoRef);
+  const audioEl = useRefSnapshot(audioRef);
   // Refs for stable access inside callbacks
   const songsRef = useRef(songs);
   const playlistRef = useRef(playlist);
@@ -1033,10 +1044,12 @@ export function useJukebox(refs?: {
     isPlayingRef.current = false;
     setIsPlaying(false);
     setPlatformPaused(false);
-    if (videoRef.current) videoRef.current.pause();
-    if (audioRef.current) audioRef.current.pause();
+    // Snapshot-Elemente (siehe Deklarationskommentar videoEl/audioEl) —
+    // Element-Mutation im Event-Handler über die lokalen Variablen.
+    if (videoEl) videoEl.pause();
+    if (audioEl) audioEl.pause();
     setTimerRemaining(null);
-  }, [videoRef, audioRef]);
+  }, [videoEl, audioEl]);
 
   // ==================== N4: TIMER ====================
 
@@ -1149,15 +1162,16 @@ export function useJukebox(refs?: {
     // #18 FIX: Only play the correct media element
     const videoHasEmbeddedAudio = song.hasEmbeddedAudio || !song.audioUrl;
 
-    if (song.videoBackground && videoRef.current) {
-      if (videoRef.current.paused) videoRef.current.play().catch(() => {});
-      else videoRef.current.pause();
+    // Snapshot-Elemente (siehe Deklarationskommentar videoEl/audioEl).
+    if (song.videoBackground && videoEl) {
+      if (videoEl.paused) videoEl.play().catch(() => {});
+      else videoEl.pause();
     }
-    if (song.audioUrl && !videoHasEmbeddedAudio && audioRef.current) {
-      if (audioRef.current.paused) audioRef.current.play().catch(() => {});
-      else audioRef.current.pause();
+    if (song.audioUrl && !videoHasEmbeddedAudio && audioEl) {
+      if (audioEl.paused) audioEl.play().catch(() => {});
+      else audioEl.pause();
     }
-  }, [videoRef, audioRef]);
+  }, [videoEl, audioEl]);
 
   // Reset the platform pause flag whenever the current media changes —
   // adjust-during-render (React-Compiler: kein setState-in-Effect).
@@ -1184,8 +1198,14 @@ export function useJukebox(refs?: {
   }, [isMuted, volume, previousVolume]);
 
   // ==================== F1: SEEK TO ====================
-
-  const seekTo = useCallback((fraction: number) => {
+  // Kein manuelles useCallback: Der React-Compiler kann die manuelle
+  // Memoization über die UNION-Refs (refs?.videoRef ?? defaultVideoRef) nicht
+  // erhalten ("Differences in ref.current access" — inferred videoRef.current
+  // vs. Ref-Objekt-Deps), und Property-Writes auf dem Snapshot-Wert wären
+  // "Modifying a value returned from a hook". Als schlichte Funktion
+  // memoisiert der Compiler sie selbst; die Element-Writes laufen als direkte
+  // ref.current-Member-Expressions (Event-zeit, compiler-legal).
+  const seekTo = (fraction: number) => {
     const song = currentSongRef.current;
     if (!song) return;
     const songDuration = song.duration / 1000; // ms to seconds
@@ -1198,7 +1218,7 @@ export function useJukebox(refs?: {
       audioRef.current.currentTime = targetTime;
     }
     setCurrentTime(targetTime);
-  }, [videoRef, audioRef]);
+  };
 
   // ==================== VOLUME ====================
 

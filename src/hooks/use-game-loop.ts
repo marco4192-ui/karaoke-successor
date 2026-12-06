@@ -315,6 +315,14 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopResult {
   const pausedAtElapsedMsRef = useRef<number | null>(null);
 
   // ── Helper: schedule the media playback watchdog ──
+  // react-hooks/immutability: endGameAndCleanupRef muss VOR diesem Callback
+  // (scheduleMediaWatchdog erhält sie als Argument) deklariert sein — sonst
+  // wertet der Compiler den Mirror-Sync-Effekt als Modifikation eines
+  // "previously passed as an argument to a hook"-Werts (Capture-vor-
+  // Deklaration). Noop-Initialwert; der Mirror-Effekt synchronisiert nach
+  // dem ersten Commit (Watchdog/Loop laufen ausnahmslos post-Commit).
+  const endGameAndCleanupRef = useRef<() => void>(() => {});
+
   const scheduleWatchdog = useCallback((isNonScoringMode: boolean) => {
     // Clear any previous watchdog
     mediaPlayWatchdogRef.current?.();
@@ -334,6 +342,13 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopResult {
   }, [audioRef, videoRef, isYouTube, isStreamingVideo, isNativeAudio]);
 
   // ── End game and cleanup - stops all audio/microphone ──
+  // react-hooks/immutability: audioEffectsRef muss VOR endGameAndCleanup
+  // deklariert sein (der Callback liest sie) — sonst wertet der Compiler den
+  // Mirror-Sync-Effekt als Modifikation eines "previously passed as an
+  // argument to a hook"-Werts (Capture-vor-Deklaration).
+  const audioEffectsRef = useRef(audioEffects);
+  useEffect(() => { audioEffectsRef.current = audioEffects; }, [audioEffects]);
+
   const endGameAndCleanup = useCallback(() => {
     // Guard: prevent execution if game was aborted (user pressed Back)
     if (abortedRef.current) return;
@@ -400,7 +415,7 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopResult {
   // Both generateResults and endGameAndCleanup read players via playersRef
   // (not from closure), so they are stable across scoring ticks (~10 Hz).
   // Using a ref lets the loop call the latest version without re-running.
-  const endGameAndCleanupRef = useRef(endGameAndCleanup);
+  // (Deklaration weiter oben — VOR scheduleWatchdog; Initialwert Noop.)
   useEffect(() => { endGameAndCleanupRef.current = endGameAndCleanup; }, [endGameAndCleanup]);
 
   // ── Pause / Resume helpers ──
@@ -559,8 +574,8 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopResult {
   }, [effectiveSong?.id, mediaLoaded, initialize, start, stop, setPitchDifficulty, difficulty, resetScoring, audioRef, videoRef, isYouTube, youtubeVideoId, setIsPlaying, nativeAudioPlay, nativeAudioSeek]);
 
   // ── CRITICAL: Cleanup on unmount ──
-  const audioEffectsRef = useRef(audioEffects);
-  useEffect(() => { audioEffectsRef.current = audioEffects; }, [audioEffects]);
+  // (audioEffectsRef + Mirror-Effekt sind weiter oben deklariert — VOR
+  // endGameAndCleanup, der sie als Erster nutzt.)
 
   useEffect(() => {
     return () => {

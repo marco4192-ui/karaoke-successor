@@ -118,6 +118,12 @@ export function UnifiedPartySetup({
   const onSettingChange = (key: string, value: string | number | boolean) =>
     setSettings(prev => ({ ...prev, [key]: value }));
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const availableYears = useMemo(() => getYears(), [songs.length]);
+  // Era (decade) options for the era dropdown — derived from the library years
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const availableDecades = useMemo(() => getDecades(), [songs.length]);
+
   // ── LIVE SETUP PUSH (user request item 7) ──────────────────────────────
   // Push the current setup form to all companions whenever it changes so
   // everyone can follow the selection live. Event-driven (debounced 400ms),
@@ -187,12 +193,6 @@ export function UnifiedPartySetup({
     filterReleaseYear, filterEra, filterCombined, filterSearch, connectedKey, savedMics,
     selectedMicName, deviceMode, motto.enabled, motto.name,
   ]);
-
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const availableYears = useMemo(() => getYears(), [songs.length]);
-  // Era (decade) options for the era dropdown — derived from the library years
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const availableDecades = useMemo(() => getDecades(), [songs.length]);
 
   return (
     <div className="flex gap-4" data-focus-container="party-setup">

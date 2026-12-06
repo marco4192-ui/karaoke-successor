@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -103,6 +103,26 @@ export function DailyChallengeScreen({ onPlayChallenge }: { onPlayChallenge: (_s
   const challengePlayerId = selectedPlayerIds[0];
   const slotProgress = challengePlayerId ? getPlayerDailySlotProgress(challengePlayerId) : { date: '', completedSlots: [], metBySlot: {} };
   const activeSlot = challengePlayerId ? getActiveDailySlot(challengePlayerId) : 0;
+
+  // Keep the selected slot valid (follows the active slot until the user picks
+  // another) — adjust-during-render mit Sentinel (feuert beim Mount wie der
+  // frühere Effect); der Key kombiniert dieselben Werte wie das Dep-Array.
+  // react-hooks/preserve-manual-memoization: Der Adjust-Block muss VOR der
+  // playSlot-Ableitung stehen — andernfalls ist selectedSlot für den Compiler
+  // "modified later" (setState während des Renders) und playSlot als Memo-Dep
+  // unbrauchbar ("This dependency may be modified later"). Hook-Reihenfolge:
+  // zwischen hier und der alten Position stehen KEINE weiteren Hook-Calls,
+  // der Tausch ist laufzeit-neutral; die Werte ändern sich nicht (das
+  // setState greift erst im Re-Render).
+  const slotValidKey = `${activeSlot}:${selectedSlot}:${slotProgress.completedSlots.join(',')}`;
+  const [prevSlotValidKey, setPrevSlotValidKey] = useState<string | null>(null);
+  if (slotValidKey !== prevSlotValidKey) {
+    setPrevSlotValidKey(slotValidKey);
+    if (activeSlot !== null && slotProgress.completedSlots.includes(selectedSlot)) {
+      setSelectedSlot(activeSlot);
+    }
+  }
+
   // The selected play slot defaults to the active (first open) slot
   const playSlot = slotProgress.completedSlots.includes(selectedSlot) ? (activeSlot ?? selectedSlot) : selectedSlot;
   const completedToday = challengePlayerId ? isChallengeCompletedToday(challengePlayerId, selectedDifficulty) : false;
@@ -121,22 +141,20 @@ export function DailyChallengeScreen({ onPlayChallenge }: { onPlayChallenge: (_s
   const challengeXP = Math.round((playSlot === 0 ? XP_REWARDS.CHALLENGE_COMPLETE : DAILY_SLOT_XP_BONUS[Math.min(playSlot - 1, DAILY_SLOT_XP_BONUS.length - 1)]) * getDailyDifficultyMultiplier(selectedDifficulty));
   const timeLeft = getTimeUntilReset();
 
-  // Keep the selected slot valid (follows the active slot until the user picks
-  // another) — adjust-during-render mit Sentinel (feuert beim Mount wie der
-  // frühere Effect); der Key kombiniert dieselben Werte wie das Dep-Array.
-  const slotValidKey = `${activeSlot}:${selectedSlot}:${slotProgress.completedSlots.join(',')}`;
-  const [prevSlotValidKey, setPrevSlotValidKey] = useState<string | null>(null);
-  if (slotValidKey !== prevSlotValidKey) {
-    setPrevSlotValidKey(slotValidKey);
-    if (activeSlot !== null && slotProgress.completedSlots.includes(selectedSlot)) {
-      setSelectedSlot(activeSlot);
-    }
-  }
-
   // Song choices for the played slot — category slots get MATCHING songs
+  // react-hooks/preserve-manual-memoization: playSlot als Dep ist
+  // compiler-tainted (Ableitung aus dem OPAKEN localStorage-Read
+  // getPlayerDailySlotProgress — "may be modified later"). Die Reads laufen
+  // stattdessen IM Memo (dasselbe sanktionierte Muster wie dailySlots /
+  // getDailySlots()); Derivat playSlot wird innen gebildet. Äquivalenz: Der
+  // Adjust-Sentinel (slotValidKey) enthält alle playSlot-Eingänge — jede
+  // relevante Änderung führt über setSelectedSlot/Dep-Änderung zum Recompute.
   const songChoices = useMemo(() => {
     const songs = getAllSongs();
-    const slotType = dailySlots[playSlot]?.type ?? 'score';
+    const progress = challengePlayerId ? getPlayerDailySlotProgress(challengePlayerId) : { date: '', completedSlots: [], metBySlot: {} };
+    const active = challengePlayerId ? getActiveDailySlot(challengePlayerId) : 0;
+    const slot = progress.completedSlots.includes(selectedSlot) ? (active ?? selectedSlot) : selectedSlot;
+    const slotType = dailySlots[slot]?.type ?? 'score';
     const def = getDailyType(slotType);
     // Const alias — def.category narrowing survives into the filter
     // callback (former def.category! assertion).
@@ -150,18 +168,22 @@ export function DailyChallengeScreen({ onPlayChallenge }: { onPlayChallenge: (_s
     }
     return shuffleArray(songs).slice(0, 3);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- regenerate on slot/difficulty/refresh change
-  }, [playSlot, songRefreshKey, language, dailySlots]);
+  }, [challengePlayerId, selectedSlot, songRefreshKey, language, dailySlots]);
 
   // Whether the current slot's category has no matching song in the library
+  // (gleiche In-Memo-Ableitung wie songChoices — siehe Kommentar dort)
   const slotCategoryEmpty = useMemo(() => {
     const songs = getAllSongs();
-    const slotType = dailySlots[playSlot]?.type ?? 'score';
+    const progress = challengePlayerId ? getPlayerDailySlotProgress(challengePlayerId) : { date: '', completedSlots: [], metBySlot: {} };
+    const active = challengePlayerId ? getActiveDailySlot(challengePlayerId) : 0;
+    const slot = progress.completedSlots.includes(selectedSlot) ? (active ?? selectedSlot) : selectedSlot;
+    const slotType = dailySlots[slot]?.type ?? 'score';
     const def = getDailyType(slotType);
     // Const alias — same narrowing-in-callback reason as songChoices above.
     const category = def.category;
     if (!category) return false;
     return !songs.some(s => matchesDailyCategory(category, songToContext(s), language));
-  }, [playSlot, language, dailySlots]);
+  }, [challengePlayerId, selectedSlot, language, dailySlots]);
 
   // Live-updating challenge description for the played slot
   const challengeDescription = interpolateChallengeText(
@@ -230,6 +252,11 @@ export function DailyChallengeScreen({ onPlayChallenge }: { onPlayChallenge: (_s
   }, [scrollToPlayArea, t]);
 
   // Handler: play a specific song for the daily challenge with the selected players
+  // react-hooks/preserve-manual-memoization: playSlot als Dep ist compiler-
+  // tainted (opaker localStorage-Read, siehe songChoices-Kommentar) — die
+  // Slot-Ableitung läuft IM Event-Handler (Event-zeit-Lese ist sogar frischer
+  // als der gerenderte Wert; identisch solange kein externer Write dazwischen
+  // liegt, was der Sentinel ohnehin über den Re-Render abdeckt).
   const handlePlaySong = useCallback((song: Song) => {
     if (selectedPlayerIds.length === 0) return;
 
@@ -243,18 +270,22 @@ export function DailyChallengeScreen({ onPlayChallenge }: { onPlayChallenge: (_s
     setPlayers([]);
     players.forEach(p => addPlayer(p));
 
+    const progress = challengePlayerId ? getPlayerDailySlotProgress(challengePlayerId) : { date: '', completedSlots: [], metBySlot: {} };
+    const active = challengePlayerId ? getActiveDailySlot(challengePlayerId) : 0;
+    const slot = progress.completedSlots.includes(selectedSlot) ? (active ?? selectedSlot) : selectedSlot;
+
     setJson(StorageKeys.DAILY_CHALLENGE_ACTIVE, {
       active: true,
       startedAt: Date.now(),
       gameMode: selectedPlayerIds.length >= 2 ? evaluationMode : 'single',
       playerIds: selectedPlayerIds,
       difficulty: selectedDifficulty,
-      slot: playSlot,
+      slot,
     });
 
     const gameMode: GameMode = selectedPlayerIds.length >= 2 ? 'duel' : 'standard';
     onPlayChallenge(song, { gameMode, playerIds: selectedPlayerIds });
-  }, [selectedPlayerIds, selectedDifficulty, playSlot, evaluationMode, profiles, setActiveProfile, setPlayers, addPlayer, onPlayChallenge]);
+  }, [challengePlayerId, selectedSlot, selectedPlayerIds, selectedDifficulty, evaluationMode, profiles, setActiveProfile, setPlayers, addPlayer, onPlayChallenge]);
 
   /** Shared bootstrap: make the FIRST selected player the active profile
    *  (and optionally a second player for duel-style games). */

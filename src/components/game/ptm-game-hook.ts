@@ -243,6 +243,12 @@ export function usePtmGameLogic({
   const fallbackLyricsRef = useRef<LyricLine[] | null>(null);
   const segmentSwitchHandledRef = useRef(false);
   const transitionHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // ── Round-recorded guard to prevent double recordRound() ──
+  // react-hooks/immutability: Die Ref muss VOR allen sie nutzenden Effects
+  // deklariert sein (Segment-Effekt ~L520, Handler ~L860). Deklariert der
+  // Compiler sie erst NACH dem Effect, wertet er Callback-Mutationen als
+  // "Modifying a value used previously in an effect function".
+  const roundRecordedRef = useRef(false);
 
   // ── Pre-computed player schedule ──
   const scheduleRef = useRef<PtmScheduleEntry[]>([]);
@@ -477,12 +483,15 @@ export function usePtmGameLogic({
       color: nextPlayer.color,
     });
     setTransitionVisible(true);
-  }, []);
+  // eslint (react-hooks/preserve-manual-memoization): setTransitionVisible in
+  // die Deps aufgenommen — der Compiler schließt die Inferred-Dependency ein;
+  // State-Setter haben stabile Identität, das Memo-Verhalten ändert sich nicht.
+  }, [setTransitionVisible]);
 
   // Dismiss transition overlay
   const completeTransition = useCallback(() => {
     setTransitionVisible(false);
-  }, []);
+  }, [setTransitionVisible]);
 
   // ── Record round results ──
   const recordRound = useCallback(() => {
@@ -831,9 +840,6 @@ export function usePtmGameLogic({
       if (videoRef.current && videoRef.current.paused && !isYouTube) videoRef.current.play().catch(() => {});
     }
   }, [isPlaying, phase, audioRef, videoRef, isYouTube, setIsSongPlaying]);
-
-  // ── Round-recorded guard to prevent double recordRound() ──
-  const roundRecordedRef = useRef(false);
 
   // ── Handle ending the song early ──
   const handleEndSong = useCallback(() => {

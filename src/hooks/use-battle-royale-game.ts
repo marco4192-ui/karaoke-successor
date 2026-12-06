@@ -1008,6 +1008,13 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
   // snippet transitions within the same round (Bug #3: audible volume dips).
   const lastFadeInRoundRef = useRef<number>(-1);
 
+  // react-hooks/immutability: startGameLoopRef muss VOR dem Init-Effect
+  // (initGame ruft sie) deklariert sein — sonst wertet der Compiler den
+  // Mirror-Sync-Effekt weiter unten als Modifikation eines "used
+  // previously in an effect function"-Werts (Capture-vor-Deklaration).
+  // Noop-Initialwert; der Mirror-Effekt synchronisiert nach dem ersten Commit.
+  const startGameLoopRef = useRef<() => void>(() => {});
+
   useEffect(() => {
     if (game.status === 'playing' && mediaLoaded && currentSong) {
       let cancelled = false;
@@ -1237,7 +1244,6 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
   }, [game.currentRound]);
 
   // ── Game Loop for simultaneous per-player scoring ──────────────────
-  const startGameLoopRef = useRef<() => void>(() => {});
 
   // ── Store-write throttling (user rule 6.1: stutter even without 4 mics) ──
   // Every scoring tick used to push the whole game object into the party

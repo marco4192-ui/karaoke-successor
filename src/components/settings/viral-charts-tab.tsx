@@ -51,12 +51,10 @@ export function ViralChartsSettings() {
   const [message, setMessage] = useState<string | null>(null);
   const { t } = useTranslation();
 
-  // Load current status on mount
-  useEffect(() => {
-    if (!isTauri()) return;
-    loadStatus();
-  }, []);
-
+  // react-hooks/immutability: loadStatus muss VOR dem Mount-Effekt deklariert
+  // sein (der Effect ruft sie) — sonst "Cannot access variable before it is
+  // declared" (Capture-vor-Deklaration; rein statische Analyse, zur Laufzeit
+  // lief der Effect ohnehin nach der Deklaration).
   const loadStatus = async () => {
     try {
       const { invoke } = await import('@tauri-apps/api/core');
@@ -67,6 +65,16 @@ export function ViralChartsSettings() {
       // Not available (non-Tauri mode)
     }
   };
+
+  // Load current status on mount
+  useEffect(() => {
+    if (!isTauri()) return;
+    // react-hooks/set-state-in-effect: Der Ladedurchlauf startet im Microtask
+    // (verifiziertes Codebase-Muster, z. B. ptm-game-hook Transition-Zähler) —
+    // loadStatus' setStates laufen ohnehin erst nach dem await, der Compiler
+    // bewertet den direkten Call im Effect-Body aber konservativ.
+    void Promise.resolve().then(() => loadStatus());
+  }, []);
 
   const handleCountryChange = async (newCountry: string) => {
     setCountry(newCountry);

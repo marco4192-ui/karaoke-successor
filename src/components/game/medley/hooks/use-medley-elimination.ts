@@ -69,8 +69,15 @@ export function useMedleyElimination({
     eliminationOrderRef.current = [];
     setEliminationOrder([]);
     setFinalFaceOff(false);
-    for (const p of playersRef.current) {
-      if (p.isEliminated) p.isEliminated = false;
+    // react-hooks/immutability: keine In-Place-Mutation der Player-Objekte
+    // (Werte aus dem Hook-Argument playersRef) — stattdessen Slot-Replacement
+    // mit frischen Objekten, exakt das etablierte Muster aus
+    // eliminateLowestScorer (playersRef.current[pIdx] = { ...p, … }).
+    // Verhalten identisch: alle Reader laufen über playersRef.current und
+    // forceRender() forciert den Re-Render sofort danach.
+    for (let i = 0; i < playersRef.current.length; i++) {
+      const p = playersRef.current[i];
+      if (p.isEliminated) playersRef.current[i] = { ...p, isEliminated: false };
     }
     forceRender();
   }, [playersRef, forceRender]);

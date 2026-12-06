@@ -1089,12 +1089,14 @@ export function useMedleyGame({
 
     // Start playing immediately (no countdown phase)
     audio.cancelFallbackTimer();
-    audio.effectiveSnippetRef.current = null;
+    // react-hooks/immutability: Ref-Reset als Hook-Aktion statt äußerem
+    // Schreibzugriff auf die Hook-Ref-Slots ("Modifying a value returned
+    // from a hook" — effectiveSnippetRef + lastPlayPhaseRef zusammen).
+    audio.resetSnippetState();
     setPhase('playing');
     setIsPlaying(true);
     setCurrentTimeMs(0);
-    audio.lastPlayPhaseRef.current = ''; // Reset so the play effect fires
-  }, [multiPitch, audio.cancelFallbackTimer, audio.effectiveSnippetRef, audio.lastPlayPhaseRef, elimination.resetFinalFaceOff]);
+  }, [multiPitch, audio.cancelFallbackTimer, audio.resetSnippetState, elimination.resetFinalFaceOff]);
 
   // ── Next round (user item 6.2, Fix 7) ──
   // The "Next Round" button on the round-results screen previously called
@@ -1139,8 +1141,10 @@ export function useMedleyGame({
     // keyed on [currentSnippet?.song.id, currentSnippetIdx]), so the new
     // round's snippet 0 gets loaded + played automatically.
     audio.cancelFallbackTimer();
-    audio.effectiveSnippetRef.current = null;
-    audio.lastPlayPhaseRef.current = '';
+    // react-hooks/immutability: Ref-Resets als Hook-Aktionen statt äußerer
+    // Schreibzugriffe auf die Hook-Ref-Slots ("Modifying a value returned
+    // from a hook" — effectiveSnippetRef + lastPlayPhaseRef zusammen).
+    audio.resetSnippetState();
 
     // Reset the snippet-advance guard (transition idempotency)
     lastTransitionAdvanceRef.current = -1;
@@ -1167,15 +1171,11 @@ export function useMedleyGame({
     features.resetRound();
     if (isEliminationMode) elimination.resetRound();
 
-    // Reset team-bonus bookkeeping for the fresh round
-    teamBonuses.teamBonusResultRef.current = {
-      synergyPoints: {},
-      comebackTeamId: null,
-      comebackMultiplier: 1,
-      mvpPlayerId: null,
-      teamBonusTotal: {},
-    };
-    teamBonuses.comebackActiveTeamIdRef.current = null;
+    // Reset team-bonus bookkeeping for the fresh round — als Hook-Aktion
+    // (react-hooks/immutability) statt äußerer Schreibzugriffe auf die
+    // teamBonuses-Ref-Slots; der State-Spiegel wird danach wie gehabt
+    // synchronisiert.
+    teamBonuses.resetRound();
     teamBonuses.syncTeamBonusResult();
 
     forceRender();
@@ -1185,7 +1185,7 @@ export function useMedleyGame({
     setPhase('playing');
     setIsPlaying(true);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- refs + stable callbacks
-  }, [medleySongs.length, audio.cancelFallbackTimer, audio.effectiveSnippetRef, audio.lastPlayPhaseRef, features.resetRound, elimination.resetRound, isEliminationMode, teamBonuses.syncTeamBonusResult, teamBonuses.teamBonusResultRef, teamBonuses.comebackActiveTeamIdRef, forceRender]);
+  }, [medleySongs.length, audio.cancelFallbackTimer, audio.resetSnippetState, features.resetRound, elimination.resetRound, isEliminationMode, teamBonuses.syncTeamBonusResult, teamBonuses.resetRound, forceRender]);
 
   // ── Round complete ──
   const handleRoundComplete = useCallback(() => {
@@ -1224,13 +1224,11 @@ export function useMedleyGame({
 
   // ── End song early ──
   const handleEndEarly = useCallback(() => {
-    if (audio.audioRef.current) {
-      audio.audioRef.current.pause();
-      audio.audioRef.current.playbackRate = 1.0; // Reset playback rate
-    }
-    if (audio.fallbackVideoRef.current) {
-      audio.fallbackVideoRef.current.pause();
-    }
+    // react-hooks/immutability: Media-Stop als Hook-Aktion — äußerer
+    // Element-Schreibzugriff über die volle Member-Kette
+    // (audio.audioRef.current.playbackRate = …) verbietet der Compiler
+    // ("Modifying a value returned from a hook").
+    audio.stopMediaAndResetRate();
     audio.cancelFallbackTimer();
     setIsPlaying(false);
     setIsSongPlaying(false);
@@ -1264,7 +1262,7 @@ export function useMedleyGame({
     } else {
       setPhase('round-results');
     }
-  }, [currentSnippetIdx, medleySongs.length, getActivePlayerIds, finalizeSnippetScores, features.buildSnippetHighlight, teamBonuses.checkSynergy, teamBonuses.finalizeComeback, teamBonuses.syncTeamBonusResult, setIsSongPlaying, forceRender, audio.cancelFallbackTimer, audio.audioRef, audio.fallbackVideoRef]);
+  }, [currentSnippetIdx, medleySongs.length, getActivePlayerIds, finalizeSnippetScores, features.buildSnippetHighlight, teamBonuses.checkSynergy, teamBonuses.finalizeComeback, teamBonuses.syncTeamBonusResult, setIsSongPlaying, forceRender, audio.cancelFallbackTimer, audio.stopMediaAndResetRate]);
 
   // ── Cleanup on unmount ──
   // DO-NOT-CHANGE: Dependency must be [] (not [multiPitch]).

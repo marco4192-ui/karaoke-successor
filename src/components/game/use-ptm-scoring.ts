@@ -139,6 +139,19 @@ export function usePtmScoring({
   // R110: Hold-Quelle — zuletzt gültiger Ton + Zeitpunkt (Performance-Now).
   const lastValidPitchRef = useRef<{ note: number; at: number } | null>(null);
 
+  // R44 (stockt-fix): pitchResult changes ~30–60×/sec (every detection
+  // frame). Keeping it in the scoreCurrentPlayer/sampleVisualTicks deps
+  // recreated those callbacks — and with them the RAF loop effect — on EVERY
+  // frame: a permanent cancel/requestAnimationFrame churn that surfaced as
+  // micro-stutter during the whole song (worst at player switches). Both
+  // callbacks now read the CURRENT pitch from this ref instead; their deps
+  // only change on real game events (song/segment/difficulty/player).
+  // react-hooks/immutability: Die Ref muss VOR getEffectivePitch deklariert
+  // sein (dessen Callback liest sie) — sonst wertet der Compiler den
+  // Mirror-Sync-Effekt als Modifikation eines "previously passed as an
+  // argument to a hook"-Werts (Capture-vor-Deklaration).
+  const pitchResultRef = useRef(pitchResult);
+
   /**
    * R110 (user points 7+10): effektiver Pitch MIT Pitch-Hold. Der RAF-Loop
    * liest hier statt direkt pitchResultRef.current. Gültige Frames werden
@@ -178,14 +191,6 @@ export function usePtmScoring({
     };
   }, [difficulty]);
 
-  // R44 (stockt-fix): pitchResult changes ~30–60×/sec (every detection
-  // frame). Keeping it in the scoreCurrentPlayer/sampleVisualTicks deps
-  // recreated those callbacks — and with them the RAF loop effect — on EVERY
-  // frame: a permanent cancel/requestAnimationFrame churn that surfaced as
-  // micro-stutter during the whole song (worst at player switches). Both
-  // callbacks now read the CURRENT pitch from this ref instead; their deps
-  // only change on real game events (song/segment/difficulty/player).
-  const pitchResultRef = useRef(pitchResult);
   // R136: mirror sync after commit (react-hooks/refs) — reader is
   // getEffectivePitch (event-time). Keeps the R44 stable-callback design
   // (no rAF re-arming at 30–60 pitch frames/sec).
@@ -403,17 +408,23 @@ export function usePtmScoring({
     const p = playersRef.current?.[idx];
     if (!p) return;
 
+    // react-hooks/immutability: keine In-Place-Mutation des Player-Objekts
+    // aus dem Hook-Argument playersRef — lokale Kopie, dann Slot-Replacement
+    // (exakt das Muster, das die Zeile darunter ohnehin schon anwendete;
+    // gleiche Werte, gleiche Reihenfolge, alle Reader laufen über
+    // playersRef.current).
+    const scored = { ...p };
     if (tick.hit) {
-      p.score += tick.points;
-      p.notesHit++;
-      p.combo++;
-      if (p.combo > p.maxCombo) p.maxCombo = p.combo;
+      scored.score += tick.points;
+      scored.notesHit++;
+      scored.combo++;
+      if (scored.combo > scored.maxCombo) scored.maxCombo = scored.combo;
     } else {
-      p.combo = 0;
-      p.notesMissed++;
+      scored.combo = 0;
+      scored.notesMissed++;
     }
 
-    playersRef.current[idx] = { ...p };
+    playersRef.current[idx] = scored;
     forceRender();
   }, [notesSource, difficulty, forceRender, playersRef, getEffectivePitch, findActiveNoteFast]);
 

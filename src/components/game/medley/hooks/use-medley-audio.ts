@@ -52,6 +52,15 @@ export interface UseMedleyAudioReturn {
   snippetLyrics: LyricLine[];
   // Actions
   cancelFallbackTimer: () => void;
+  /** Round-Transition-Reset (react-hooks/immutability): räumt den effektiven
+   *  Snippet-Bereich auf und re-armt den Play-on-Phase-Effekt. Muss als
+   *  AKTION im Hook liegen — äußere Schreibzugriffe auf die Hook-Ref-Slots
+   *  (audio.effectiveSnippetRef.current = …) verbietet der Compiler
+   *  ("Modifying a value returned from a hook"). */
+  resetSnippetState: () => void;
+  /** Hält beide Media-Elemente an und setzt die playbackRate zurück
+   *  (End-Song/Early-End-Bereinigung — gleiche Begründung wie oben). */
+  stopMediaAndResetRate: () => void;
 }
 
 // ===================== HOOK =====================
@@ -168,6 +177,28 @@ export function useMedleyAudio({
     if (fallbackTimerRef.current) {
       clearInterval(fallbackTimerRef.current);
       fallbackTimerRef.current = null;
+    }
+  }, []);
+
+  // ── Round-Transition-Reset (react-hooks/immutability) ──
+  // Die Ref-Slots dürfen nur INNERHALB dieses Hooks geschrieben werden;
+  // medley-game-hook ruft diese Aktion statt selbst zuzugreifen.
+  const resetSnippetState = useCallback(() => {
+    effectiveSnippetRef.current = null;
+    lastPlayPhaseRef.current = '';
+  }, []);
+
+  // ── Media-Stop für "Lied beenden" ──
+  // Pausiert Audio + Fallback-Video und setzt die Stimmen-Modifikator-Rate
+  // zurück (Element-Mutationen über DIREKTE ref.current-Member-Expressions —
+  // die einzigen Formen, die der Compiler in diesem Kontext erlaubt).
+  const stopMediaAndResetRate = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.playbackRate = 1.0;
+    }
+    if (fallbackVideoRef.current) {
+      fallbackVideoRef.current.pause();
     }
   }, []);
 
@@ -493,7 +524,6 @@ export function useMedleyAudio({
     // eslint-disable-next-line no-console
     console.log('[Medley] Playing media for snippet', currentSnippetIdx);
     const effectiveStart = effectiveSnippetRef.current?.startTime ?? currentSnippet.startTime;
-    media.currentTime = effectiveStart / 1000;
 
     // ── Background video sync (user report: "Video läuft asynchron") ──
     // The visible background video (videoRef → GameBackground) is a SEPARATE
@@ -503,11 +533,30 @@ export function useMedleyAudio({
     syncBackgroundVideo(effectiveStart);
     // Apply active voice modifier playback rate
     const modDef = VOICE_MODIFIERS.find(m => m.id === activeModifier);
-    if (modDef) media.playbackRate = modDef.playbackRate;
-    media.play().catch(e => {
-      // eslint-disable-next-line no-console
-      console.warn('[Medley] Play on phase enter failed:', e);
-    });
+
+    // react-hooks/immutability: die Element-Mutationen laufen als DIREKTE
+    // Member-Expressions auf den Refs (ref.current.x = v). Der Union-Alias
+    // `media` darf nicht geschrieben werden: Seine Werte (audioRef.current /
+    // fallbackVideoRef.current) sind bereits von früheren Effects erfasst —
+    // der Compiler wertet eine Alias-Mutation dann als Modifikation von
+    // audioRef/fallbackVideoRef. Synchroner Single-Thread-Code: Die Refs
+    // können sich zwischen Lese- (audio/fallbackVideo oben) und Schreib-
+    // zugriff nicht ändern — es sind dieselben Elemente, dieselben Werte.
+    if (audio?.src && mediaReadyRef.current && audioRef.current) {
+      audioRef.current.currentTime = effectiveStart / 1000;
+      if (modDef) audioRef.current.playbackRate = modDef.playbackRate;
+      audioRef.current.play().catch(e => {
+        // eslint-disable-next-line no-console
+        console.warn('[Medley] Play on phase enter failed:', e);
+      });
+    } else if (useVideoAsAudio && fallbackVideoRef.current) {
+      fallbackVideoRef.current.currentTime = effectiveStart / 1000;
+      if (modDef) fallbackVideoRef.current.playbackRate = modDef.playbackRate;
+      fallbackVideoRef.current.play().catch(e => {
+        // eslint-disable-next-line no-console
+        console.warn('[Medley] Play on phase enter failed:', e);
+      });
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, isPlaying, currentSnippetIdx, mediaReady]);
 
@@ -587,5 +636,7 @@ export function useMedleyAudio({
     snippetNotes,
     snippetLyrics,
     cancelFallbackTimer,
+    resetSnippetState,
+    stopMediaAndResetRate,
   };
 }

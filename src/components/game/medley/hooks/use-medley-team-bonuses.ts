@@ -27,6 +27,11 @@ export interface UseMedleyTeamBonusesReturn {
   finalizeComeback: () => void;
   computeMVP: () => void;
   syncTeamBonusResult: () => void;
+  /** Reset aller Team-Bonus-Buchungen für eine frische Runde (Next-Round-Flow).
+   *  Muss als AKTION im Hook liegen — äußere Schreibzugriffe auf die
+   *  Hook-Ref-Slots (teamBonuses.teamBonusResultRef.current = …) verbietet
+   *  der React-Compiler ("Modifying a value returned from a hook"). */
+  resetRound: () => void;
   /** Ref for comeback team — used in game loop scoring to avoid stale closures & game loop restarts */
   comebackActiveTeamIdRef: React.MutableRefObject<number | null>;
   teamBonusResultRef: React.MutableRefObject<TeamBonusResult>;
@@ -146,6 +151,21 @@ export function useMedleyTeamBonuses({
     if (mvpId) teamBonusResultRef.current.mvpPlayerId = mvpId;
   }, [isTeam, teamBonusesEnabled]);
 
+  // ── Reset für die nächste Runde (Next-Round-Flow) ──
+  // Resetiert die Team-Bonus-Buchungen und den Comeback-Merker. Der Aufrufer
+  // (medley-game-hook) synchronisiert danach wie gehabt den State-Spiegel
+  // über syncTeamBonusResult().
+  const resetRound = useCallback(() => {
+    teamBonusResultRef.current = {
+      synergyPoints: {},
+      comebackTeamId: null,
+      comebackMultiplier: 1,
+      mvpPlayerId: null,
+      teamBonusTotal: {},
+    };
+    comebackActiveTeamIdRef.current = null;
+  }, []);
+
   return {
     synergyTriggered,
     comebackTriggered,
@@ -157,6 +177,7 @@ export function useMedleyTeamBonuses({
     finalizeComeback,
     computeMVP: computeMVPHook,
     syncTeamBonusResult,
+    resetRound,
     comebackActiveTeamIdRef,
     teamBonusResultRef,
   };

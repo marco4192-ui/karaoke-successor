@@ -37,7 +37,7 @@
  * (list UIs + warning modal).
  */
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Song } from '@/types/game';
 import { songHasVideo, songHasCover, songHasBackground } from '@/lib/editor/media-presence';

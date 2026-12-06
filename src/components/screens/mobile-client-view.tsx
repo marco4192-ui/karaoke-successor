@@ -100,6 +100,13 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
   // exists, so it dispatches through this ref (set below once adoptServerProfile
   // is defined).
   const adoptServerProfileRef = useRef<(_p: import('./mobile/mobile-types').MobileProfile | null) => void>(() => {});
+  // react-hooks/immutability: profileRef muss VOR dem useMobileConnection-
+  // Callback (onClientRestored liest sie) deklariert sein — sonst wertet der
+  // Compiler Schreibzugriffe in adoptServerProfile als Modifikation eines
+  // "previously passed as an argument to a hook"-Werts (Capture-vor-
+  // Deklaration).
+  const profileRef = useRef<MobileProfile | null>(null);
+  useEffect(() => { profileRef.current = profile; }, [profile]);
   const { clientId, connectionCode, isConnected, gameState, settingsSnapshot, connect, disconnect, syncProfile, cleanup, sendPitch, sendBrScore } = useMobileConnection({
     onProfileLoaded: (p) => setProfile(p),
     onProfileFieldsLoaded: (name, color, avatar) => { setProfileName(name); setProfileColor(color); setAvatarPreview(avatar); },
@@ -181,8 +188,12 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
     // im secure-Kontext braucht ihn das Zertifikats-Banner (MobileCertSetup).
     // R55: initCompanionHttpsInfo liefert Port + Domain + Quelle in einem
     // Abfrage (bei aktivem LE-Zertifikat trustedDomain ≠ null → kein Banner).
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional one-time state sync (insecure context never changes without navigation)
-    if (!window.isSecureContext) setMicInsecure(true);
+    // react-hooks/set-state-in-effect: Der Einmal-Sync läuft im Microtask
+    // (R137-Muster) — window.isSecureContext ändert sich nie ohne Navigation,
+    // der eine Tick Verzögerung ist für die Statuskarte unsichtbar.
+    if (!window.isSecureContext) {
+      void Promise.resolve().then(() => setMicInsecure(true));
+    }
     initCompanionHttpsInfo().then(info => {
       if (!info) return;
       setMicHttpsPort(info.port);
@@ -239,8 +250,8 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
   // umziehen. Das Handy übernimmt es SOFORT (Socket-Push) bzw. spätestens
   // über den 8s-Reconcile-Poll — vorher war das Handy "verbunden, aber
   // unsichtbar", weil seine Profil-ID zu keinem Spieler passte.
-  const profileRef = useRef<MobileProfile | null>(null);
-  useEffect(() => { profileRef.current = profile; }, [profile]);
+  // (profileRef + Mirror-Effekt sind weiter oben deklariert — VOR dem
+  // useMobileConnection-Callback, der sie als Erster nutzt.)
 
   // Guard: lokale Profil-Änderungen haben 5s Vorrang, damit der Reconcile-Poll
   // die eigene (noch nicht synchronisierte) Wahl nicht mit einem stale
@@ -957,6 +968,11 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
     return () => { clearInterval(iv); isMountedRef2.current = false; };
   }, [isConnected, clientId]);
 
+  // react-hooks/preserve-manual-memoization: Der Compiler leitet bei
+  // profile?.name im Body das GANZE profile-Objekt als Dep ab (Nullable-
+  // Property-Tracking ist unsound) — mit der destrukturierten Konstante ist
+  // der Dep ein primitiver String und die Inferred-Dependency passt.
+  const remoteProfileName = profile?.name ?? null;
   const handleAcquireRemote = useCallback(async () => {
     if (!clientId) return;
     try {
@@ -967,7 +983,7 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
       const d = await res.json().catch(() => null);
       if (d?.success) {
         // Optimistisch übernehmen — der 3s-Poll korrigiert bei Abweichung.
-        setRemoteLock({ isLocked: true, lockedByMe: true, lockedByName: profile?.name || null });
+        setRemoteLock({ isLocked: true, lockedByMe: true, lockedByName: remoteProfileName || null });
       } else {
         // Ein anderes Gerät hält die Steuerung — Status übernehmen (kein
         // optimistisches "lockedByMe" mehr, das war der alte Inversions-Bug).
@@ -978,7 +994,7 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
         );
       }
     } catch { /* ignore */ }
-  }, [clientId, profile?.name, pushToast, t]);
+  }, [clientId, remoteProfileName, pushToast, t]);
 
   const handleReleaseRemote = useCallback(async () => {
     if (!clientId) return;

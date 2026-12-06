@@ -142,6 +142,13 @@ export function useBattleRoyaleRoundHandlers({
     onSnippetEndRef.current = handleSnippetEnd;
   }, [handleSnippetEnd]);
 
+  // react-hooks/immutability: handleStartRoundRef muss VOR handleRoundEnd
+  // deklariert sein (dessen Callback ruft sie bei Rundenwechsel/Grand-Finale/
+  // Normal-Elimination) — sonst wertet der Compiler den Mirror-Sync-Effekt
+  // als Modifikation eines "previously passed as an argument to a hook"-
+  // Werts (Capture-vor-Deklaration). Noop-Initialwert, Sync nach Commit.
+  const handleStartRoundRef = useRef<() => void>(() => {});
+
   const handleRoundEnd = useCallback(() => {
     // Guard: prevent double-fire from rapid state changes (e.g. game loop reverting status)
     if (roundEndingRef.current) return;
@@ -305,8 +312,6 @@ export function useBattleRoyaleRoundHandlers({
   useEffect(() => {
     handleRoundEndRef.current = handleRoundEnd;
   }, [handleRoundEnd]);
-
-  const handleStartRoundRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     return () => {
