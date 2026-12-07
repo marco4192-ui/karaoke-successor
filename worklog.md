@@ -2,15 +2,16 @@
 
 > **Datei-Landkarte & Architektur:** `ARCHITECTURE.md` · **Detail-Historie (jede Runde ausführlich beschrieben):** `git log` (Runden-Commits findbar per `git log --grep='R44:'` usw.) · **Frühere Worklog-Fassungen:** `git log -- worklog.md`.
 >
-> **Neue Einträge:** unten im Format `## RNN — Titel / Task ID / Agent / Task / Work Log / Verifikation / AKTIONEN NUTZER` anhängen — bestehende Abschnitte nie überschreiben. Nächste freie Runde: **R142**. Diese Fassung ist die gekürzte Zusammenfassung (User-Auftrag R140, fortgeführt in R141): nur die letzten 5 Runden (R137–R141) sind ausformuliert, alles Ältere lebt im Runden-Index (Kurzfassung) und in `git log`.
+> **Neue Einträge:** unten im Format `## RNN — Titel / Task ID / Agent / Task / Work Log / Verifikation / AKTIONEN NUTZER` anhängen — bestehende Abschnitte nie überschreiben. Nächste freie Runde: **R143**. Diese Fassung ist die gekürzte Zusammenfassung (User-Auftrag R140, fortgeführt in R141/R142): nur die letzten 5 Runden (R138–R142) sind ausformuliert, alles Ältere lebt im Runden-Index (Kurzfassung) und in `git log`.
 
-## Projekt-Status (nach R141)
+## Projekt-Status (nach R142)
 
 - AfterTen Karaoke (ehem. Karaoke ZERO) — Next.js 16 (App Router) · Desktop `localhost:3000` + Companion-App `/mobile` · Produktionsziel: Tauri-WebView (Windows). Dev-Server läuft auf Port 3000.
-- Qualität: `npx tsc --noEmit` 0 Fehler · ESLint 0 Errors / 82 Warnungen (nur exhaustive-deps — bewusste Restklasse) · vitest 294/294 (inkl. 105 i18n-Paritätstests) · HEAD: `1b938fc8` (R141). GitHub-Sync per post-commit-Hook aktiv.
+- Qualität: `npx tsc --noEmit` 0 Fehler · ESLint 0 Errors / 82 Warnungen (nur exhaustive-deps — bewusste Restklasse) · vitest 294/294 (inkl. 105 i18n-Paritätstests) · HEAD: `bdcab708` (R142). GitHub-Sync per post-commit-Hook aktiv.
 - **Compiler-Reihe abgeschlossen (R122–R138):** purity 10→0, refs 534→0, set-state-in-effect 105→0, immutability 21→0, preserve-manual-memoization 13→0 — Rest 82 exhaustive-deps.
 - **Setup-/UX-Wellen R139 + Setup-Welle 3 + Editor-Glow (UUID-Commits 50443772/8eda04a4) + R140 Basics:** alle 8 Party-Setups mit Erklärungen, linker Button-Platzierung, automatisierter Bracket-Größe, CPTM/Medley-Entschlackung (Dauer-/Blink-/Übergangszeit-Regler raus, fix 2 s), Song-Filter-Erklärungen, „Kooperativ"-Reste entfernt, Editor-Buttons mit Glow/Hover, Filter-Buttons mit Zeilenumbruch, goldene Noten-Statistik (Ticks + % + Optimalband 5–10 %, just-in-time).
 - **Editor-Notenansicht (R141):** Gitterraster ersetzt durch Notenlinien — Linie pro Naturton auf der Zeilenmitte (Noten sitzen AUF der Linie), schwarze Tasten als dezente Bänder zwischen den Linien, Halbtonschritte E–F/B–C als enge Linienpaare ablesbar, C-Linien helle Anker, Pitch-Labels aller Naturtöne linien-synchron, Taktlinien gedimmt.
+- **Editor-Notendrag (R142):** Starttonhöhe wieder erreichbar — der Delta-0-Rückkehrschritt wird jetzt angewendet (alte `!== 0`-Guard übersprang ihn), Netto-Null-Drags erzeugen keinen Phantom-Undo-Eintrag mehr.
 - i18n: 16 Locales mit Paritäts-Guard in der Test-Suite (jede Sprache muss das EN-Key-Set exakt abdecken).
 
 ## Offene Punkte / nächste Schritte
@@ -37,12 +38,13 @@
 - QA-Seeds (Songs, Fake-Mics, Profile) leben im agent-browser-Chrome-Profil (localStorage/IndexedDB) und überleben Server-Neustarts. Demo-Bibliothek: 5 Songs (ABBA/Queen/Nena/MJ/Beatles); Motto „80er Jahre Party" war zuletzt aktiv — vor Motto-abhängigen Tests prüfen.
 - Companion-Simulator: `node qa-test-song/companion-sim.mjs '<profilesJson>'` (Fake-Companions per HTTP-API, Heartbeat 30s).
 - Browser-QA ohne Tauri: Song-Import über den Converter (Settings → Library → „Import from other karaoke systems", `public/qa-test.txt` + `qa-test.mp3`; User-MIDI-Beispiele: `upload/*.mid`). Editor-Noten ohne Audio: „+ Note"-Toolbar-Knopf; Notentyp via Sub-Header-Segment (Golden/Rap/…, doppelt nützlich: setzt Typ der Auswahl) — E2E-Muster aus R140.
-- **Bekannte QA-Fallen:** (a) PTM lehnt Songs <60s still ab (Toast „Song too short") → 70s-QA-Song verwenden; (b) versionsloses `indexedDB.open` erzeugt LEERE DB → Seeds nur von DB-freier Same-Origin-Seite (`/api/songs`) mit eigenem Upgrade-Handler; (c) echter Mic-Storage-Key: `karaoke-multi-mic-config`; (d) Fake-Mics brauchen einen `navigator.mediaDevices.enumerateDevices`-Patch; (e) headless: getUserMedia-NotFoundError ist erwartbar — Spiel läuft ohne Pitch-Scoring weiter; (f) PTM-Schedule (Fisher-Yates): Startspieler + Segment-Reihenfolge sind pro Runde zufällig — kein Bug; (g) agent-browser: Elemente über dem Hintergrund-Video brauchen JS-`.click()` oder `find role/text click` (Playwright-Trusted-Click), nackte Koordinaten-Klicks landen sonst auf dem Video; Radix-Select-Optionen reagieren unzuverlässig auf DOM-Klicks — Sub-Header-Segment-Buttons sind der robuste Weg für Typ-Änderungen.
+- **Bekannte QA-Fallen:** (a) PTM lehnt Songs <60s still ab (Toast „Song too short") → 70s-QA-Song verwenden; (b) versionsloses `indexedDB.open` erzeugt LEERE DB → Seeds nur von DB-freier Same-Origin-Seite (`/api/songs`) mit eigenem Upgrade-Handler; (c) echter Mic-Storage-Key: `karaoke-multi-mic-config`; (d) Fake-Mics brauchen einen `navigator.mediaDevices.enumerateDevices`-Patch; (e) headless: getUserMedia-NotFoundError ist erwartbar — Spiel läuft ohne Pitch-Scoring weiter; (f) PTM-Schedule (Fisher-Yates): Startspieler + Segment-Reihenfolge sind pro Runde zufällig — kein Bug; (g) agent-browser: Elemente über dem Hintergrund-Video brauchen JS-`.click()` oder `find role/text click` (Playwright-Trusted-Click), nackte Koordinaten-Klicks landen sonst auf dem Video; Radix-Select-Optionen reagieren unzuverlässig auf DOM-Klicks — Sub-Header-Segment-Buttons sind der robuste Weg für Typ-Änderungen; (h) Lese-Zugriffe WÄHREND einer Drag-Geste nur per `eval` (DOM-Query) — `get value`/andere Befehle mit Element-Fokus können die Geste stören; Undo-/Redo-Buttons im Editor-Header haben title="Undo"/"Redo" (Icon-Klassen-Suche läuft ins Leere, `lucide-undo` statt `lucide-undo-2`).
 
 ## Runden-Index (Kurzfassung — Details: git log)
 
 | Runde | Thema |
 |---|---|
+| R142 | Editor-Notendrag: Starttonhöhe während des Drags wieder erreichbar (Delta-0-Schritt angewendet, kein Phantom-Undo bei Netto-Null-Drags) |
 | R141 | Editor-Notenansicht: Gitterraster → Notenlinien (Naturton-Linien auf Zeilenmitte, schwarze Tasten als Bänder, Halbtonschritte ablesbar, Labels aller Naturtöne) |
 | R140 | Basics-Welle: Medley-Übergangszeit fix 2 s (Regler raus) · Steigerung-Erklärung 95%-Cap · Editor-Filter-Buttons flex-wrap · goldene Noten-Statistik (Ticks/%/Optimal 5–10 %, live) |
 | — (8eda04a4) | Editor-Buttons Glow/Hover (Song-Auswahl + Metadaten-Studio, themes.ts-Hover-Presets) — vom Nutzer bestätigt |
@@ -69,30 +71,6 @@
 | r46–r86 | Ältere Runden (Details: `git log`): Cover-Fehlerklasse systemisch geschlossen (BlobUrlGuard, r46) · Fill-Missing-Quote iTunes-Primärquelle + Genre-Aliase (r47/r48) · 89 dB überall (r49/r58) · Party-/Companion-Bugfix-Wellen (r50–r53) · HTTPS/Zertifikat/DuckDNS/Standby (r53–r55) · Jingle (r56, in r57 entfernt) · Metadaten-Verify-Modus (r59–r63) · Build-Fix + Orphan-Sweep (r64/r65) · Companion-Feinschliff (r66/r67) · Online-Leaderboard: Audit→Umsetzung→Vollausbau→Live-Server→Seeds (r68–r81) · Score-System-Umbau BR raus (r81–r84) · Viral-Charts (r84) · Profil-Abmelden (r85) · Startingscreen + Rebrand AfterTen (r86) |
 | R87–R109, R120, R123–R135-Schub | Frühere Wellen (Score-Card-Redesign, Medley-Companion, Tutorial, Notenlauf-/YIN-Performance-Serie, react-hooks-Reihe R122+, Non-Null/Any/Unused-Cleanup R133/R134) — Details ausschließlich in `git log` (Worklog-Fassungen davor) |
 | R10–R45 | Gründungs- und frühe Feedback-Runden: Party-Modi-Ausbau (PTM/CPTM/Medley/BR), Editor (R7–R14), Motto-Party (R24/R25), Tutorial (R28–R31), i18n-Vollabdeckung (R31), UltraStar-Parsing (R21/R22), Companion-Shell (R33/R39), Cover-Bug-Jagd (R26–R46), ShareBox (R44), 409-Spam (R43) |
-
-## R137 — react-hooks/set-state-in-effect auf 0: die 105 Effect-Body-setStates eliminiert (225 → 120 Projekt-Gesamt)
-
-**Task ID:** R137 · **Agent:** Z.ai Code · **Datum:** 05.12. (Commit 867d3358)
-
-### Task
-
-Fortsetzung der Compiler-Reihe nach R136 (Worklog-Prognose: „nächstgrößter Hebel wäre der set-state-in-effect-Cluster (105, davon die mobile*-Familie ein geschlossenes Feld)"). 73 Dateien, 917+/461− — inkl. der kompletten mobile-mirror-Familie, Editor (metadata-studio/new-song-dialog/timeline), Jukebox, Settings, Daily, Battle-Royale-Hooks und use-roving-focus/use-viral-charts.
-
-### Muster (gemäß R136-Sonden: synchrones setState im Effect-Body warned, Async/Callback-Sets sauber)
-
-1. **Reset-setStates in Event-Handler verlagert** (kanonisch mirror-daily-lite): `setLocalError(false)` aus dem Fetch-Effect-Body in den retry-Handler — der reloadTick löst danach den Refetch aus; keine Verhaltensänderung, der Retry-Kontext ist der korrekte Ort.
-2. **Lade-Initialisierungen in die Async-Fortsetzung** (Promise.then / await): Effekte, die externe Systeme lesen (fetch/IndexedDB/Tauri-invoke), setzen State erst NACH der async-Schwelle — der Effect-Body bleibt frei von synchronem setState.
-3. **Microtask-Muster** für reine Anzeige-Zähler (ptm-game-hook Transition-Countdown, heute auch viral-charts-tab/mobile-client): `void Promise.resolve().then(() => setState(...))` — der Compiler sanktionierte Form (R136-Sonde).
-4. **Adjust-during-render mit Sentinel** für Props/State-Syncs, die vorher im Effect liefen — kein cascading Render.
-5. Render-Derivable (berechnete Werte statt State-Sync-Effekte), wo der Wert ohnehin aus Props/State abgeleitet werden kann.
-
-### Verifikation
-
-TSC 0 · ESLint 0 Errors, 120 Warnungen (set-state-in-effect 105 → 0; exhaustive-deps 90 → 87, immutability 21, preserve-manual-memoization 13 unverändert) · vitest 294/294 · Browser-E2E-Stichproben über die berührten Screens. **Zwei tote useEffect-Imports (metadata-studio, new-song-dialog) blieben als no-unused-vars-Rest zurück — in R138 mit beseitigt.**
-
-**AKTIONEN NUTZER:** Keine — verhalten-neutral (gleiche Zustände, verschobene Set-Zeitpunkte in Event/Async-Kontext).
-
----
 
 ## R138 — immutability + preserve-manual-memoization auf 0: die letzten beiden Compiler-Cluster eliminiert (120 → 83, nur noch exhaustive-deps)
 
@@ -207,4 +185,29 @@ Nutzer-Anfrage: „Aktuell sind in der Notenansicht des Editors nur die Oktaven 
 
 tsc 0 · ESLint 0 Errors / 82 Warnungen (exhaustive-deps-Restklasse, unverändert zu R140) · vitest 294/294. Browser-E2E (agent-browser, frisches Profil „E2E Tester" + per New-Song-Dialog erstellter „Noten Test Song", 1600×900): **Rendering** — VLM-Screenshot-Analyse bestätigt unregelmäßige Linienabstände mit dunkleren Bändern in den Lücken, Labels C5–D3 alle Naturtöne, C cyan hervorgehoben, gedimmte Taktlinien; **Platzierung** — 4 Noten per Shift+Klick (G4/C5/D4 auf Linienzentren exakt ±0 px, G#4 im Bandzwischenraum A4–G4) — Noten sitzen AUF den Linien; **Drag** — G#4-Note nach oben gezogen → landet sauber auf A#4-Bandzentrum (Sticky-Home von R14 intakt); **Pitch-Leiter** — Shift+Wheel (2 Ticks = 4 Halbtöne): Labels+Linien wandern gemeinsam, C5-Linie 282 vs. Label-Zentrum 284 (±2 px Rundung), Halbtonpaare B4–C5/E4–F4 exakt 18 px eng, Ganztöne 36 px mit Band (10 Bänder à 18 px im DOM); **schmal (640 px)** — kein horizontaler Overflow, Labels lesbar+ausgerichtet; null Page-Errors, null Console-Errors, dev.log sauber (nur 200er-Requests).
 
-**AKTIONEN NUTZER:** Keine. Rein visuell — Platzier-Logik (Zeilen-Klick, Drag, Snap) und alle Interaktionen unverändert; die vertikalen Taktlinien blieben bewusst als dezente Rhythmus-Orientierung erhalten (sagen Bescheid, falls sie ganz raus sollen). Worklog wie gewohnt auf die letzten 5 Runden (R137–R141) gekürzt.
+**AKTIONEN NUTZER:** Keine. Rein visuell — Platzier-Logik (Zeilen-Klick, Drag, Snap) und alle Interaktionen unverändert; die vertikalen Taktlinien blieben bewusst als dezente Rhythmus-Orientierung erhalten (sagen Bescheid, falls sie ganz raus sollen). Worklog wie gewohnt auf die letzten 5 Runden (R138–R142) gekürzt.
+
+---
+
+## R142 — Editor-Notendrag: Starttonhöhe während des Ziehens wieder anwählbar
+
+**Task ID:** R142 · **Agent:** Z.ai Code · **Datum:** 08.12. (Commit bdcab708)
+
+### Task
+
+Nutzer-Report: „Noten über die Tonhöhen verschieben ist möglich, aber man kann nicht wieder auf der Starttonhöhe landen, dieses wird immer übersprungen. Erst wenn man die Noten ‚losgelassen' hat, ist die Tonhöhe wieder anwählbar. Mach es möglich, dass auch die ursprüngliche Tonhöhe wieder gewählt werden kann."
+
+### Root Cause
+
+`timeline.tsx`, Move-Drag-Pfad: Der Pitch-Update stand unter der Bedingung `if (nextDelta !== 0)` — exakt der Rückkehr-Schritt auf Delta 0 (= Starttonhöhe) wurde nie angewendet, obwohl `pitchDeltaWithHysteresis` ihn korrekt liefert (sticky home band fängt die Rückkehr bei ±0,5 Reihen). Die Note blieb auf der letzten Verschoben-Tonhöhe stehen; erst eine NEUE Geste nach dem Loslassen konnte die Tonhöhe wieder ändern (mit verschobenem Anker).
+
+### Fix (2 Teile, 17+/8− in timeline.tsx)
+
+1. **Jeder Pitch-Schritt wird angewendet, inkl. Delta 0:** Vergleich gegen den zuletzt ANGEWENDETEN Pitch (`clamp(original + lastPitchDelta)`) statt gegen 0 — die Rückkehr auf die Starttonhöhe wird zum normalen Update; idle Frames innerhalb einer Stufe (nextPitch === lastAppliedPitch) erzeugen weiterhin KEIN Live-Update/Re-Render (Hysterese-Charakter bleibt).
+2. **`dragState.moved` pro Frame neu berechnet** (`moved = changed` statt monoton nur `= true`): Jedes Update leitet sich von `originalNote + Live-Delta` ab, der aktuelle Frame beschreibt die Netto-Änderung also vollständig. Ein Drag, der dort endet, wo er begann (hoch und zurück auf die Starttonhöhe — vorher durch Guard unmöglich, jetzt der Normalfall), ist netto null und darf beim Loslassen KEINEN Phantom-Undo-Eintrag erzeugen (pushHistory snapshottet den Ist-Zustand; ein Netto-Null-Commit wäre ein Duplikat-Eintrag, dessen Undo sichtbar nichts tut). Nebeneffekt: auch Netto-Null-Zeit-Drags (hin und zurück) erzeugen jetzt keinen Phantom-Eintrag mehr.
+
+### Verifikation
+
+tsc 0 · ESLint 0 (Datei sauber) · vitest 294/294. Browser-E2E (agent-browser, PRISTINE Session nach Reload — Neuanlage „Pristine Test" per New-Song-Dialog + „+ Note", Zeilenhöhe 14 px, Pitch-Input per eval gelesen, Undo/Redo über title-Selektor): **(A) 1-Stufen-Drag** 60→61 (18 px) → zurück zum Grab-Punkt → **60 während des Drags** — Starttonhöhe erreichbar; Release + 1× Undo → Note weg (kein Phantom-Eintrag). **(B) Mehrstufen-Drag** 60→63 (40 px) → 62 (Abstieg mit Hysterese-Band) → **60 am Grab-Punkt**; Release + 1× Undo → Note weg, Undo disabled. **(C) Echter Drag** 60→61 + Release → committet (Undo enabled), Undo → 60 (Note bleibt, Drag-Eintrag weg), Redo → 61. Null Page-Errors, null Console-Errors, dev.log sauber. — Lehrstück QA-Falle (h): `get value` mitten in der Drag-Geste produzierte Schein-Anomalien (63 ‚klebt'); alle Reads während einer Geste nur noch per eval.
+
+**AKTIONEN NUTZER:** Keine — Drag-Verhalten wie gewohnt, nur die Starttonhöhe ist jetzt Teil der erreichbaren Ziele (bis ±0,5 Reihen ans Grab-Zurückkehren genügt) und Netto-Null-Drags verwässern das Undo nicht mehr.
