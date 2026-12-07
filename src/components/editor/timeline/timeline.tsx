@@ -445,19 +445,28 @@ export function Timeline({
           }
           if (allowPitch) {
             const nextDelta = pitchDeltaWithHysteresis(rows, dragState.lastPitchDelta);
-            if (nextDelta !== dragState.lastPitchDelta) dragState.lastPitchDelta = nextDelta;
-            if (nextDelta !== 0) {
-              updates.pitch = Math.max(0, Math.min(127, dragState.originalNote.pitch + nextDelta));
-            }
+            // R142 (user request): apply EVERY pitch step — including the
+            // return to delta 0, i.e. the note's ORIGINAL pitch. The old
+            // `!== 0` guard skipped exactly that step, so the original pitch
+            // could never be reached again during the drag ("always
+            // skipped", only a new gesture after release could hit it).
+            const clampPitch = (p: number) => Math.max(0, Math.min(127, p));
+            const nextPitch = clampPitch(dragState.originalNote.pitch + nextDelta);
+            const lastAppliedPitch = clampPitch(dragState.originalNote.pitch + dragState.lastPitchDelta);
+            if (nextPitch !== lastAppliedPitch) updates.pitch = nextPitch;
+            dragState.lastPitchDelta = nextDelta;
           }
 
-          // Only mark the gesture as "moved" (→ history entry) when a value
-          // actually CHANGED — hand tremor inside the dead zone no longer
-          // creates phantom undo steps.
+          // Recompute the gesture's "moved" flag from the CURRENT frame:
+          // every update derives from originalNote + live delta, so the
+          // frame fully describes the net change. A drag that ends where it
+          // started (e.g. pitch up and back to the original row) is net-zero
+          // and must not create a phantom undo entry on release — and hand
+          // tremor inside the dead zone never did either.
           const changed =
             (updates.startTime !== undefined && updates.startTime !== dragState.originalNote.startTime) ||
             (updates.pitch !== undefined && updates.pitch !== dragState.originalNote.pitch);
-          if (changed) dragState.moved = true;
+          dragState.moved = changed;
           if (Object.keys(updates).length > 0) {
             onNoteUpdate(dragState.noteId, updates, 'live');
           }
