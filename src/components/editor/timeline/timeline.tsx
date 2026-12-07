@@ -14,7 +14,7 @@ import { snapTimeToBeat } from '@/lib/editor/beat-utils';
 import { NoteDetailsInputs } from './note-details';
 import { PitchMinimap } from './pitch-minimap';
 import { TimelineGrid } from './timeline-grid';
-import { pitchDeltaWithHysteresis } from './timeline-utils';
+import { isBlackKeyPitch, naturalNoteLabel, pitchDeltaWithHysteresis, pitchLineCenterY } from './timeline-utils';
 import {
   DRAG_AXIS_DEADZONE_PX,
   DRAG_AXIS_ESCAPE_ROWS,
@@ -891,22 +891,36 @@ export function Timeline({
                 </div>
               )}
 
-              {/* Pitch labels */}
+              {/* Pitch labels — R141: aligned to the note LINES (row centers).
+                  Every natural note gets a label so a target pitch is found
+                  instantly instead of counted up from C; black keys stay
+                  unlabeled (they live between the lines). C keeps its bright
+                  cyan octave-anchor styling. */}
               <div className="absolute left-0 top-0 bottom-0 w-8 bg-slate-900/80 border-r border-slate-700 z-20">
                 {Array.from({ length: Math.floor(lane.maxPitch - lane.minPitch) + 1 }, (_, i) => {
                   const pitch = Math.round(lane.maxPitch) - i;
-                  if (pitch % 12 === 0) { // Show C notes
-                    return (
-                      <div
-                        key={pitch}
-                        className="absolute right-0 text-[10px] text-cyan-400 pr-1 font-mono"
-                        style={{ top: i * lane.pitchHeight - 6 }}
-                      >
-                        C{Math.floor(pitch / 12) - 1}
-                      </div>
-                    );
-                  }
-                  return null;
+                  if (isBlackKeyPitch(pitch)) return null;
+                  const label = naturalNoteLabel(pitch);
+                  const isC = ((pitch % 12) + 12) % 12 === 0;
+                  // Same formula/geometrie as the grid lines (fractional
+                  // lane bounds included) → labels sit exactly ON the lines.
+                  const lineY = pitchLineCenterY(lane.maxPitch, pitch, lane.pitchHeight);
+                  // Skip labels whose line falls outside the lane (fractional
+                  // bound edge case — keeps the gutter from bleeding into a
+                  // neighbouring split lane).
+                  if (lineY < 0 || lineY > (lane.maxPitch - lane.minPitch) * lane.pitchHeight) return null;
+                  return (
+                    <div
+                      key={pitch}
+                      className={cn(
+                        'absolute right-0 pr-1 font-mono',
+                        isC ? 'text-[10px] text-cyan-400' : 'text-[9px] text-slate-500'
+                      )}
+                      style={{ top: lineY - (isC ? 6 : 5) }}
+                    >
+                      {label}
+                    </div>
+                  );
                 })}
               </div>
 
