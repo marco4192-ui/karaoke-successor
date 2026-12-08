@@ -16,7 +16,7 @@ interface NoteBlockProps {
   maxPitch: number;
   pitchHeight: number;
   onClick: (noteId: string, _event: React.MouseEvent) => void;
-  onDragStart: (noteId: string, _startX: number, _startY: number, type: 'move' | 'resize-left' | 'resize-right') => void;
+  onDragStart: (noteId: string, _startX: number, _startY: number, type: 'move' | 'resize-left' | 'resize-right', altKey: boolean) => void;
   onDoubleClick?: (noteId: string) => void;
 }
 
@@ -128,7 +128,9 @@ export function NoteBlock({
     // Previously a 1–2 px hand tremor while Ctrl+Clicking moved the note
     // (live update) which felt like "the multi-select doesn't work".
     if (e.ctrlKey || e.metaKey) return;
-    onDragStart(note.id, e.clientX, e.clientY, type);
+    // Alt+Drag on any note = move-ALL gesture (horizontal only) — the
+    // Timeline decides; resize handles ignore Alt and stay single-note.
+    onDragStart(note.id, e.clientX, e.clientY, type, e.altKey);
   }, [note.id, onDragStart]);
 
   const handleClick = useCallback((e: React.MouseEvent) => {

@@ -41,6 +41,15 @@ export interface TimelineProps {
   /** Ctrl+Click on a note — toggle it in the multi-selection */
   onNoteCtrlToggle: (_noteId: string) => void;
   onNoteUpdate: (_noteId: string, _updates: Partial<Note>, _mode?: NoteHistoryMode) => void;
+  /** Batch move (group drag / move-all drag): absolute partial updates for MANY
+   *  notes derived from the gesture's start snapshots. One history entry per
+   *  gesture (live frames + commit on release). */
+  onNotesBatchMove: (_updates: Record<string, Partial<Note>>, _mode?: NoteHistoryMode) => void;
+  /** Lasso/rubber-band selection finished — ids of all notes intersecting the
+   *  marquee rectangle. `additive` = union with the existing selection. */
+  onMarqueeSelect: (_ids: string[], _additive: boolean) => void;
+  /** Select ALL notes of the lyric line (verse/row) the note belongs to. */
+  onSelectLineOfNote: (_noteId: string) => void;
   /** Push the accumulated live changes as one history entry (drag release etc.) */
   onCommitHistory: () => void;
   onNoteAdd: (_startTime: number, _pitch: number) => void;
@@ -95,6 +104,23 @@ export const NOTE_TYPE_OPTIONS: Array<{ value: NoteType; char: string; }> = [
   { value: 'rapGolden', char: 'G' },
 ];
 
+/** Rubber-band (lasso) selection: mouse pixels before the marquee activates.
+ *  Below this, a press+release counts as a plain click (deselect / add note). */
+export const MARQUEE_THRESHOLD_PX = 4;
+
+/** Shape of the marquee selection gesture (coordinates are content-space:
+ *  x relative to the pitch gutter's right edge, y relative to the lanes area). */
+export interface MarqueeState {
+  startX: number;
+  startY: number;
+  curX: number;
+  curY: number;
+  /** Ctrl/Cmd held on mousedown → union with the existing selection. */
+  additive: boolean;
+  /** True once the threshold was exceeded (visible + selecting). */
+  active: boolean;
+}
+
 /** One renderable pitch lane (combined mode = a single lane over all notes). */
 export interface PitchLane {
   key: string;
@@ -108,6 +134,34 @@ export interface PitchLane {
   minPitch: number;
   maxPitch: number;
   pitchHeight: number;
+}
+
+/** Note-drag gesture state. `originals` captures immutable snapshots of every
+ *  moved note at gesture start: 1 entry = single-note drag, N entries = group
+ *  drag (multi-selection or whole lyric line), ALL notes = move-all drag
+ *  (Alt+Drag, horizontal only). Each mousemove frame derives absolute updates
+ *  from these snapshots, so the gesture is fully described and net-zero
+ *  gestures create no phantom history entries. */
+export interface NoteDragState {
+  startX: number;
+  startY: number;
+  type: 'move' | 'resize-left' | 'resize-right';
+  /** Dragged note (primary; also the pitch-axis reference lane owner). */
+  primaryId: string;
+  /** Immutable start snapshots of every note moved by this gesture. */
+  originals: Map<string, Note>;
+  /** Pitch height of the lane the gesture started in (vertical → semitones). */
+  pitchHeight: number;
+  moved: boolean;
+  /** R14 axis intent — locks the drag to the dominant axis until a
+   *  deliberate escape (see DRAG_AXIS_* in this module). */
+  axis: 'undecided' | 'horizontal' | 'vertical' | 'free';
+  /** Last applied pitch delta (semitones) — hysteresis anchor. */
+  lastPitchDelta: number;
+  /** Move-ALL drag (Alt+Drag): every note, horizontal only, uniform delta. */
+  moveAll: boolean;
+  /** Move-all anchor: earliest original startTime (uniform-shift reference). */
+  anchorStart: number;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

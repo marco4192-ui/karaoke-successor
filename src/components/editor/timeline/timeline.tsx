@@ -14,17 +14,20 @@ import { snapTimeToBeat } from '@/lib/editor/beat-utils';
 import { NoteDetailsInputs } from './note-details';
 import { PitchMinimap } from './pitch-minimap';
 import { TimelineGrid } from './timeline-grid';
-import { isBlackKeyPitch, naturalNoteLabel, pitchDeltaWithHysteresis, pitchLineCenterY } from './timeline-utils';
+import { isBlackKeyPitch, naturalNoteLabel, pitchDeltaWithHysteresis, pitchLineCenterY, marqueeHitTest } from './timeline-utils';
 import {
   DRAG_AXIS_DEADZONE_PX,
   DRAG_AXIS_ESCAPE_ROWS,
   LEFT_GUTTER,
+  MARQUEE_THRESHOLD_PX,
   MAX_ZOOM,
   MIN_ZOOM,
   SPLIT_PITCH_RANGE,
   SPLIT_PITCH_RANGE_MULTI,
   VISIBLE_PITCH_RANGE,
   ZOOM_PRESETS,
+  type MarqueeState,
+  type NoteDragState,
   type PitchLane,
   type TimelineProps,
 } from './timeline-types';
@@ -49,6 +52,9 @@ export function Timeline({
   onNoteSelect,
   onNoteCtrlToggle,
   onNoteUpdate,
+  onNotesBatchMove,
+  onMarqueeSelect,
+  onSelectLineOfNote,
   onCommitHistory,
   onNoteAdd,
   onLyricChange,
@@ -62,21 +68,28 @@ export function Timeline({
   const [zoom, setZoom] = useState(1);
   const [scrollOffset, setScrollOffset] = useState(0);
   const [isDraggingPlayhead, setIsDraggingPlayhead] = useState(false);
-  const [dragState, setDragState] = useState<{
-    noteId: string;
-    startX: number;
-    startY: number;
-    type: 'move' | 'resize-left' | 'resize-right';
-    originalNote: Note;
-    /** Pitch height of the lane the note lives in (vertical → pitch dragging). */
-    pitchHeight: number;
-    moved: boolean;
-    /** R14: axis intent — locks the drag to the dominant axis so horizontal
-     *  drags never change pitch (and vice versa) until a deliberate escape. */
-    axis: 'undecided' | 'horizontal' | 'vertical' | 'free';
-    /** R14: last applied pitch delta (semitones) — hysteresis anchor. */
-    lastPitchDelta: number;
-  } | null>(null);
+  // Unified note-drag gesture state — see NoteDragState (timeline-types):
+  // 1 original = single note, N = multi-selection group, ALL = Alt+Drag
+  // move-all (horizontal only, uniform beat-snapped delta).
+  const [dragState, setDragState] = useState<NoteDragState | null>(null);
+  // Suppress the click-select that fires right after a group/move-all drag
+  // released (it would collapse the multi-selection to the grabbed note).
+  // Cleared via timeout: the click event dispatches before any timer runs.
+  const suppressNoteClickRef = useRef(false);
+  // Same for the container click after a finished marquee selection (it
+  // would immediately deselect the freshly lasso'd notes).
+  const marqueeJustSelectedRef = useRef(false);
+  // Guard against the CONTAINER click that fires when a note drag ends on
+  // EMPTY space (mousedown on the note, mouseup outside it → the browser
+  // fires the click on the common ancestor = the timeline container, which
+  // would deselect). Set on every drag release, cleared on the next task —
+  // the click dispatches before any timer runs.
+  const dragJustEndedRef = useRef(false);
+  // Rubber-band (lasso) selection gesture on empty lane space.
+  const [marqueeState, setMarqueeState] = useState<MarqueeState | null>(null);
+  // Synchronous mirror of marqueeState — the mouseup handler must read the
+  // LATEST rectangle even when move+release happen within one frame.
+  const marqueeRef = useRef<MarqueeState | null>(null);
   // Viewport size (measured via ResizeObserver → responsive pitch grid)
   const [viewport, setViewport] = useState({ width: 1200, height: 700 });
   // Duet split view — both vocal tracks on separate pitch ladders
@@ -364,12 +377,99 @@ export function Timeline({
     setIsDraggingPlayhead(true);
   }, []);
 
-  // Empty-space click: deselect (note-adding is handled per lane below)
+  // Empty-space click: deselect (note-adding is handled per lane below).
+  // Never fires right after a finished marquee selection (suppressed) or
+  // while a gesture is still running.
   const handleTimelineClick = useCallback((e: React.MouseEvent) => {
     if (dragState) return;
+    if (marqueeState) return;
+    if (marqueeJustSelectedRef.current) return;
+    if (dragJustEndedRef.current) return;
     if (e.button !== 0) return;
     onNoteSelect(undefined);
-  }, [dragState, onNoteSelect]);
+  }, [dragState, marqueeState, onNoteSelect]);
+
+  // Per-lane mousedown on EMPTY space (mousedown on a note never reaches here
+  // — NoteBlock stops propagation): starts a rubber-band (lasso) selection.
+  // Shift stays reserved for note-adding (Shift+Click), Ctrl/Cmd makes the
+  // lasso additive (union with the current selection).
+  // The window listeners attach SYNCHRONOUSLY here (not via useEffect, which
+  // only runs after the next paint — a fast flick with a single mousemove
+  // would otherwise be missed entirely and the lasso never activate).
+  const handleLaneMouseDown = useCallback((e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    if (e.shiftKey) return;
+    if (dragState || isDraggingPlayhead) return;
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const x = e.clientX - rect.left - LEFT_GUTTER;
+    const y = e.clientY - rect.top;
+    const start: MarqueeState = {
+      startX: x, startY: y, curX: x, curY: y,
+      additive: e.ctrlKey || e.metaKey,
+      active: false,
+    };
+    marqueeRef.current = start;
+    setMarqueeState(start);
+
+    // View geometry captured at gesture START (fresh via the deps below) —
+    // scrolling/zooming mid-lasso is not a supported interaction.
+    const gesturePps = pixelsPerSecond;
+    const gestureScroll = scrollOffset;
+
+    // ── Synchronous marquee listeners (removed on mouseup) ──
+    const onMove = (ev: MouseEvent) => {
+      const prev = marqueeRef.current;
+      const liveRect = containerRef.current?.getBoundingClientRect();
+      if (!prev || !liveRect) return;
+      const curX = ev.clientX - liveRect.left - LEFT_GUTTER;
+      const curY = ev.clientY - liveRect.top;
+      const dx = Math.abs(curX - prev.startX);
+      const dy = Math.abs(curY - prev.startY);
+      const next: MarqueeState = {
+        ...prev,
+        curX,
+        curY,
+        active: prev.active || dx > MARQUEE_THRESHOLD_PX || dy > MARQUEE_THRESHOLD_PX,
+      };
+      marqueeRef.current = next;
+      setMarqueeState(next);
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      const marquee = marqueeRef.current;
+      marqueeRef.current = null;
+      setMarqueeState(null);
+      if (marquee?.active) {
+        const ids = marqueeHitTest(lanes, gesturePps, gestureScroll, {
+          x1: marquee.startX,
+          y1: marquee.startY,
+          x2: marquee.curX,
+          y2: marquee.curY,
+        });
+        onMarqueeSelect(ids, marquee.additive);
+        // The container click after the mouseup would immediately deselect
+        // the freshly lasso'd notes — suppress it for this event cycle.
+        marqueeJustSelectedRef.current = true;
+        setTimeout(() => { marqueeJustSelectedRef.current = false; }, 0);
+      }
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }, [dragState, isDraggingPlayhead, lanes, onMarqueeSelect, pixelsPerSecond, scrollOffset]);
+
+  // Live preview of the lasso result: every note intersecting the current
+  // marquee rectangle gets the multi-selection ring while dragging.
+  const marqueePreviewIds = useMemo(() => {
+    if (!marqueeState?.active) return null;
+    return new Set(marqueeHitTest(lanes, pixelsPerSecond, scrollOffset, {
+      x1: marqueeState.startX,
+      y1: marqueeState.startY,
+      x2: marqueeState.curX,
+      y2: marqueeState.curY,
+    }));
+  }, [marqueeState, lanes, pixelsPerSecond, scrollOffset]);
 
   // Per-lane click: Shift+Click adds a note at the clicked pitch/position
   const makeLaneClick = useCallback((lane: PitchLane) => (e: React.MouseEvent) => {
@@ -409,18 +509,22 @@ export function Timeline({
         const deltaTime = (deltaX / pixelsPerSecond) * 1000;
 
         if (dragState.type === 'move') {
-          // R14 (user requests 1 + 2): axis-locked 2D move with hysteresis.
+          // R14 (user requests 1 + 2): axis-locked 2D move with hysteresis —
+          // now for the WHOLE gesture group (single note, multi-selection
+          // or Alt+Drag move-all):
           // - The first significant mouse movement locks the drag to its
-          //   dominant axis: horizontal drags only change the time (no more
-          //   accidental pitch changes), vertical drags only the pitch (no
-          //   more accidental time/line changes).
-          // - A deliberate ≥2.5-row move on the other axis unlocks both axes.
-          // - Pitch uses pitchDeltaWithHysteresis (sticky home band) so the
-          //   original pitch is always easy to reach again.
+          //   dominant axis: horizontal drags only change the time, vertical
+          //   drags only the pitch. A deliberate ≥2.5-row move on the other
+          //   axis unlocks both axes.
+          // - Move-all (Alt+Drag) is ALWAYS horizontal — the whole song is
+          //   shifted on the time axis only; pitch changes stay per-note /
+          //  via transposition.
           const pitchHeight = dragState.pitchHeight > 0 ? dragState.pitchHeight : 12;
           const rows = -deltaY / pitchHeight; // positive = up
 
-          if (dragState.axis === 'undecided') {
+          if (dragState.moveAll) {
+            dragState.axis = 'horizontal';
+          } else if (dragState.axis === 'undecided') {
             if (Math.abs(deltaX) >= DRAG_AXIS_DEADZONE_PX && Math.abs(deltaX) > Math.abs(deltaY) * 1.5) {
               dragState.axis = 'horizontal';
             } else if (Math.abs(deltaY) >= DRAG_AXIS_DEADZONE_PX && Math.abs(deltaY) > Math.abs(deltaX) * 1.5) {
@@ -437,60 +541,93 @@ export function Timeline({
           }
 
           const allowTime = dragState.axis === 'horizontal' || dragState.axis === 'free';
-          const allowPitch = dragState.axis === 'vertical' || dragState.axis === 'free';
+          const allowPitch = !dragState.moveAll && (dragState.axis === 'vertical' || dragState.axis === 'free');
 
-          const updates: Partial<Note> = {};
+          // Time delta. Move-all shifts EVERY note uniformly: only the anchor
+          // (earliest) note snaps to the beat grid, so relative distances
+          // between notes can never change. Single/group drags snap each note
+          // (quantizes an off-grid selection onto the beat lattice, magnet).
+          let shiftMs: number | null = null;
           if (allowTime) {
-            updates.startTime = snapTime(Math.max(0, dragState.originalNote.startTime + deltaTime));
-          }
-          if (allowPitch) {
-            const nextDelta = pitchDeltaWithHysteresis(rows, dragState.lastPitchDelta);
-            // R142 (user request): apply EVERY pitch step — including the
-            // return to delta 0, i.e. the note's ORIGINAL pitch. The old
-            // `!== 0` guard skipped exactly that step, so the original pitch
-            // could never be reached again during the drag ("always
-            // skipped", only a new gesture after release could hit it).
-            const clampPitch = (p: number) => Math.max(0, Math.min(127, p));
-            const nextPitch = clampPitch(dragState.originalNote.pitch + nextDelta);
-            const lastAppliedPitch = clampPitch(dragState.originalNote.pitch + dragState.lastPitchDelta);
-            if (nextPitch !== lastAppliedPitch) updates.pitch = nextPitch;
-            dragState.lastPitchDelta = nextDelta;
+            if (dragState.moveAll) {
+              const target = snapTime(Math.max(0, dragState.anchorStart + deltaTime));
+              shiftMs = target - dragState.anchorStart;
+            } else {
+              shiftMs = deltaTime;
+            }
           }
 
-          // Recompute the gesture's "moved" flag from the CURRENT frame:
-          // every update derives from originalNote + live delta, so the
-          // frame fully describes the net change. A drag that ends where it
-          // started (e.g. pitch up and back to the original row) is net-zero
-          // and must not create a phantom undo entry on release — and hand
-          // tremor inside the dead zone never did either.
-          const changed =
-            (updates.startTime !== undefined && updates.startTime !== dragState.originalNote.startTime) ||
-            (updates.pitch !== undefined && updates.pitch !== dragState.originalNote.pitch);
+          // Pitch delta: ONE shared semitone step for the whole group — the
+          // intervals between the selected notes can never drift. R142: every
+          // step applies, including the return to delta 0 (original pitch).
+          let pitchDelta: number | null = null;
+          let prevPitchDelta = 0;
+          if (allowPitch) {
+            prevPitchDelta = dragState.lastPitchDelta;
+            pitchDelta = pitchDeltaWithHysteresis(rows, prevPitchDelta);
+            dragState.lastPitchDelta = pitchDelta;
+          }
+
+          // Absolute updates derived from the gesture's START snapshots —
+          // every frame describes the net change, so a drag that ends where
+          // it started is net-zero and creates no phantom undo entry.
+          const updates: Record<string, Partial<Note>> = {};
+          let changed = false;
+          for (const [id, orig] of dragState.originals) {
+            const u: Partial<Note> = {};
+            if (shiftMs !== null) {
+              const newStart = Math.round(
+                dragState.moveAll
+                  ? Math.max(0, orig.startTime + shiftMs)
+                  : snapTime(Math.max(0, orig.startTime + shiftMs)),
+              );
+              if (newStart !== orig.startTime) u.startTime = newStart;
+            }
+            if (pitchDelta !== null) {
+              const clampPitch = (p: number) => Math.max(0, Math.min(127, p));
+              const nextPitch = clampPitch(orig.pitch + pitchDelta);
+              const lastAppliedPitch = clampPitch(orig.pitch + prevPitchDelta);
+              if (nextPitch !== lastAppliedPitch) u.pitch = nextPitch;
+            }
+            if (u.startTime !== undefined || u.pitch !== undefined) {
+              updates[id] = u;
+              changed = true;
+            }
+          }
           dragState.moved = changed;
-          if (Object.keys(updates).length > 0) {
-            onNoteUpdate(dragState.noteId, updates, 'live');
+          if (changed) {
+            onNotesBatchMove(updates, 'live');
           }
         } else if (dragState.type === 'resize-left') {
-          const newStart = snapTime(Math.max(0, dragState.originalNote.startTime + deltaTime));
-          const newDuration = dragState.originalNote.duration - (newStart - dragState.originalNote.startTime);
-          if (newDuration > 100) {
-            if (newStart !== dragState.originalNote.startTime || newDuration !== dragState.originalNote.duration) {
-              dragState.moved = true;
+          const orig = dragState.originals.get(dragState.primaryId);
+          if (orig) {
+            const newStart = snapTime(Math.max(0, orig.startTime + deltaTime));
+            const newDuration = orig.duration - (newStart - orig.startTime);
+            if (newDuration > 100) {
+              if (newStart !== orig.startTime || newDuration !== orig.duration) {
+                dragState.moved = true;
+              }
+              onNoteUpdate(dragState.primaryId, {
+                startTime: newStart,
+                duration: newDuration
+              }, 'live');
             }
-            onNoteUpdate(dragState.noteId, {
-              startTime: newStart,
-              duration: newDuration
-            }, 'live');
           }
         } else if (dragState.type === 'resize-right') {
-          // Snap the note END to the beat grid when magnet is on
-          const originalEnd = dragState.originalNote.startTime + dragState.originalNote.duration;
-          const newEnd = snapTime(originalEnd + deltaTime);
-          const newDuration = Math.max(100, newEnd - dragState.originalNote.startTime);
-          if (newDuration !== dragState.originalNote.duration) dragState.moved = true;
-          onNoteUpdate(dragState.noteId, { duration: newDuration }, 'live');
+          const orig = dragState.originals.get(dragState.primaryId);
+          if (orig) {
+            // Snap the note END to the beat grid when magnet is on
+            const originalEnd = orig.startTime + orig.duration;
+            const newEnd = snapTime(originalEnd + deltaTime);
+            const newDuration = Math.max(100, newEnd - orig.startTime);
+            if (newDuration !== orig.duration) dragState.moved = true;
+            onNoteUpdate(dragState.primaryId, { duration: newDuration }, 'live');
+          }
         }
       }
+
+      // NOTE: the marquee (lasso) gesture runs on its OWN synchronous
+      // listeners attached in handleLaneMouseDown — nothing to do here.
     };
 
     const handleMouseUp = () => {
@@ -498,6 +635,16 @@ export function Timeline({
       if (dragState) {
         // One history entry per drag gesture (not per mousemove frame)
         if (dragState.moved) onCommitHistory();
+        // A released group/move-all drag must not collapse the selection
+        // through the click that follows the mouseup on the same note.
+        if (dragState.moved && (dragState.moveAll || dragState.originals.size > 1)) {
+          suppressNoteClickRef.current = true;
+          setTimeout(() => { suppressNoteClickRef.current = false; }, 0);
+        }
+        // A drag that ends OUTSIDE the grabbed note fires the click on the
+        // timeline container instead — keep the selection there too.
+        dragJustEndedRef.current = true;
+        setTimeout(() => { dragJustEndedRef.current = false; }, 0);
         setDragState(null);
       }
     };
@@ -510,18 +657,57 @@ export function Timeline({
         window.removeEventListener('mouseup', handleMouseUp);
       };
     }
-  }, [isDraggingPlayhead, dragState, scrollOffset, pixelsPerSecond, totalDuration, onTimeChange, onNoteUpdate, onCommitHistory, snapTime]);
+  }, [isDraggingPlayhead, dragState, scrollOffset, pixelsPerSecond, totalDuration, lanes, onTimeChange, onNoteUpdate, onNotesBatchMove, onCommitHistory, snapTime]);
 
   // Handle note drag start — captures the lane's pitch height so vertical
   // mouse movement maps to semitone steps during the drag.
   // R14: axis starts undecided; the dominant first move locks it.
-  const handleNoteDragStart = useCallback((noteId: string, startX: number, startY: number, type: 'move' | 'resize-left' | 'resize-right') => {
+  // Group gestures: Alt+Drag = move-ALL notes (horizontal only), dragging a
+  // note inside a multi-selection moves the whole selection (2D).
+  const handleNoteDragStart = useCallback((noteId: string, startX: number, startY: number, type: 'move' | 'resize-left' | 'resize-right', altKey: boolean) => {
     const note = allNotes.find(n => n.id === noteId);
-    if (note) {
-      const lane = lanes.find(l => l.notes.some(n => n.id === noteId));
-      setDragState({ noteId, startX, startY, type, originalNote: { ...note }, pitchHeight: lane?.pitchHeight ?? 12, moved: false, axis: 'undecided', lastPitchDelta: 0 });
+    if (!note) return;
+    const lane = lanes.find(l => l.notes.some(n => n.id === noteId));
+    const pitchHeight = lane?.pitchHeight ?? 12;
+
+    // Alt+Drag on any note → move-ALL gesture: every note, horizontal only.
+    // The uniform shift is anchored at the earliest note so the beat magnet
+    // can quantize the SHIFT without ever altering relative distances.
+    if (type === 'move' && altKey && allNotes.length > 0) {
+      const originals = new Map(allNotes.map(n => [n.id, { ...n }] as const));
+      const anchorStart = allNotes.reduce((min, n) => Math.min(min, n.startTime), Infinity);
+      setDragState({
+        startX, startY, type, primaryId: noteId, originals,
+        pitchHeight, moved: false, axis: 'horizontal', lastPitchDelta: 0,
+        moveAll: true, anchorStart,
+      });
+      return;
     }
-  }, [allNotes, lanes]);
+
+    // Drag on a note inside a multi-selection (≥2) → the whole group moves,
+    // horizontal AND vertical (axis-locked, one shared semitone delta).
+    if (type === 'move' && selectedNoteIds && selectedNoteIds.size > 1 && selectedNoteIds.has(noteId)) {
+      const originals = new Map(
+        allNotes.filter(n => selectedNoteIds.has(n.id)).map(n => [n.id, { ...n }] as const),
+      );
+      if (originals.size > 1) {
+        setDragState({
+          startX, startY, type, primaryId: noteId, originals,
+          pitchHeight, moved: false, axis: 'undecided', lastPitchDelta: 0,
+          moveAll: false, anchorStart: 0,
+        });
+        return;
+      }
+    }
+
+    // Single note (classic behaviour) — resize gestures always land here.
+    setDragState({
+      startX, startY, type, primaryId: noteId,
+      originals: new Map([[noteId, { ...note }]]),
+      pitchHeight, moved: false, axis: 'undecided', lastPitchDelta: 0,
+      moveAll: false, anchorStart: 0,
+    });
+  }, [allNotes, lanes, selectedNoteIds]);
 
   // Handle note click — Ctrl/Cmd+Click toggles the multi-selection (YASS-style).
   // R9 (user request 1.2): clicking an ALREADY-selected note whose rectangle
@@ -531,8 +717,17 @@ export function Timeline({
   // combined view without switching to the split view.
   const handleNoteClick = useCallback((noteId: string, event: React.MouseEvent) => {
     event.stopPropagation();
+    // A group/move-all drag just released — keep the selection untouched
+    // instead of collapsing it onto the note under the cursor.
+    if (suppressNoteClickRef.current) return;
     if (event.ctrlKey || event.metaKey) {
       onNoteCtrlToggle(noteId);
+      return;
+    }
+    // Alt+Click WITHOUT a drag (Alt+Drag moves all notes) → quick-select
+    // the note's whole lyric line (verse/row) for a subsequent group move.
+    if (event.altKey) {
+      onSelectLineOfNote(noteId);
       return;
     }
     if (noteId === selectedNoteId) {
@@ -567,7 +762,13 @@ export function Timeline({
       }
     }
     onNoteSelect(noteId);
-  }, [onNoteSelect, onNoteCtrlToggle, selectedNoteId, lanes]);
+  }, [onNoteSelect, onNoteCtrlToggle, onSelectLineOfNote, selectedNoteId, lanes]);
+
+  // Double-click on a note → select its whole lyric line (verse/row).
+  // Discoverable alternative to Alt+Click and the L shortcut.
+  const handleNoteDoubleClick = useCallback((noteId: string) => {
+    onSelectLineOfNote(noteId);
+  }, [onSelectLineOfNote]);
 
   // ── Jump-to-note (shared by lyric-track double-click + lyrics panel) ──
   // Brings a note into view: horizontally centered in the viewport, vertically
@@ -848,6 +1049,7 @@ export function Timeline({
               className="absolute left-0 right-0"
               style={{ top: lane.topOffset, height: lane.height }}
               onClick={makeLaneClick(lane)}
+              onMouseDown={handleLaneMouseDown}
             >
               {/* Background grid — beat lines match the UltraStar export formula
                   (beatDuration = 15000/BPM, beats offset by GAP) */}
@@ -955,7 +1157,10 @@ export function Timeline({
                     key={note.id}
                     note={note}
                     isSelected={selectedNoteId === note.id}
-                    isMultiSelected={selectedNoteIds?.has(note.id) && selectedNoteId !== note.id}
+                    isMultiSelected={
+                      selectedNoteId !== note.id &&
+                      ((selectedNoteIds?.has(note.id) || false) || (marqueePreviewIds?.has(note.id) || false))
+                    }
                     isPlayingNote={
                       isPlaying &&
                       currentTime >= note.startTime &&
@@ -968,11 +1173,28 @@ export function Timeline({
                     pitchHeight={lane.pitchHeight}
                     onClick={handleNoteClick}
                     onDragStart={handleNoteDragStart}
+                    onDoubleClick={handleNoteDoubleClick}
                   />
                 ))}
               </div>
             </div>
           ))}
+
+          {/* Rubber-band (lasso) selection rectangle — dashed cyan overlay in
+              content coordinates (LEFT_GUTTER offset included) */}
+          {marqueeState?.active && (
+            <div
+              className="absolute z-40 border border-dashed border-cyan-400 bg-cyan-400/10 rounded-sm pointer-events-none"
+              style={{
+                left: LEFT_GUTTER + Math.min(marqueeState.startX, marqueeState.curX),
+                top: Math.min(marqueeState.startY, marqueeState.curY),
+                width: Math.abs(marqueeState.curX - marqueeState.startX),
+                height: Math.abs(marqueeState.curY - marqueeState.startY),
+              }}
+              aria-hidden
+              data-testid="editor-marquee-rect"
+            />
+          )}
         </div>
 
         {/* ── MIDI/KAR comparison legend chip (3.5) ──

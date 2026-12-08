@@ -7,7 +7,7 @@
  * lanes. Everything note-related that used to be buried in the left
  * "Notes & Tools" side panel lives here now:
  *
- *   [ + Add Note ] [ Duplicate ] [ Delete ] [ Split ] [ Merge ]  |  [ : * F R G ]  |  [ Voice ▾ ] [ All −1 +1 ]  |  [ TAP MODE ]
+ *   [ + Add Note ] [ Duplicate ] [ Delete ] [ Split ] [ Merge ]  |  [ : * F R G ]  |  [ Voice ▾ ] [ All −1 +1 ]  |  [ Alle → 01:00:00 ]  |  [ TAP MODE ]
  *
  * - The note-type segmented control sets the type for NEW notes (default
  *   Normal). When notes are selected, clicking a type ALSO changes the
@@ -16,17 +16,21 @@
  *   to the current selection.
  * - Transpose is deliberately reduced to "all notes −1 / +1" — individual
  *   notes can be transposed with ↑/↓ or by dragging them vertically.
+ * - "Alle → Zeit" moves the ENTIRE song horizontally so the first note
+ *   lands exactly on the entered timecode (MM:SS:CS, YASS-style).
  * - Tap Mode is colorfully highlighted (gradient + pulse while holding).
  */
 
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import {
-  Plus, Copy, Trash2, Scissors, Merge, Users, Mic, ArrowUpDown, Hand, Music, Star, Zap, Mic2, FileMusic, Music2, ScanLine,
+  Plus, Copy, Trash2, Scissors, Merge, Users, Mic, ArrowUpDown, Hand, Music, Star, Zap, Mic2, FileMusic, Music2, ScanLine, MoveHorizontal, CornerDownLeft,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useTranslation } from '@/lib/i18n/translations';
+import { parseTimecodeInput } from '@/components/editor/timeline/timeline-utils';
 import { NOTE_TYPE_CHARS, type NoteType, type DuetPlayer } from '@/types/game';
 
 export interface TapModeState {
@@ -64,6 +68,11 @@ interface EditorSubHeaderProps {
   onToggleMidiComparison: () => void;
   /** True while the comparison overlay is loaded AND visible (button active state). */
   comparisonActive: boolean;
+  /** Song has at least one note (enables the move-all timecode input). */
+  hasNotes: boolean;
+  /** Move ALL notes so the first (earliest) note lands exactly on the target
+   *  time (ms). Uniform shift, one undo step. */
+  onMoveAllToTime: (_targetMs: number) => void;
 }
 
 const NOTE_TYPE_BUTTONS: Array<{
@@ -96,12 +105,35 @@ export function EditorSubHeader({
   onOpenSheetMusic,
   onToggleMidiComparison,
   comparisonActive,
+  hasNotes,
+  onMoveAllToTime,
 }: EditorSubHeaderProps) {
   const { t } = useTranslation();
   const hasSelection = selectedCount > 0;
   const addLabel = activeNoteType === 'normal'
     ? t('editor.subHeader.addNote')
     : `${t('editor.subHeader.addNote')} (${t(`editor.noteType.${activeNoteType}`)})`;
+
+  // ── Move-all timecode input (Alle → Zeit) ──
+  // Accepts YASS-style MM:SS:CS (also MM:SS, H:MM:SS:CS or plain seconds).
+  // Enter or the apply button shifts the whole song so the FIRST note lands
+  // exactly on the entered time. Invalid input flashes a red border; a
+  // successful apply flashes emerald and clears the field.
+  const [moveAllValue, setMoveAllValue] = useState('');
+  const [moveAllFlash, setMoveAllFlash] = useState<'none' | 'invalid' | 'applied'>('none');
+  const moveAllMs = moveAllValue.trim() === '' ? null : parseTimecodeInput(moveAllValue);
+
+  const applyMoveAll = () => {
+    if (moveAllMs == null) {
+      setMoveAllFlash('invalid');
+      setTimeout(() => setMoveAllFlash('none'), 1200);
+      return;
+    }
+    onMoveAllToTime(moveAllMs);
+    setMoveAllValue('');
+    setMoveAllFlash('applied');
+    setTimeout(() => setMoveAllFlash('none'), 1200);
+  };
 
   const toolButton = (
     label: string,
@@ -279,6 +311,68 @@ export function EditorSubHeader({
           <span className="text-slate-400" aria-hidden>♯</span>+1
         </Button>
       </div>
+
+      <div className="w-px h-6 bg-slate-700 mx-0.5" aria-hidden />
+
+      {/* ── Move-all timecode (Alle → Zeit) ──
+          Shifts the ENTIRE song horizontally so the first note lands exactly
+          on the entered time. Drag alternative: Alt+Drag any note (horizontal
+          only, beat-magnet aware). Vertical changes for all notes remain
+          per-note / via the transpose buttons (♭/♯). */}
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <div
+            className={cn(
+              'flex items-center gap-1 rounded-lg bg-slate-800/80 border p-0.5 transition-colors',
+              moveAllFlash === 'invalid' ? 'border-red-500' : moveAllFlash === 'applied' ? 'border-emerald-500' : 'border-slate-700',
+            )}
+            data-testid="editor-sub-move-all"
+          >
+            <MoveHorizontal className="w-3 h-3 text-slate-500 mx-1 hidden xl:block" aria-hidden />
+            <input
+              type="text"
+              inputMode="decimal"
+              value={moveAllValue}
+              onChange={(e) => {
+                setMoveAllValue(e.target.value);
+                if (moveAllFlash !== 'none') setMoveAllFlash('none');
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  applyMoveAll();
+                }
+              }}
+              placeholder="mm:ss:cs"
+              disabled={!hasNotes}
+              aria-label={t('editor.subHeader.moveAllLabel')}
+              title={t('editor.subHeader.moveAllHint')}
+              data-testid="editor-sub-move-all-input"
+              className="h-7 w-[86px] bg-slate-900 border border-slate-600 rounded px-1.5 text-xs font-mono text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-cyan-400 disabled:opacity-40"
+            />
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={applyMoveAll}
+              disabled={!hasNotes || moveAllMs == null}
+              aria-label={t('editor.subHeader.moveAllApply')}
+              data-testid="editor-sub-move-all-apply"
+              className="h-7 px-2 text-xs text-slate-300 hover:text-cyan-300 hover:bg-cyan-500/15 gap-1"
+            >
+              {moveAllFlash === 'applied'
+                ? <span className="text-emerald-400 font-semibold">✓</span>
+                : <CornerDownLeft className="w-3 h-3" />}
+            </Button>
+          </div>
+        </TooltipTrigger>
+        <TooltipContent side="bottom" className="max-w-xs">
+          <div className="text-xs">
+            <span className="font-semibold">{t('editor.subHeader.moveAllLabel')}</span>
+            <span className="block text-white/60">{t('editor.subHeader.moveAllHint')}</span>
+            <span className="block text-white/40">{t('editor.subHeader.moveAllHintAlt')}</span>
+          </div>
+        </TooltipContent>
+      </Tooltip>
 
       <div className="w-px h-6 bg-slate-700 mx-0.5" aria-hidden />
 

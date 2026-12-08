@@ -50,6 +50,9 @@ export function ShortcutsPanel() {
       <div className="border-t border-slate-700/70 pt-1.5 space-y-1">
         <ShortcutRow label={t('editor.shortcuts.playPause')} keys="Space" />
         <ShortcutRow label={t('editor.shortcuts.multiSelect')} keys="Ctrl+Click" />
+        <ShortcutRow label={t('editor.shortcuts.selectLine')} keys="L / Alt+Click" highlight />
+        <ShortcutRow label={t('editor.shortcuts.lasso')} keys="Rahmen ziehen" />
+        <ShortcutRow label={t('editor.shortcuts.moveAllDrag')} keys="Alt+Ziehen" highlight />
         <ShortcutRow label={t('editor.shortcuts.copy')} keys="Ctrl+C" />
         <ShortcutRow label={t('editor.shortcuts.paste')} keys="Ctrl+V" />
         <ShortcutRow label={t('editor.shortcuts.undo')} keys="Ctrl+Z" />

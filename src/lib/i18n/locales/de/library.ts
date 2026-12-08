@@ -888,6 +888,10 @@ editor: {
     tapHold: '⏺ Leertaste halten…',
     tapPress: 'Leertaste = Note setzen',
     tapNext: 'Nächste',
+    moveAllLabel: 'Alle → Zeit',
+    moveAllHint: 'Alle Noten verschieben: Zielzeit der ersten Note eingeben (MM:SS:CS — auch MM:SS oder Sekunden). Enter bestätigt.',
+    moveAllHintAlt: 'Alternative: Alt+Ziehen auf einer Note verschiebt alle Noten horizontal (Magnet beachtet den Beat).',
+    moveAllApply: 'Alle Noten auf Zielzeit verschieben',
   },
   // Shortcuts reference (left panel, below the lyrics box)
   shortcuts: {
@@ -901,13 +905,16 @@ editor: {
     merge: 'Mit nächster verbinden',
     playPause: 'Play / Pause',
     multiSelect: 'Mehrere markieren',
+    selectLine: 'Ganze Zeile (Strophe) auswählen',
+    lasso: 'Mehrere Noten aufrahmen',
+    moveAllDrag: 'Alle Noten horizontal schieben',
     copy: 'Note kopieren',
     paste: 'Note einfügen',
     undo: 'Undo',
     redo: 'Redo',
     save: 'Schnell-Speichern',
     deselect: 'Auswahl aufheben',
-    footnote: 'Noten lassen sich auch direkt mit der Maus verschieben: horizontal = Zeit, vertikal = Tonhöhe.',
+    footnote: 'Noten lassen sich direkt mit der Maus verschieben: horizontal = Zeit, vertikal = Tonhöhe. Mehrfachauswahl (Strg+Klick / Rahmen / L) lässt sich als Gruppe in beide Richtungen ziehen — ein Undo-Schritt pro Bewegung.',
   },
   timeline: {
     noLyrics: 'Keine Lyrics - Doppelklick zum Hinzufügen von Noten',

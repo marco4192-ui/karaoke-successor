@@ -21,6 +21,8 @@ interface UseEditorKeyboardShortcutsParams {
   handleTranspose: (_delta: number) => void;
   /** Nudge the selection start time by delta ms */
   handleNudge: (_delta: number) => void;
+  /** Select all notes of the selected note's lyric line (verse/row) */
+  handleSelectLine: () => void;
   setSelectedNoteId: (_noteId: string | undefined) => void;
   tapModeActive?: boolean;
 }
@@ -46,6 +48,7 @@ export function useEditorKeyboardShortcuts({
   handleMergeNote,
   handleTranspose,
   handleNudge,
+  handleSelectLine,
   setSelectedNoteId,
   tapModeActive = false,
 }: UseEditorKeyboardShortcutsParams) {
@@ -103,6 +106,13 @@ export function useEditorKeyboardShortcuts({
       if (e.code === 'KeyM' && !e.ctrlKey && !e.metaKey && !e.altKey && hasSelection) {
         e.preventDefault();
         handleMergeNote();
+        return;
+      }
+
+      // L: select the whole lyric line (verse/row) of the selected note
+      if (e.code === 'KeyL' && !e.ctrlKey && !e.metaKey && !e.altKey && hasSelection) {
+        e.preventDefault();
+        handleSelectLine();
         return;
       }
 
@@ -172,5 +182,5 @@ export function useEditorKeyboardShortcuts({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handlePlayPause, handleNoteDelete, handleSave, undo, redo, handlePasteNote, handleMergeNote, handleTranspose, handleNudge, setSelectedNoteId]);
+  }, [handlePlayPause, handleNoteDelete, handleSave, undo, redo, handlePasteNote, handleMergeNote, handleTranspose, handleNudge, handleSelectLine, setSelectedNoteId]);
 }

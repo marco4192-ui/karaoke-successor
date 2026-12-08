@@ -404,6 +404,103 @@ export function KaraokeEditor({ song: initialSong, onSave, onCancel }: KaraokeEd
     applyLyrics(finalLyrics, mode);
   }, [applyLyrics, reassignNoteLine]);
 
+  /** Batch move (group/move-all drag): applies ABSOLUTE partial updates for
+   *  many notes in ONE lyrics pass. Notes are re-sorted per line so the
+   *  export order stays correct; line membership is reassigned per moved
+   *  note — except when EVERY note moves (uniform shift can never change
+   *  line membership, and the O(n²) reassignment would jank large songs).
+   *  History: 'live' frames during the drag + one commit on release. */
+  const handleNotesBatchMove = useCallback((updates: Record<string, Partial<Note>>, mode: NoteHistoryMode = 'push') => {
+    const ids = Object.keys(updates);
+    if (ids.length === 0) return;
+    const prev = currentSongRef.current;
+    const hasTimeChange = ids.some(id => updates[id].startTime !== undefined);
+    const totalNotes = prev.lyrics.reduce((sum, l) => sum + l.notes.length, 0);
+    const isMoveAll = ids.length === totalNotes;
+    const idSet = new Set(ids);
+    let touched = false;
+
+    const newLyrics = prev.lyrics.map(line => {
+      if (!line.notes.some(n => idSet.has(n.id))) return line;
+      touched = true;
+      let notes = line.notes.map(n => {
+        const u = updates[n.id];
+        if (!u) return n;
+        const merged: Note = { ...n, ...u };
+        // Keep frequency in sync with pitch
+        if (u.pitch !== undefined && u.frequency === undefined) {
+          merged.frequency = midiPitchToFrequency(u.pitch);
+        }
+        return merged;
+      });
+      if (hasTimeChange) {
+        // Re-sort so the file export order stays correct after moving
+        notes = [...notes].sort((a, b) => a.startTime - b.startTime);
+      }
+      return finalizeLine({ ...line, notes });
+    });
+    if (!touched) return;
+
+    let finalLyrics = newLyrics;
+    if (hasTimeChange && !isMoveAll) {
+      for (const id of ids) finalLyrics = reassignNoteLine(finalLyrics, id);
+    }
+    applyLyrics(finalLyrics, mode);
+  }, [applyLyrics, reassignNoteLine]);
+
+  /** Lasso/rubber-band selection finished — ids of all notes inside the
+   *  rectangle. `additive` (Ctrl/Cmd held) unions with the current selection. */
+  const handleMarqueeSelect = useCallback((ids: string[], additive: boolean) => {
+    if (ids.length === 0) {
+      if (!additive) {
+        setSelectedNoteId(undefined);
+        setSelectedNoteIds(new Set());
+      }
+      return;
+    }
+    if (additive) {
+      setSelectedNoteIds(prev => {
+        const next = new Set(prev);
+        for (const id of ids) next.add(id);
+        return next;
+      });
+      // Primary stays untouched when adding to an existing selection
+      setSelectedNoteId(prev => prev ?? ids[0]);
+    } else {
+      setSelectedNoteIds(new Set(ids));
+      setSelectedNoteId(ids[0]);
+    }
+  }, []);
+
+  /** Select ALL notes of the lyric line (verse/row) the note belongs to —
+   *  quick group selection for horizontal + vertical moves (L / Alt+Click /
+   *  double-click on a note). */
+  const handleSelectLineOfNote = useCallback((noteId: string) => {
+    const line = currentSongRef.current.lyrics.find(l => l.notes.some(n => n.id === noteId));
+    if (!line || line.notes.length === 0) return;
+    setSelectedNoteIds(new Set(line.notes.map(n => n.id)));
+    setSelectedNoteId(noteId);
+  }, []);
+
+  /** Move ALL notes so the FIRST (earliest) note lands exactly on the target
+   *  time. Uniform shift — every relative distance stays intact, no beat
+   *  snapping (the entered time is authoritative). ONE undo step. */
+  const handleMoveAllToTime = useCallback((targetMs: number) => {
+    const prev = currentSongRef.current;
+    const notes = prev.lyrics.flatMap(l => l.notes);
+    if (notes.length === 0 || !Number.isFinite(targetMs) || targetMs < 0) return;
+    const minStart = notes.reduce((min, n) => Math.min(min, n.startTime), Infinity);
+    const shift = Math.round(targetMs) - minStart;
+    if (shift === 0) return;
+    const newLyrics = prev.lyrics
+      .map(line => ({
+        ...line,
+        notes: line.notes.map(n => ({ ...n, startTime: Math.max(0, n.startTime + shift) })),
+      }))
+      .map(finalizeLine);
+    applyLyrics(newLyrics, 'push');
+  }, [applyLyrics]);
+
   /** Delete ALL notes in the effective selection (single undo step). */
   const handleSelectionDelete = useCallback(() => {
     const ids = effectiveSelection;
@@ -792,6 +889,9 @@ export function KaraokeEditor({ song: initialSong, onSave, onCancel }: KaraokeEd
     selectedNoteId, selectedNote, currentTime,
     handlePlayPause, handleNoteDelete: handleSelectionDelete, handleSave: handleSaveOnly,
     undo, redo, handlePasteNote, handleMergeNote, handleTranspose, handleNudge,
+    handleSelectLine: () => {
+      if (selectedNoteId) handleSelectLineOfNote(selectedNoteId);
+    },
     setSelectedNoteId: handleNoteSelect,
     tapModeActive: tapPlacement.isActive,
   });
@@ -1155,6 +1255,8 @@ export function KaraokeEditor({ song: initialSong, onSave, onCancel }: KaraokeEd
               onOpenSheetMusic={() => setShowSheetMusicImport(true)}
               onToggleMidiComparison={handleToggleMidiComparison}
               comparisonActive={comparisonNotes !== null && comparisonVisible}
+              hasNotes={allNotes.length > 0}
+              onMoveAllToTime={handleMoveAllToTime}
             />
           )}
 
@@ -1175,6 +1277,9 @@ export function KaraokeEditor({ song: initialSong, onSave, onCancel }: KaraokeEd
                 onNoteSelect={handleNoteSelect}
                 onNoteCtrlToggle={handleNoteCtrlToggle}
                 onNoteUpdate={handleNoteUpdate}
+                onNotesBatchMove={handleNotesBatchMove}
+                onMarqueeSelect={handleMarqueeSelect}
+                onSelectLineOfNote={handleSelectLineOfNote}
                 onCommitHistory={handleCommitHistory}
                 onNoteAdd={handleNoteAdd}
                 onLyricChange={handleLyricChange}

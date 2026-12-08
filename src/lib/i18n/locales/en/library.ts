@@ -927,6 +927,10 @@ export const libraryTranslations = {
       tapHold: '⏺ Hold Space…',
       tapPress: 'Space = place note',
       tapNext: 'Next',
+      moveAllLabel: 'All → time',
+      moveAllHint: 'Move all notes: enter the target time of the first note (MM:SS:CS — also MM:SS or seconds). Enter applies.',
+      moveAllHintAlt: 'Alternative: Alt+Drag any note moves all notes horizontally (beat-magnet aware).',
+      moveAllApply: 'Move all notes to the target time',
     },
     // Shortcuts reference (left panel, below the lyrics box)
     shortcuts: {
@@ -940,13 +944,16 @@ export const libraryTranslations = {
       merge: 'Merge with next',
       playPause: 'Play / Pause',
       multiSelect: 'Multi-select',
+      selectLine: 'Select whole line (verse)',
+      lasso: 'Lasso multiple notes',
+      moveAllDrag: 'Slide all notes horizontally',
       copy: 'Copy note',
       paste: 'Paste note',
       undo: 'Undo',
       redo: 'Redo',
       save: 'Quick save',
       deselect: 'Deselect',
-      footnote: 'Notes can also be dragged directly with the mouse: horizontal = time, vertical = pitch.',
+      footnote: 'Notes can be dragged directly with the mouse: horizontal = time, vertical = pitch. Multi-selections (Ctrl+Click / lasso / L) move as a group in both directions — one undo step per move.',
     },
 
     // Timeline
