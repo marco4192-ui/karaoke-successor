@@ -42,7 +42,7 @@ import type {
 // ─── Morphology (separable box filter, rolling-window prefix sums) ──────────
 
 /** Box dilate (window 2k+1, border-clamped) — horizontal + vertical pass. */
-export function dilateBox(src: Uint8Array, w: number, h: number, k: number): Uint8Array {
+function dilateBox(src: Uint8Array, w: number, h: number, k: number): Uint8Array {
   const tmp = new Uint8Array(src.length);
   for (let y = 0; y < h; y++) {
     const off = y * w;
@@ -70,7 +70,7 @@ export function dilateBox(src: Uint8Array, w: number, h: number, k: number): Uin
 }
 
 /** Box erode — a pixel survives only when its whole window is ink. */
-export function erodeBox(src: Uint8Array, w: number, h: number, k: number): Uint8Array {
+function erodeBox(src: Uint8Array, w: number, h: number, k: number): Uint8Array {
   return erodeBoxAniso(src, w, h, k, k);
 }
 
@@ -82,7 +82,7 @@ export function erodeBox(src: Uint8Array, w: number, h: number, k: number): Uint
  * axis-aligned square inscribed in a 1.3s x 1s rotated head is only ~0.55s,
  * so an ISOTROPIC window big enough to kill beams would kill heads too.
  */
-export function erodeBoxAniso(src: Uint8Array, w: number, h: number, kH: number, kV: number): Uint8Array {
+function erodeBoxAniso(src: Uint8Array, w: number, h: number, kH: number, kV: number): Uint8Array {
   const tmp = new Uint8Array(src.length);
   for (let y = 0; y < h; y++) {
     const off = y * w;
@@ -130,7 +130,7 @@ export function erodeBoxAniso(src: Uint8Array, w: number, h: number, kH: number,
 }
 
 /** Closing = dilate → erode (fills holes/gaps up to the element size). */
-export function closeBox(src: Uint8Array, w: number, h: number, k: number): Uint8Array {
+function closeBox(src: Uint8Array, w: number, h: number, k: number): Uint8Array {
   return erodeBox(dilateBox(src, w, h, k), w, h, k);
 }
 
@@ -146,7 +146,7 @@ interface Component {
   cy: number;
 }
 
-export function findComponents(
+function findComponents(
   data: Uint8Array,
   w: number,
   h: number,
@@ -251,7 +251,7 @@ function inkInBox(
  * only when ink continues directly above or below (a stem, a notehead arc, a
  * slur crossing the line) — the bare line between symbols disappears.
  */
-export function removeStaffLines(bmp: BinaryBitmap, systems: StaffSystem[]): Uint8Array {
+function removeStaffLines(bmp: BinaryBitmap, systems: StaffSystem[]): Uint8Array {
   const { data, width, height } = bmp;
   const out = data.slice();
   for (const sys of systems) {
@@ -351,10 +351,12 @@ function blobStats(
   return { area, cx: sx / area, cy: sy / area };
 }
 
-/** Convert core components into head candidates (size gates + slur splitting). */
+/** Convert core components into head candidates (size gates + splitting). */
 function headCandidatesFromCore(
   core: Uint8Array,
+  clean: Uint8Array,
   w: number,
+  h: number,
   comps: Component[],
   s: number,
 ): HeadCandidate[] {
@@ -399,6 +401,104 @@ function headCandidatesFromCore(
           }
         }
       }
+      continue;
+    }
+    // Stacked heads (chord) or head+stem stacks that the closing fattened
+    // into connectors survived as ONE TALL blob. Split position: first the
+    // thinnest CORE row (surviving connector); when the core is a SOLID
+    // block (a chord the closing welded shut), fall back to the thinnest
+    // CLEAN row — the bare stems between the heads are far thinner than any
+    // head row, even after the closing filled the gap.
+    if (bh > 1.15 * s && bh <= 5.5 * s && bw <= 2.2 * s) {
+      const midY0 = Math.round(c.y0 + bh * 0.2);
+      const midY1 = Math.round(c.y1 - bh * 0.2);
+      let bestY = -1;
+      let bestRowInk = Number.POSITIVE_INFINITY;
+      for (let y = midY0; y <= midY1; y++) {
+        let ink = 0;
+        for (let x = c.x0; x <= c.x1; x++) ink += core[y * w + x];
+        if (ink < bestRowInk) {
+          bestRowInk = ink;
+          bestY = y;
+        }
+      }
+      if (bestY > c.y0 + 1 && bestY < c.y1 - 1 && bestRowInk > bw * 0.75) {
+        // Solid core — try the clean image's waist (bare stems).
+        let cleanMin = Number.POSITIVE_INFINITY;
+        let cleanMax = 0;
+        for (let y = midY0; y <= midY1; y++) {
+          let ink = 0;
+          for (let x = c.x0; x <= c.x1; x++) ink += clean[y * w + x] ? 1 : 0;
+          if (ink < cleanMin) cleanMin = ink;
+          if (ink > cleanMax) cleanMax = ink;
+        }
+        if (cleanMax > 0 && cleanMin > cleanMax * 0.55) {
+          bestY = -1; // no waist anywhere — not a stack, drop it
+        } else {
+          // Re-find the thinnest CLEAN row (the whole middle band, not just
+          // where the core minimum happened to be).
+          let minInk = Number.POSITIVE_INFINITY;
+          for (let y = midY0; y <= midY1; y++) {
+            let ink = 0;
+            for (let x = c.x0; x <= c.x1; x++) ink += clean[y * w + x] ? 1 : 0;
+            if (ink < minInk) {
+              minInk = ink;
+              bestY = y;
+            }
+          }
+        }
+      }
+      if (bestY > c.y0 + 1 && bestY < c.y1 - 1) {
+        for (const part of [
+          { y0: c.y0, y1: bestY - 1 },
+          { y0: bestY + 1, y1: c.y1 },
+        ]) {
+          const stats = blobStats(core, w, c.x0, part.y0, c.x1, part.y1);
+          if (stats.area < 0.06 * s * s) continue;
+          // Anchor on the CLEAN image: the head's EQUATOR is its widest
+          // clean row. Search horizontally ±0.6 s beyond the core bbox (the
+          // core is narrower than the head) and vertically only AWAY from
+          // the split (padding across the waist would drag the anchor into
+          // the neighbour head). The core block is uniform where the
+          // closing welded heads together, but the clean image keeps the
+          // true head geometry. (A stem-only part anchors on its thin stem
+          // — the classifier's fill gate rejects it.)
+          const padY = Math.round(0.3 * s);
+          const padX = Math.round(0.6 * s);
+          const isUpper = part.y1 < bestY;
+          const anchorY0 = Math.max(0, isUpper ? Math.floor(part.y0 - padY) : part.y0);
+          const anchorY1 = Math.min(h - 1, isUpper ? part.y1 : Math.ceil(part.y1 + padY));
+          const anchorX0 = Math.max(0, c.x0 - padX);
+          const anchorX1 = Math.min(w - 1, c.x1 + padX);
+          let bestCleanInk = -1;
+          let headY = stats.cy;
+          let headX = stats.cx;
+          let coreMax = 1;
+          for (let y = anchorY0; y <= anchorY1; y++) {
+            let ink = 0;
+            let sx = 0;
+            let cnt = 0;
+            for (let x = anchorX0; x <= anchorX1; x++) {
+              if (clean[y * w + x]) {
+                ink++;
+                sx += x;
+                cnt++;
+              }
+            }
+            if (ink > bestCleanInk) {
+              bestCleanInk = ink;
+              headY = y;
+              headX = cnt > 0 ? sx / cnt : headX;
+            }
+          }
+          for (let y = part.y0; y <= part.y1; y++) {
+            let ink = 0;
+            for (let x = c.x0; x <= c.x1; x++) ink += core[y * w + x];
+            if (ink > coreMax) coreMax = ink;
+          }
+          out.push({ x: headX, y: headY, w: coreMax, h: part.y1 - part.y0 + 1, fromSplit: true });
+        }
+      }
     }
   }
   return out;
@@ -410,6 +510,10 @@ interface HeadClassification {
   ok: boolean;
   filled: boolean;
   fillRatio: number;
+  /** Solidness of the head's CENTER box (0..1): a hollow head's center sits
+   *  inside the hole (≈0), a filled head is solid (≈1). Sharper than any
+   *  ring-area ratio, which hovers near the decision threshold. */
+  innerSolid: number;
   hasStem: boolean;
   stemUp: boolean;
   stemLen: number;
@@ -516,6 +620,17 @@ function classifyHead(
   s: number,
 ): HeadClassification {
   const fillRatio = headFillRatio(clean, w, h, hx, hy, s);
+  // Filled vs hollow: solidness of a small center box. Stems attach at the
+  // head's EDGE (≥ 0.7 s out) and staff lines inside the hole were already
+  // removed by the line removal — so the center is clean either way.
+  const innerW = Math.max(2, Math.round(0.4 * s));
+  const innerH = Math.max(2, Math.round(0.3 * s));
+  const innerInk = inkInBox(
+    clean, w, h,
+    hx - innerW / 2, hy - innerH / 2,
+    hx + innerW / 2, hy + innerH / 2,
+  );
+  const innerSolid = innerInk / (innerW * innerH);
   const stemUpRun = detectStem(clean, w, h, hx, hy, s, true);
   const stemDownRun = detectStem(clean, w, h, hx, hy, s, false);
   const minStem = 1.45 * s;
@@ -525,8 +640,9 @@ function classifyHead(
   const hasStem = hasUp !== hasDown;
   return {
     ok: fillRatio >= 0.16,
-    filled: fillRatio >= 0.52,
+    filled: innerSolid > 0.5,
     fillRatio,
+    innerSolid,
     hasStem,
     stemUp: hasStem && hasUp,
     stemLen: hasStem ? (hasUp ? stemUpRun.len : stemDownRun.len) : 0,
@@ -650,7 +766,6 @@ export function recognizeNotes(
 ): RecognizeResult {
   const { width: w, height: h } = bmp;
   const systems = opts.systems;
-  const DBG = process.env.OMR_DEBUG === '1';
   if (systems.length === 0) {
     return { notes: [], chordShadows: [], droppedCount: 0, space: 0 };
   }
@@ -669,7 +784,6 @@ export function recognizeNotes(
   const kHeadV = Math.max(2, Math.round(space * 0.28));
   const closed = closeBox(clean, w, h, kClose);
   const core = erodeBoxAniso(closed, w, h, kHeadH, kHeadV);
-  if (DBG) console.log('[DBG] space=', space, 'kClose=', kClose, 'kHeadH=', kHeadH, 'kHeadV=', kHeadV);
 
   // Tiny closing on the line-removed image heals dot fragments that the line
   // removal split (a dot sitting ON a staff line) — dot detection only.
@@ -694,9 +808,17 @@ export function recognizeNotes(
     const isFirst = si === 0;
     const isLast = si === systems.length - 1;
 
-    // ROI rows: generous ledger room; columns: system extent.
-    const roiY0 = sys.lineYs[0] - 4.6 * s;
-    const roiY1 = sys.lineYs[4] + 4.6 * s;
+    // ROI rows: generous ledger room, but CLAMPED to the mid-gap between
+    // adjacent systems — notes and lyric text near a neighbour system belong
+    // to exactly ONE system (no double detection, no text leakage).
+    const prevSys = si > 0 ? systems[si - 1] : null;
+    const nextSys = si < systems.length - 1 ? systems[si + 1] : null;
+    const roiY0 = prevSys
+      ? Math.max(sys.lineYs[0] - 4.6 * s, (prevSys.lineYs[4] + sys.lineYs[0]) / 2 + 0.25 * s)
+      : sys.lineYs[0] - 4.6 * s;
+    const roiY1 = nextSys
+      ? Math.min(sys.lineYs[4] + 4.6 * s, (sys.lineYs[4] + nextSys.lineYs[0]) / 2 - 0.25 * s)
+      : sys.lineYs[4] + 4.6 * s;
     const roiX0 = sys.left - 0.8 * s;
     const roiX1 = sys.right + 0.8 * s;
 
@@ -713,13 +835,7 @@ export function recognizeNotes(
 
     // 3. Head candidates from the eroded core.
     const comps = findComponents(core, w, h, roiX0, roiY0, roiX1, roiY1);
-    let candidates = headCandidatesFromCore(core, w, comps, s);
-    if (DBG) {
-      console.log(
-        `[DBG] sys ${sys.index}: comps=${comps.length} candidates=${candidates.length}`,
-        candidates.map(c => `(${Math.round(c.x)},${Math.round(c.y)},w${Math.round(c.w)},h${Math.round(c.h)})`).join(' '),
-      );
-    }
+    let candidates = headCandidatesFromCore(core, clean, w, h, comps, s);
 
     // Lyric/text row filter: letters are narrow AND packed tightly — real
     // noteheads are ≥ ~1.2 s apart center-to-center and survive erosion with
@@ -769,11 +885,6 @@ export function recognizeNotes(
     const classified = candidates
       .map(c => ({ cand: c, cls: classifyHead(clean, w, h, c.x, c.y, s) }))
       .filter(entry => {
-        if (DBG) {
-          console.log(
-            `[DBG] cand (${Math.round(entry.cand.x)},${Math.round(entry.cand.y)}) fill=${entry.cls.fillRatio.toFixed(2)} filled=${entry.cls.filled} stem=${entry.cls.hasStem}${entry.cls.hasStem ? (entry.cls.stemUp ? 'Up' : 'Down') + '(' + Math.round(entry.cls.stemLen) + ')' : ''} ok=${entry.cls.ok}`,
-          );
-        }
         if (!entry.cls.ok) {
           droppedCount++;
           return false;
@@ -879,7 +990,9 @@ export function recognizeNotes(
       const step = Math.round(stepRaw);
       if (Math.abs(step) > 10) lowConf = true;
       if (Math.abs(stepRaw - step) > 0.33) lowConf = true;
-      if (cls.fillRatio > 0.45 && cls.fillRatio < 0.6) lowConf = true;
+      // Ambiguous filled/hollow (center neither solid nor clearly hollow) —
+      // the duration depends on this call, so flag it for review.
+      if (cls.innerSolid > 0.35 && cls.innerSolid < 0.65) lowConf = true;
       const diatonic = TOP_LINE_DIATONIC[opts.clef] + step;
       const letter = ((diatonic % 7) + 7) % 7;
       const midi = Math.max(0, Math.min(127, diatonicToMidi(diatonic) + keyAdjust(letter, opts.keySignature)));
