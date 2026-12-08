@@ -2,9 +2,9 @@
 
 /**
  * Client-side PDF → page image rendering for the sheet music (Notenblatt)
- * recognition. pdf.js renders each PDF page onto a canvas; the PNG data URLs
- * are sent to /api/sheet-music (VLM/OMR) page by page — the backend never
- * sees raw PDF bytes.
+ * recognition. pdf.js renders each PDF page onto a canvas; the PNG data
+ * URLs feed the deterministic (non-AI) recognition pipeline which runs
+ * entirely in the browser — no backend, no network.
  *
  * The worker file (public/pdf.worker.min.mjs) is a build-time copy of
  * pdfjs-dist/build/pdf.worker.min.mjs — the version MUST match the
@@ -30,12 +30,12 @@ export interface RenderPdfOptions {
   onProgress?: (_done: number, _total: number) => void;
 }
 
-/** Hard page cap — 20 VLM requests/min rate limit on the backend. */
+/** Hard page cap — processing time + memory guard (client-side pipeline). */
 export const MAX_PDF_PAGES = 12;
 
 /**
  * Target render width in pixels. High enough for reliable OMR (staff lines,
- * accidentals, dots), low enough to keep base64 payloads < ~7 MB binary.
+ * accidentals, dots), low enough to keep the analysis fast.
  */
 const TARGET_RENDER_WIDTH = 1800;
 

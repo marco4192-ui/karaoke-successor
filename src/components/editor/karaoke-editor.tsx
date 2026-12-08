@@ -977,6 +977,18 @@ export function KaraokeEditor({ song: initialSong, onSave, onCancel }: KaraokeEd
     setShowSheetMusicImport(false);
   }, [handleMidiImport]);
 
+  // ── Sheet music GHOST import (variant 2) ──
+  // The recognized sheet notes become the non-destructive comparison overlay
+  // (same layer as the MIDI/KAR Abgleich) — beat 1 of the sheet = beat 1 of
+  // the editor grid. Nothing is replaced; the overlay is toggleable and
+  // removable at any time via the timeline legend chip.
+  const handleSheetMusicComparison = useCallback((notes: ComparisonNote[]) => {
+    if (notes.length === 0) return;
+    setComparisonNotes(notes);
+    setComparisonVisible(true);
+    setShowSheetMusicImport(false);
+  }, []);
+
   // ── MIDI/KAR comparison overlay (3.5) ──
   // First click: file picker → parse → auto-pick melody track → beats on the
   // CURRENT song grid (the song is NOT changed). Further clicks toggle the
@@ -1282,11 +1294,13 @@ export function KaraokeEditor({ song: initialSong, onSave, onCancel }: KaraokeEd
         hasExistingNotes={allNotes.length > 0}
       />
 
-      {/* Notenblatt-Erkennung (5) — VLM notes import, same code path as MIDI */}
+      {/* Notenblatt-Erkennung (5) — deterministic OMR wizard: replace import
+          (same code path as MIDI) + ghost overlay (comparison layer) */}
       <SheetMusicDialog
         open={showSheetMusicImport}
         onOpenChange={setShowSheetMusicImport}
         onImport={handleSheetMusicImport}
+        onImportComparison={handleSheetMusicComparison}
         hasExistingNotes={allNotes.length > 0}
       />
 

@@ -1,30 +1,32 @@
 'use client';
 
 /**
- * Sheet Music (Notenblatt) Recognition Dialog (user request 5)
+ * Sheet Music (Notenblatt) Recognition Dialog — semi-automatic, DETERMINISTIC
+ * (no AI). Replaces the former VLM-based flow (user feedback: AI is
+ * impractical). Classic image processing in the browser:
  *
- * Flow: upload an IMAGE or PDF of sheet music → (PDF: pdf.js renders every
- * page to a PNG client-side) → POST /api/sheet-music (backend VLM/OMR,
- * page by page) → pick the correct voice/strand ("Strang") → import the
- * notes into the editor EXACTLY like the MIDI import (pitch + timing basis):
+ *   1. "Notenlinien analysieren" — staff line detection (horizontal
+ *      projection). Every detected 5-line system is drawn as a clickable
+ *      band on the sheet preview.
+ *   2. User marks the systems to import (top to bottom), optionally sets a
+ *      START point (first system: where recognition begins — e.g. behind the
+ *      clef/key signature) and an END point (last system).
+ *   3. User picks clef + key signature (the two things geometry cannot know)
+ *      → pitches are then EXACT math (head y vs staff lines).
+ *   4. "Noten erkennen" — noteheads via morphological analysis, duration from
+ *      note value (filled/hollow, stem, flags, beams, dot). Low-confidence
+ *      notes are marked (amber dots on the sheet + in the preview list).
+ *   5. Import — EITHER replace the song's notes (same MidiImportResult
+ *      contract as the MIDI import) OR place the result as a GHOST overlay
+ *      (ComparisonNote[]) in the editor's note lanes to trace along.
  *
- * - The backend returns one entry per detected staff/voice; the user picks
- *   the correct strand in a radio-style list (first preselected).
- * - PDF: navigate pages (thumbnails + prev/next); either analyze ONLY the
- *   current page or ALL pages — for "all pages" the per-page voices are
- *   merged by staff INDEX (staff order is stable across pages), notes stay
- *   in reading order (page 1 first).
- * - Tempo (from the tempo marking) is editable, transposition optional.
- * - Optional lyrics textarea → syllables are assigned sequentially in
- *   reading order; notes without a syllable keep '~' (editable later).
- * - Timing: linear (no pickup handling) — durationMs = beats × (60000/tempo),
- *   startTimeMs = cumulative sum of previous beats × (60000/tempo).
- * - The result is handed over via the SAME MidiImportResult shape /
- *   onImport contract as the MIDI dialog → karaoke-editor applies it
- *   through the identical code path (notes replace after confirm, bpm, gap 0).
+ * Multi-page PDFs: recognition results accumulate page by page (reading
+ * order); each page's contribution is removable via its chip.
  *
- * The VLM recognition is imperfect (user knows it's AI-assisted) — the
- * dialog is honest: confidence + model warnings are always shown.
+ * Known v1 limits (stated in the description text): rests are not
+ * recognized (timing chains through the notes), per-note accidentals are
+ * not recognized (key signature is user-selected), lyric text is not
+ * OCR'd (optional lyrics textarea assigns syllables sequentially).
  */
 
 import { useState, useCallback, useMemo, useRef } from 'react';
@@ -35,7 +37,17 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
-import { X, ScanLine, Upload, AlertTriangle, Gauge, MessageSquareWarning, Music4, ChevronLeft, ChevronRight, FileText, Layers } from 'lucide-react';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  X, ScanLine, Upload, AlertTriangle, Music4, ChevronLeft, ChevronRight,
+  FileText, Crosshair, Ghost, ListMusic, RotateCcw, Gauge,
+} from 'lucide-react';
 import type { Note } from '@/types/game';
 import { parseLyricsToSyllables } from '@/lib/editor/syllable-separator';
 import { useTranslation } from '@/lib/i18n/translations';
@@ -48,106 +60,70 @@ import {
   MAX_PDF_PAGES,
   type PdfPageImage,
 } from '@/lib/editor/pdf-render';
+import {
+  loadImageToWorkingData,
+  binarizeForRecognition,
+  detectStaffSystems,
+  recognizeNotes,
+  type BinaryBitmap,
+  type ClefKind,
+  type RecognizeResult,
+  type SheetAnalysis,
+  type OmrNote,
+} from '@/lib/editor/omr';
 // READ-ONLY reuse of the MIDI import contract (midi-import-dialog is owned
-// by another agent — only the exported result TYPE is imported here).
-import type { MidiImportResult } from './midi-import-dialog';
+// by another agent — only the exported result TYPES are imported here).
+import type { MidiImportResult, ComparisonNote } from './midi-import-dialog';
 
-// ─── Backend result types (mirror /api/sheet-music) ────────────────────
+// ─── Local types & helpers ──────────────────────────────────────────────
 
-export interface SheetMusicNote {
-  midi: number;
-  beats: number;
-}
-
-export interface SheetMusicVoice {
-  id: number;
-  label: string;
-  noteCount: number;
-  notes: SheetMusicNote[];
-}
-
-export interface SheetMusicAnalysis {
-  voices: SheetMusicVoice[];
-  tempo: number;
-  confidence: number;
-  warnings: string;
-  truncated: boolean;
-}
-
-interface SheetMusicApiResponse {
-  success: boolean;
-  result?: SheetMusicAnalysis;
-  error?: string;
-}
-
-/** Picked image: preview data URL + raw base64 + mime for the backend. */
+/** Picked image: preview data URL + name (the analysis works on the SAME image). */
 interface PickedImage {
   dataUrl: string;
-  base64: string;
-  mimeType: string;
   fileName: string;
+}
+
+/** Binarized working bitmap of the current page (reused across recognition runs). */
+interface WorkingBitmap {
+  bitmap: BinaryBitmap;
+  width: number;
+  height: number;
 }
 
 const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'];
 
-/** Total note cap for a merged (all-PDF-pages) voice. */
+/** Total note cap for accumulated multi-page results. */
 const MERGED_NOTE_CAP = 1500;
 
-/**
- * Merge per-page analyses ("all pages" mode): voices are matched by staff
- * INDEX — staff order is stable across pages of the same score. Notes stay
- * in reading order (page 1 first). Tempo from the first page, confidence
- * weighted by note count, warnings deduplicated.
- */
-function mergePageAnalyses(pages: SheetMusicAnalysis[]): SheetMusicAnalysis | null {
-  const voices: SheetMusicVoice[] = [];
-  let tempo = 120;
-  let tempoFound = false;
-  let confWeight = 0;
-  let confSum = 0;
-  const warnings: string[] = [];
-  let truncated = false;
+const CLEF_OPTIONS: Array<{ value: ClefKind; key: string }> = [
+  { value: 'treble', key: 'clefTreble' },
+  { value: 'bass', key: 'clefBass' },
+  { value: 'alto', key: 'clefAlto' },
+  { value: 'tenor', key: 'clefTenor' },
+];
 
-  for (const page of pages) {
-    if (!tempoFound && page.tempo > 0) {
-      tempo = page.tempo;
-      tempoFound = true;
-    }
-    const pageNotes = page.voices.reduce((sum, v) => sum + v.noteCount, 0);
-    confWeight += pageNotes;
-    confSum += page.confidence * pageNotes;
-    if (page.warnings && !warnings.includes(page.warnings)) warnings.push(page.warnings);
-    truncated = truncated || page.truncated;
+const KEY_SIGNATURE_OPTIONS = [-7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7];
 
-    page.voices.forEach((voice, idx) => {
-      let target = voices[idx];
-      if (!target) {
-        target = { id: idx + 1, label: voice.label, noteCount: 0, notes: [] };
-        voices[idx] = target;
-      }
-      for (const note of voice.notes) {
-        if (target.notes.length >= MERGED_NOTE_CAP) {
-          truncated = true;
-          break;
-        }
-        target.notes.push({ midi: note.midi, beats: note.beats });
-      }
-      target.noteCount = target.notes.length;
-    });
-  }
+function keySignatureLabel(value: number): string {
+  if (value === 0) return '0';
+  return value > 0 ? `+${value}` : String(value);
+}
 
-  // Drop voices that ended up empty (a page returned fewer staves than another)
-  const filled = voices.filter(v => v && v.noteCount > 0).map((v, i) => ({ ...v, id: i + 1 }));
-  if (filled.length === 0) return null;
+/** Compact note name for the preview list (C4, F#5, …). */
+const PITCH_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+function midiToName(midi: number): string {
+  const pc = ((midi % 12) + 12) % 12;
+  const octave = Math.floor(midi / 12) - 1;
+  return `${PITCH_NAMES[pc]}${octave}`;
+}
 
-  const mergedWarnings = warnings.join(' · ').slice(0, 500);
-  return {
-    voices: filled,
-    tempo,
-    confidence: confWeight > 0 ? confSum / confWeight : 0.5,
-    warnings: mergedWarnings,
-    truncated,
-  };
+/** m:ss display for a beats total at a given tempo. */
+function formatBeatsDuration(totalBeats: number, bpm: number): string {
+  const ms = (totalBeats * 60000) / Math.max(1, bpm);
+  const totalSeconds = Math.floor(ms / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}:${seconds.toString().padStart(2, '0')}`;
 }
 
 /** Mime type from a file name/extension (browser file.type can be empty). */
@@ -162,57 +138,66 @@ function guessMimeType(name: string, fallback?: string): string | null {
   return fallback && fallback.startsWith('image/') ? fallback : null;
 }
 
-/** m:ss display for a beats total at a given tempo. */
-function formatBeatsDuration(totalBeats: number, bpm: number): string {
-  const ms = (totalBeats * 60000) / Math.max(1, bpm);
-  const totalSeconds = Math.floor(ms / 1000);
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${minutes}:${seconds.toString().padStart(2, '0')}`;
-}
-
-// ─── Dialog ────────────────────────────────────────────────────────────
+// ─── Dialog ─────────────────────────────────────────────────────────────
 
 interface SheetMusicDialogProps {
   open: boolean;
   onOpenChange: (_open: boolean) => void;
-  /** Same contract as the MIDI import dialog — karaoke-editor reuses its handler. */
+  /** Replace import — same contract as the MIDI import dialog. */
   onImport: (_result: MidiImportResult) => void;
+  /** Ghost import — the recognized notes become the editor comparison overlay. */
+  onImportComparison: (_notes: ComparisonNote[]) => void;
   /** True when the song already has notes → inline "replace notes?" confirm. */
   hasExistingNotes: boolean;
 }
 
-export function SheetMusicDialog({ open, onOpenChange, onImport, hasExistingNotes }: SheetMusicDialogProps) {
+type PickMode = 'none' | 'start' | 'end';
+
+export function SheetMusicDialog({
+  open,
+  onOpenChange,
+  onImport,
+  onImportComparison,
+  hasExistingNotes,
+}: SheetMusicDialogProps) {
   const { t } = useTranslation();
 
-  /** Hidden persistent file input (browser path) — testable + accessible. */
+  /** Hidden persistent file input (browser path). */
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [image, setImage] = useState<PickedImage | null>(null);
-  const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [analysis, setAnalysis] = useState<SheetMusicAnalysis | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [selectedVoiceId, setSelectedVoiceId] = useState<number>(-1);
+  const [confirmReplace, setConfirmReplace] = useState(false);
+
+  // ── Stage state (deterministic pipeline) ──
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isRecognizing, setIsRecognizing] = useState(false);
+  const [analysis, setAnalysis] = useState<SheetAnalysis | null>(null);
+  const [working, setWorking] = useState<WorkingBitmap | null>(null);
+  const [selectedSystems, setSelectedSystems] = useState<number[]>([]);
+  const [pickMode, setPickMode] = useState<PickMode>('none');
+  const [startX, setStartX] = useState<number | null>(null);
+  const [endX, setEndX] = useState<number | null>(null);
+  const [clef, setClef] = useState<ClefKind>('treble');
+  const [keySignature, setKeySignature] = useState(0);
+  /** Recognition results per page (PDF) — key 0 for plain images. */
+  const [pageResults, setPageResults] = useState<Map<number, RecognizeResult>>(new Map());
+
   const [tempo, setTempo] = useState(120);
   const [transpose, setTranspose] = useState(0);
   const [lyricsText, setLyricsText] = useState('');
-  const [confirmReplace, setConfirmReplace] = useState(false);
 
-  // ── PDF state (user request: PDF-Erkennung von Notenblättern) ──
-  /** Rendered PDF pages (null when a plain image was picked). */
+  // ── PDF state (kept from the previous flow) ──
   const [pdfPages, setPdfPages] = useState<PdfPageImage[] | null>(null);
   const [pdfFileName, setPdfFileName] = useState<string | null>(null);
   const [pdfTotalPages, setPdfTotalPages] = useState<number>(0);
   const [currentPageIndex, setCurrentPageIndex] = useState(0);
   const [isRenderingPdf, setIsRenderingPdf] = useState(false);
-  /** "Analyze ALL pages" mode — per-page voices merged by staff index. */
-  const [analyzeAll, setAnalyzeAll] = useState(false);
-  /** True when the current analysis is a merged multi-page result. */
-  const [analysisIsMerged, setAnalysisIsMerged] = useState(false);
-  /** Progress for the all-pages analysis ("Analysiere Seite 2/4…"). */
-  const [analyzeProgress, setAnalyzeProgress] = useState<{ done: number; total: number } | null>(null);
 
   const sm = useCallback((key: string) => t(`editor.midiImport.sheetMusic.${key}`), [t]);
+
+  /** Page key for the results map (plain image = single "page" 0). */
+  const pageKey = pdfPages ? currentPageIndex : 0;
 
   // Parsed syllables for the optional sequential assignment (same UX as MIDI)
   const syllables = useMemo(() => {
@@ -221,26 +206,58 @@ export function SheetMusicDialog({ open, onOpenChange, onImport, hasExistingNote
     return parsed.lines.flatMap(line => line.words.flatMap(word => word.syllables));
   }, [lyricsText]);
 
-  const selectedVoice = useMemo(
-    () => analysis?.voices.find(v => v.id === selectedVoiceId) ?? null,
-    [analysis, selectedVoiceId],
+  /** All recognized notes in reading order (pages sorted). */
+  const accumulatedNotes = useMemo(() => {
+    const keys = [...pageResults.keys()].sort((a, b) => a - b);
+    const out: OmrNote[] = [];
+    for (const k of keys) {
+      for (const n of pageResults.get(k)?.notes ?? []) {
+        if (out.length < MERGED_NOTE_CAP) out.push(n);
+      }
+    }
+    return out;
+  }, [pageResults]);
+
+  const totalBeats = useMemo(
+    () => accumulatedNotes.reduce((sum, n) => sum + n.beats, 0),
+    [accumulatedNotes],
+  );
+  const uncertainCount = useMemo(
+    () => accumulatedNotes.filter(n => n.lowConfidence).length,
+    [accumulatedNotes],
+  );
+  /** Result of the CURRENT page (drives the dots on the sheet preview). */
+  const currentPageResult = pageResults.get(pageKey) ?? null;
+
+  const selectedSystemsSorted = useMemo(
+    () => [...selectedSystems].sort((a, b) => a - b),
+    [selectedSystems],
   );
 
-  const selectedVoiceDuration = useMemo(() => {
-    if (!selectedVoice) return 0;
-    return selectedVoice.notes.reduce((sum, n) => sum + n.beats, 0);
-  }, [selectedVoice]);
+  const canAnalyzeLines = !!image?.dataUrl && !isAnalyzing && !isRenderingPdf;
+  const canRecognize =
+    !!analysis && !!working && selectedSystems.length > 0 && !isRecognizing && !isAnalyzing;
+  const canImport = accumulatedNotes.length > 0;
+  const busy = isAnalyzing || isRecognizing || isRenderingPdf;
 
-  // ── Step 1: pick an image or PDF (Tauri native picker or browser input) ──
-  const resetAnalysisState = useCallback(() => {
+  // ── Stage resets ──
+  const resetRecognitionState = useCallback(() => {
     setAnalysis(null);
-    setSelectedVoiceId(-1);
-    setAnalysisIsMerged(false);
-    setConfirmReplace(false);
-    setAnalyzeProgress(null);
+    setWorking(null);
+    setSelectedSystems([]);
+    setPickMode('none');
+    setStartX(null);
+    setEndX(null);
   }, []);
 
-  /** Load a picked PDF: render pages, show page 1. */
+  const resetAll = useCallback(() => {
+    resetRecognitionState();
+    setPageResults(new Map());
+    setConfirmReplace(false);
+    setError(null);
+  }, [resetRecognitionState]);
+
+  // ── Step 1: pick an image or PDF (Tauri native picker or browser input) ──
   const loadPdf = useCallback(async (fileName: string, source: File | ArrayBuffer) => {
     setError(null);
     setIsRenderingPdf(true);
@@ -256,11 +273,9 @@ export function SheetMusicDialog({ open, onOpenChange, onImport, hasExistingNote
       setPdfFileName(fileName);
       setPdfTotalPages(totalPages);
       setCurrentPageIndex(0);
-      resetAnalysisState();
+      resetAll();
       setImage({
         dataUrl: pages[0].dataUrl,
-        base64: pages[0].base64,
-        mimeType: 'image/png',
         fileName: `${fileName} (S. 1/${pages.length})`,
       });
     } catch (err) {
@@ -270,22 +285,14 @@ export function SheetMusicDialog({ open, onOpenChange, onImport, hasExistingNote
     } finally {
       setIsRenderingPdf(false);
     }
-  }, [t, resetAnalysisState]);
+  }, [t, resetAll]);
 
-  /** Handle a picked browser File (image OR PDF) — from the hidden input. */
   const handlePickedFile = useCallback(async (file: File | null) => {
     if (!file) return; // cancelled
-    // Shared reset (new file → previous analysis is stale)
-    setError(null);
-    setAnalysis(null);
-    setSelectedVoiceId(-1);
-    setAnalysisIsMerged(false);
-    setConfirmReplace(false);
+    resetAll();
     setPdfPages(null);
     setPdfFileName(null);
-    setAnalyzeProgress(null);
 
-    // PDF → render pages client-side (pdf.js)
     if (isPdfFile(file.name, file.type)) {
       await loadPdf(file.name, file);
       return;
@@ -296,7 +303,7 @@ export function SheetMusicDialog({ open, onOpenChange, onImport, hasExistingNote
       setError(t('editor.midiImport.sheetMusic.error'));
       return;
     }
-    const dataUrl = await new Promise<string | null>((resolve) => {
+    const dataUrl = await new Promise<string | null>(resolve => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result as string);
       reader.onerror = () => resolve(null);
@@ -306,39 +313,27 @@ export function SheetMusicDialog({ open, onOpenChange, onImport, hasExistingNote
       setError(t('editor.midiImport.sheetMusic.error'));
       return;
     }
-    setImage({ dataUrl, base64: dataUrl.split(',')[1] ?? '', mimeType, fileName: file.name });
-  }, [t, loadPdf]);
+    setImage({ dataUrl, fileName: file.name });
+  }, [t, loadPdf, resetAll]);
 
-  /** Open the file picker: Tauri → native dialog; browser → hidden input. */
   const handleChooseFile = useCallback(async () => {
     if (!isTauri()) {
-      // Browser: open the hidden persistent <input type="file"> — the picked
-      // File is handled by its onChange (handlePickedFile).
       fileInputRef.current?.click();
       return;
     }
 
     // ── Tauri: native file picker (image OR PDF) ──
-    setError(null);
-    setAnalysis(null); // new file → previous analysis is stale
-    setSelectedVoiceId(-1);
-    setAnalysisIsMerged(false);
-    setConfirmReplace(false);
+    resetAll();
     setPdfPages(null);
     setPdfFileName(null);
-    setAnalyzeProgress(null);
 
     const title = t('editor.midiImport.sheetMusic.title');
-    let picked: PickedImage | null = null;
-
     try {
       const path = await nativePickFileOpen(title, 'Notenblatt', [...IMAGE_EXTENSIONS, 'pdf']);
       if (!path) return; // user cancelled
       const fileName = path.split(/[/\\]/).pop() || path;
       const mimeType = guessMimeType(fileName);
       if (mimeType === 'application/pdf') {
-        // PDF → render pages client-side (pdf.js)
-        // nativeReadFileBytes liefert Base64; loadPdf erwartet File | ArrayBuffer
         const base64 = await nativeReadFileBytes(path);
         const binary = atob(base64);
         const bytes = new Uint8Array(binary.length);
@@ -351,130 +346,143 @@ export function SheetMusicDialog({ open, onOpenChange, onImport, hasExistingNote
         return;
       }
       const base64 = await nativeReadFileBytes(path);
-      picked = { dataUrl: `data:${mimeType};base64,${base64}`, base64, mimeType, fileName };
+      setImage({
+        dataUrl: `data:${mimeType};base64,${base64}`,
+        fileName,
+      });
     } catch (err) {
       // eslint-disable-next-line no-console
       console.error('[SheetMusic] Native image read failed:', err);
       setError(t('editor.midiImport.sheetMusic.error'));
-      return;
     }
+  }, [t, loadPdf, resetAll]);
 
-    if (!picked) return; // cancelled or unreadable
-    setImage(picked);
-  }, [t, loadPdf]);
-
-  /** Switch the visible PDF page (per-page analysis becomes stale). */
+  /** Switch the visible PDF page — analysis state resets, results stay. */
   const goToPage = useCallback((index: number) => {
     if (!pdfPages) return;
     const clamped = Math.max(0, Math.min(pdfPages.length - 1, index));
     if (clamped === currentPageIndex) return;
     setCurrentPageIndex(clamped);
-    const page = pdfPages[clamped];
+    resetRecognitionState();
     setImage({
-      dataUrl: page.dataUrl,
-      base64: page.base64,
-      mimeType: 'image/png',
+      dataUrl: pdfPages[clamped].dataUrl,
       fileName: `${pdfFileName ?? 'PDF'} (S. ${clamped + 1}/${pdfPages.length})`,
     });
-    // A per-page analysis is stale after switching pages; a MERGED
-    // (all-pages) analysis stays valid — it covers every page.
-    if (!analysisIsMerged) {
-      setAnalysis(null);
-      setSelectedVoiceId(-1);
-    }
-    setConfirmReplace(false);
-  }, [pdfPages, currentPageIndex, pdfFileName, analysisIsMerged]);
+  }, [pdfPages, currentPageIndex, pdfFileName, resetRecognitionState]);
 
-  /** POST one page image to the backend. */
-  const analyzeImageBase64 = useCallback(async (base64: string): Promise<SheetMusicApiResponse> => {
-    const res = await fetch('/api/sheet-music', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ imageBase64: base64, mimeType: 'image/png' }),
-    });
-    const data: SheetMusicApiResponse = await res.json().catch(() => ({ success: false }));
-    return data;
-  }, []);
-
-  // ── Step 2: analyze via backend VLM (current page OR all PDF pages) ──
-  const handleAnalyze = useCallback(async () => {
-    if (!image || isAnalyzing || isRenderingPdf) return;
-    const analyzeAllPages = !!pdfPages && pdfPages.length > 1 && analyzeAll;
-    if (!analyzeAllPages && !image.base64) return;
-
+  // ── Step 2: staff line analysis (deterministic, client-side) ──
+  const handleAnalyzeLines = useCallback(async () => {
+    if (!image?.dataUrl || isAnalyzing || isRenderingPdf) return;
     setError(null);
     setConfirmReplace(false);
-    setAnalysis(null);
-    setSelectedVoiceId(-1);
-    setAnalysisIsMerged(false);
     setIsAnalyzing(true);
+    // Let the spinner paint before the synchronous pixel math blocks the tab.
+    await new Promise(resolve => setTimeout(resolve, 30));
     try {
-      let result: SheetMusicAnalysis | null = null;
-      let merged = false;
-
-      if (analyzeAllPages && pdfPages) {
-        // ── All-pages mode: analyze page by page, merge by staff index ──
-        const pageAnalyses: SheetMusicAnalysis[] = [];
-        for (let i = 0; i < pdfPages.length; i++) {
-          setAnalyzeProgress({ done: i, total: pdfPages.length });
-          const data = await analyzeImageBase64(pdfPages[i].base64);
-          if (!data.success || !data.result) {
-            // Backend messages are short German strings (raw model text never leaks)
-            setError(
-              data.error
-                ? `${data.error} (Seite ${i + 1}/${pdfPages.length})`
-                : t('editor.midiImport.sheetMusic.error'),
-            );
-            return;
-          }
-          // A page with NO detected voices is skipped (e.g. a title page) —
-          // only an ALL-pages-empty result ends as "no notes detected".
-          if (data.result.voices.length > 0) {
-            pageAnalyses.push(data.result);
-          }
-        }
-        setAnalyzeProgress({ done: pdfPages.length, total: pdfPages.length });
-        result = pageAnalyses.length > 0 ? mergePageAnalyses(pageAnalyses) : null;
-        merged = true;
-      } else {
-        // ── Single page / single image mode (unchanged behavior) ──
-        const data = await analyzeImageBase64(image.base64);
-        if (!data.success || !data.result) {
-          setError(data.error || t('editor.midiImport.sheetMusic.error'));
-          return;
-        }
-        result = data.result;
+      const workingImage = await loadImageToWorkingData(image.dataUrl);
+      const bitmap = binarizeForRecognition(workingImage.imageData);
+      const sheet = detectStaffSystems(bitmap);
+      setWorking({ bitmap, width: workingImage.width, height: workingImage.height });
+      setAnalysis(sheet);
+      setSelectedSystems([]);
+      setStartX(null);
+      setEndX(null);
+      setPickMode('none');
+      // If the image was downscaled, display EXACTLY the working image so
+      // the overlay coordinates match the analysis coordinates.
+      setImage(prev =>
+        prev && prev.dataUrl !== workingImage.dataUrl
+          ? { ...prev, dataUrl: workingImage.dataUrl }
+          : prev,
+      );
+      if (sheet.systems.length === 0) {
+        setError(t('editor.midiImport.sheetMusic.noSystems'));
       }
-
-      if (!result || result.voices.length === 0) {
-        setError(t('editor.midiImport.sheetMusic.noVoices'));
-        return;
-      }
-      setAnalysis(result);
-      setAnalysisIsMerged(merged);
-      setSelectedVoiceId(result.voices[0].id); // preselect first strand
-      setTempo(result.tempo);
     } catch (err) {
       // eslint-disable-next-line no-console
-      console.warn('[SheetMusic] Analysis request failed:', err);
+      console.error('[SheetMusic] Staff line analysis failed:', err);
       setError(t('editor.midiImport.sheetMusic.error'));
+      setAnalysis(null);
+      setWorking(null);
     } finally {
       setIsAnalyzing(false);
-      setAnalyzeProgress(null);
     }
-  }, [image, isAnalyzing, isRenderingPdf, pdfPages, analyzeAll, analyzeImageBase64, t]);
+  }, [image, isAnalyzing, isRenderingPdf, t]);
 
-  // ── Step 3: build notes + emit via the MIDI import contract ──
+  // ── Click on the sheet preview: pick start/end point or toggle a system ──
+  const handleOverlayClick = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (!analysis || analysis.systems.length === 0) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      const x = ((e.clientX - rect.left) / rect.width) * analysis.width;
+      const y = ((e.clientY - rect.top) / rect.height) * analysis.height;
+
+      if (pickMode === 'start') {
+        setStartX(Math.max(0, Math.min(analysis.width - 1, x)));
+        setPickMode('none');
+        return;
+      }
+      if (pickMode === 'end') {
+        setEndX(Math.max(0, Math.min(analysis.width - 1, x)));
+        setPickMode('none');
+        return;
+      }
+      // Toggle the system whose band contains the click.
+      const hit = analysis.systems.find(sys => y >= sys.bandTop && y <= sys.bandBottom);
+      if (!hit) return;
+      setSelectedSystems(prev =>
+        prev.includes(hit.index)
+          ? prev.filter(i => i !== hit.index)
+          : [...prev, hit.index],
+      );
+    },
+    [analysis, pickMode],
+  );
+
+  // ── Step 3: deterministic note recognition ──
+  const handleRecognize = useCallback(async () => {
+    if (!analysis || !working || selectedSystems.length === 0 || isRecognizing) return;
+    setError(null);
+    setIsRecognizing(true);
+    await new Promise(resolve => setTimeout(resolve, 30));
+    try {
+      const systems = selectedSystemsSorted
+        .map(idx => analysis.systems.find(sys => sys.index === idx))
+        .filter((sys): sys is NonNullable<typeof sys> => !!sys);
+      const result = recognizeNotes(working.bitmap, {
+        systems,
+        startX,
+        endX,
+        clef,
+        keySignature,
+      });
+      if (result.notes.length === 0 && result.chordShadows.length === 0) {
+        setError(t('editor.midiImport.sheetMusic.noNotes'));
+      }
+      setPageResults(prev => {
+        const next = new Map(prev);
+        next.set(pageKey, result);
+        return next;
+      });
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error('[SheetMusic] Note recognition failed:', err);
+      setError(t('editor.midiImport.sheetMusic.error'));
+    } finally {
+      setIsRecognizing(false);
+    }
+  }, [analysis, working, selectedSystems.length, isRecognizing, selectedSystemsSorted, startX, endX, clef, keySignature, t, pageKey]);
+
+  // ── Step 4a: build final notes + emit via the MIDI import contract ──
   const emitImport = useCallback(() => {
-    if (!analysis || !selectedVoice || selectedVoice.noteCount === 0) return;
+    if (accumulatedNotes.length === 0) return;
 
     const safeTempo = Math.max(20, Math.min(300, Math.round(tempo)));
     const msPerQuarter = 60000 / safeTempo;
 
-    // Linear timing (no pickup handling): startTime = cumulative sum of the
-    // previous notes' beats; duration = beats × msPerQuarter.
+    // Linear timing: startTime = cumulative sum of the previous notes' beats.
     let cumulativeBeats = 0;
-    const notes: Note[] = selectedVoice.notes.map((n, i) => {
+    const notes: Note[] = accumulatedNotes.map((n, i) => {
       const pitch = Math.max(0, Math.min(127, n.midi + transpose));
       const startTime = Math.round(cumulativeBeats * msPerQuarter);
       const duration = Math.max(50, Math.round(n.beats * msPerQuarter));
@@ -490,49 +498,44 @@ export function SheetMusicDialog({ open, onOpenChange, onImport, hasExistingNote
         isGolden: false,
         isRap: false,
         isFreestyle: false,
-        // Editor-only hint (never serialized) — honest AI-assisted origin
-        analysisConfidence: analysis.confidence,
       } satisfies Note;
     });
 
-    // Same result shape as the MIDI import: bpm from the (editable) tempo,
-    // gap 0 (sheet time 0 = song time 0), no metadata suggestions.
-    onImport({
-      notes,
-      bpm: safeTempo,
-      gap: 0,
+    onImport({ notes, bpm: safeTempo, gap: 0 });
+  }, [accumulatedNotes, tempo, transpose, syllables, onImport]);
+
+  // ── Step 4b: ghost overlay (comparison notes on the editor beat grid) ──
+  const emitGhost = useCallback(() => {
+    if (accumulatedNotes.length === 0) return;
+    let beat = 0;
+    const comparison: ComparisonNote[] = accumulatedNotes.map(n => {
+      const entry: ComparisonNote = {
+        beat: Math.round(beat * 4) / 4,
+        lengthBeats: Math.max(0.25, Math.round(n.beats * 4) / 4),
+        pitch: Math.max(0, Math.min(127, n.midi + transpose)),
+      };
+      beat += n.beats;
+      return entry;
     });
-    // Parent closes the dialog via onOpenChange(false).
-  }, [analysis, selectedVoice, tempo, transpose, syllables, onImport]);
+    onImportComparison(comparison);
+  }, [accumulatedNotes, transpose, onImportComparison]);
 
   const handleImportClick = useCallback(() => {
-    if (!analysis || !selectedVoice || selectedVoice.noteCount === 0) return;
+    if (!canImport) return;
     if (hasExistingNotes) {
-      // Inline confirm (same overlay+card pattern as the MIDI dialog)
       setConfirmReplace(true);
       return;
     }
     emitImport();
-  }, [analysis, selectedVoice, hasExistingNotes, emitImport]);
+  }, [canImport, hasExistingNotes, emitImport]);
 
   const closeDialog = useCallback(() => {
     setConfirmReplace(false);
+    setPickMode('none');
     onOpenChange(false);
   }, [onOpenChange]);
 
   if (!open) return null;
-
-  const canAnalyze = !!image && !isAnalyzing && !isRenderingPdf;
-  const canImport = !!analysis && !!selectedVoice && selectedVoice.noteCount > 0;
-  const lowQuality = !!analysis && analysis.confidence < 0.5;
-  const analyzingLabel = analyzeProgress
-    ? t('editor.midiImport.sheetMusic.analyzingPage')
-        .replace('{page}', String(analyzeProgress.done + 1))
-        .replace('{total}', String(analyzeProgress.total))
-    : null;
-  const analyzingText = isRenderingPdf
-    ? t('editor.midiImport.sheetMusic.pdfRendering')
-    : analyzingLabel || t('editor.midiImport.sheetMusic.analyzing');
 
   return (
     <div
@@ -544,7 +547,7 @@ export function SheetMusicDialog({ open, onOpenChange, onImport, hasExistingNote
       data-testid="sheet-music-overlay"
     >
       <Card
-        className="bg-slate-900 border-slate-700 text-white w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col"
+        className="bg-slate-900 border-slate-700 text-white w-full max-w-3xl max-h-[92vh] overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
         data-testid="sheet-music-dialog"
       >
@@ -580,10 +583,8 @@ export function SheetMusicDialog({ open, onOpenChange, onImport, hasExistingNote
             {t('editor.midiImport.sheetMusic.description')}
           </p>
 
-          {/* Section 1: Image/PDF upload + preview + page navigation + analyze */}
+          {/* Section 1: upload + staff line analysis */}
           <div className="space-y-3">
-            {/* Hidden file input — the button triggers it (browser path;
-                Tauri uses the native file picker instead) */}
             <input
               ref={fileInputRef}
               type="file"
@@ -593,7 +594,6 @@ export function SheetMusicDialog({ open, onOpenChange, onImport, hasExistingNote
               data-testid="sheet-music-file-input"
               onChange={(e) => {
                 const file = e.target.files?.[0] ?? null;
-                // Allow re-picking the same file (change event must re-fire)
                 e.target.value = '';
                 void handlePickedFile(file);
               }}
@@ -602,7 +602,7 @@ export function SheetMusicDialog({ open, onOpenChange, onImport, hasExistingNote
               <Button
                 variant="outline"
                 onClick={handleChooseFile}
-                disabled={isAnalyzing || isRenderingPdf}
+                disabled={busy}
                 className="border-slate-600 text-slate-300 hover:text-white hover:bg-white/10"
                 data-testid="sheet-music-choose-image"
               >
@@ -611,21 +611,19 @@ export function SheetMusicDialog({ open, onOpenChange, onImport, hasExistingNote
               </Button>
               <Button
                 variant="outline"
-                onClick={handleAnalyze}
-                disabled={!canAnalyze}
+                onClick={handleAnalyzeLines}
+                disabled={!canAnalyzeLines}
                 className="border-cyan-500/60 text-cyan-300 hover:text-white hover:bg-cyan-500/20 disabled:opacity-40"
-                data-testid="sheet-music-analyze"
+                data-testid="sheet-music-analyze-lines"
               >
-                {isAnalyzing || isRenderingPdf ? (
+                {isAnalyzing ? (
                   <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
                 ) : (
-                  <ScanLine className="w-4 h-4" />
+                  <ListMusic className="w-4 h-4" />
                 )}
-                {isAnalyzing || isRenderingPdf
-                  ? analyzingText
-                  : pdfPages && pdfPages.length > 1 && analyzeAll
-                    ? t('editor.midiImport.sheetMusic.analyzeAll')
-                    : t('editor.midiImport.sheetMusic.analyze')}
+                {isAnalyzing
+                  ? t('editor.midiImport.sheetMusic.analyzingLines')
+                  : t('editor.midiImport.sheetMusic.analyzeLines')}
               </Button>
               {image && (
                 <span
@@ -644,22 +642,126 @@ export function SheetMusicDialog({ open, onOpenChange, onImport, hasExistingNote
                 </span>
               )}
             </div>
-            <p className="text-[10px] text-slate-600" data-testid="sheet-music-upload-hint">
-              {t('editor.midiImport.sheetMusic.uploadHint')}
-            </p>
 
+            {/* ── Sheet preview with interactive overlay ── */}
             {image?.dataUrl && (
-              <div className="border border-slate-700 rounded-lg bg-slate-950/60 p-2 flex justify-center">
-                <img
-                  src={image.dataUrl}
-                  alt={t('editor.midiImport.sheetMusic.title')}
-                  className="max-h-48 rounded object-contain"
-                  data-testid="sheet-music-preview"
-                />
+              <div
+                className="border border-slate-700 rounded-lg bg-slate-950/60 p-2 flex justify-center"
+                data-testid="sheet-music-preview-wrap"
+              >
+                <div
+                  className="relative max-h-[380px] overflow-y-auto editor-panel-scroll"
+                  data-testid="sheet-music-preview-scroll"
+                >
+                  <img
+                    src={image.dataUrl}
+                    alt={t('editor.midiImport.sheetMusic.title')}
+                    className="block w-full select-none pointer-events-none"
+                    data-testid="sheet-music-preview"
+                    draggable={false}
+                  />
+                  {analysis && (
+                    <div
+                      className={cn(
+                        'absolute inset-0',
+                        pickMode !== 'none' ? 'cursor-crosshair' : 'cursor-pointer',
+                      )}
+                      onClick={handleOverlayClick}
+                      data-testid="sheet-music-click-layer"
+                    >
+                      {/* Detected staff systems — clickable bands */}
+                      {analysis.systems.map(sys => {
+                        const selected = selectedSystems.includes(sys.index);
+                        const topPct = (sys.bandTop / analysis.height) * 100;
+                        const heightPct =
+                          ((sys.bandBottom - sys.bandTop) / analysis.height) * 100;
+                        return (
+                          <div
+                            key={sys.index}
+                            className={cn(
+                              'absolute left-0 right-0 rounded-sm border transition-colors',
+                              selected
+                                ? 'bg-cyan-500/20 border-cyan-400/70'
+                                : 'bg-white/[0.03] border-slate-500/40 hover:bg-white/[0.07]',
+                            )}
+                            style={{
+                              top: `${topPct}%`,
+                              height: `${heightPct}%`,
+                            }}
+                            data-testid={`sheet-music-system-band-${sys.index}`}
+                          >
+                            <span
+                              className={cn(
+                                'absolute left-1 -top-0.5 px-1.5 py-px rounded-b text-[10px] font-mono font-semibold',
+                                selected
+                                  ? 'bg-cyan-400 text-slate-900'
+                                  : 'bg-slate-700/90 text-slate-300',
+                              )}
+                            >
+                              {sys.index}
+                            </span>
+                          </div>
+                        );
+                      })}
+                      {/* Start / end cut lines */}
+                      {startX !== null && (
+                        <div
+                          className="absolute top-0 bottom-0 border-l-2 border-dashed border-cyan-300"
+                          style={{ left: `${(startX / analysis.width) * 100}%` }}
+                          data-testid="sheet-music-start-line"
+                        >
+                          <span className="absolute top-0 left-0.5 px-1 rounded bg-cyan-400 text-slate-900 text-[9px] font-semibold">
+                            {t('editor.midiImport.sheetMusic.startLabel')}
+                          </span>
+                        </div>
+                      )}
+                      {endX !== null && (
+                        <div
+                          className="absolute top-0 bottom-0 border-l-2 border-dashed border-rose-400"
+                          style={{ left: `${(endX / analysis.width) * 100}%` }}
+                          data-testid="sheet-music-end-line"
+                        >
+                          <span className="absolute top-0 left-0.5 px-1 rounded bg-rose-400 text-slate-900 text-[9px] font-semibold">
+                            {t('editor.midiImport.sheetMusic.endLabel')}
+                          </span>
+                        </div>
+                      )}
+                      {/* Recognized note dots (current page only) */}
+                      {currentPageResult?.notes.map((n, i) => (
+                        <span
+                          key={`dot-${i}`}
+                          className={cn(
+                            'absolute w-2.5 h-2.5 rounded-full -translate-x-1/2 -translate-y-1/2 ring-1 ring-slate-900/80',
+                            n.lowConfidence
+                              ? 'bg-amber-400'
+                              : 'bg-emerald-400',
+                          )}
+                          style={{
+                            left: `${(n.x / analysis.width) * 100}%`,
+                            top: `${(n.y / analysis.height) * 100}%`,
+                          }}
+                          title={`${midiToName(n.midi)} · ${n.beats}${n.lowConfidence ? ' · ' + sm('dotUncertain') : ''}`}
+                          data-testid={`sheet-music-note-dot-${i}`}
+                        />
+                      ))}
+                      {currentPageResult?.chordShadows.map((c, i) => (
+                        <span
+                          key={`shadow-${i}`}
+                          className="absolute w-2.5 h-2.5 rounded-full border border-rose-400 bg-rose-400/20 -translate-x-1/2 -translate-y-1/2"
+                          style={{
+                            left: `${(c.x / analysis.width) * 100}%`,
+                            top: `${(c.y / analysis.height) * 100}%`,
+                          }}
+                          title={sm('dotShadow')}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
-            {/* ── PDF page navigation (thumbnails + prev/next + page indicator) ── */}
+            {/* ── PDF page navigation (kept from the previous flow) ── */}
             {pdfPages && pdfPages.length > 0 && (
               <div
                 className="space-y-2 border border-slate-700/70 rounded-lg bg-slate-900/60 p-2.5"
@@ -668,13 +770,19 @@ export function SheetMusicDialog({ open, onOpenChange, onImport, hasExistingNote
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <FileText className="w-4 h-4 text-red-400/80 shrink-0" aria-hidden />
-                    <span className="text-xs text-slate-400 font-mono truncate" data-testid="sheet-music-pdf-page-indicator">
+                    <span
+                      className="text-xs text-slate-400 font-mono truncate"
+                      data-testid="sheet-music-pdf-page-indicator"
+                    >
                       {t('editor.midiImport.sheetMusic.pdfPage')
                         .replace('{page}', String(currentPageIndex + 1))
                         .replace('{total}', String(pdfPages.length))}
                     </span>
                     {pdfTotalPages > pdfPages.length && (
-                      <span className="text-[10px] text-amber-500/80" title={t('editor.midiImport.sheetMusic.pdfPageCapHint')}>
+                      <span
+                        className="text-[10px] text-amber-500/80"
+                        title={t('editor.midiImport.sheetMusic.pdfPageCapHint')}
+                      >
                         {t('editor.midiImport.sheetMusic.pdfPageCap').replace('{max}', String(pdfPages.length))}
                       </span>
                     )}
@@ -684,7 +792,7 @@ export function SheetMusicDialog({ open, onOpenChange, onImport, hasExistingNote
                       variant="ghost"
                       size="sm"
                       onClick={() => goToPage(currentPageIndex - 1)}
-                      disabled={currentPageIndex === 0 || isAnalyzing || isRenderingPdf}
+                      disabled={currentPageIndex === 0 || busy}
                       aria-label={t('editor.midiImport.sheetMusic.pdfPrevPage')}
                       className="text-slate-400 hover:text-white h-7 w-7 p-0"
                       data-testid="sheet-music-pdf-prev"
@@ -695,7 +803,7 @@ export function SheetMusicDialog({ open, onOpenChange, onImport, hasExistingNote
                       variant="ghost"
                       size="sm"
                       onClick={() => goToPage(currentPageIndex + 1)}
-                      disabled={currentPageIndex >= pdfPages.length - 1 || isAnalyzing || isRenderingPdf}
+                      disabled={currentPageIndex >= pdfPages.length - 1 || busy}
                       aria-label={t('editor.midiImport.sheetMusic.pdfNextPage')}
                       className="text-slate-400 hover:text-white h-7 w-7 p-0"
                       data-testid="sheet-music-pdf-next"
@@ -705,7 +813,6 @@ export function SheetMusicDialog({ open, onOpenChange, onImport, hasExistingNote
                   </div>
                 </div>
 
-                {/* Thumbnail strip (max-h with scroll for many pages) */}
                 <div
                   className="flex gap-2 overflow-x-auto pb-1 editor-panel-scroll"
                   role="tablist"
@@ -718,7 +825,7 @@ export function SheetMusicDialog({ open, onOpenChange, onImport, hasExistingNote
                       role="tab"
                       aria-selected={index === currentPageIndex}
                       onClick={() => goToPage(index)}
-                      disabled={isAnalyzing || isRenderingPdf}
+                      disabled={busy}
                       data-testid={`sheet-music-pdf-thumb-${index + 1}`}
                       title={t('editor.midiImport.sheetMusic.pdfPage')
                         .replace('{page}', String(index + 1))
@@ -742,191 +849,301 @@ export function SheetMusicDialog({ open, onOpenChange, onImport, hasExistingNote
                     </button>
                   ))}
                 </div>
+              </div>
+            )}
 
-                {/* Analyze-all toggle (multi-page PDFs only) */}
-                {pdfPages.length > 1 && (
-                  <label
-                    className="flex items-center gap-2 cursor-pointer select-none text-xs text-slate-300"
-                    data-testid="sheet-music-analyze-all-toggle"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={analyzeAll}
-                      onChange={(e) => setAnalyzeAll(e.target.checked)}
-                      disabled={isAnalyzing || isRenderingPdf}
-                      className="accent-cyan-500 w-3.5 h-3.5"
-                    />
-                    <Layers className="w-3.5 h-3.5 text-purple-400" aria-hidden />
-                    {t('editor.midiImport.sheetMusic.analyzeAll')}
-                  </label>
-                )}
+            {isRenderingPdf && (
+              <div
+                className="flex items-center gap-3 bg-slate-800/60 border border-slate-700 rounded-lg p-3 text-sm text-slate-300"
+                role="status"
+                data-testid="sheet-music-pdf-rendering"
+              >
+                <div className="w-4 h-4 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
+                {t('editor.midiImport.sheetMusic.pdfRendering')}
               </div>
             )}
           </div>
 
-          {/* PDF pages are being rendered */}
-          {isRenderingPdf && (
-            <div
-              className="flex items-center gap-3 bg-slate-800/60 border border-slate-700 rounded-lg p-3 text-sm text-slate-300"
-              role="status"
-              data-testid="sheet-music-pdf-rendering"
-            >
-              <div className="w-4 h-4 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
-              {t('editor.midiImport.sheetMusic.pdfRendering')}
-            </div>
-          )}
-
-          {/* Section 2: Analysis result (honest: confidence + warnings) */}
-          {analysis && (
+          {/* Section 2: system selection + start/end points + recognition */}
+          {analysis && analysis.systems.length > 0 && (
             <>
               <Separator className="bg-slate-700" />
-
-              <div className="space-y-2" data-testid="sheet-music-quality">
-                <div className="flex items-center gap-3 flex-wrap">
-                  <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded bg-slate-800 border border-slate-700 text-xs text-slate-300">
-                    <Gauge className="w-3.5 h-3.5 text-cyan-400" />
-                    {sm('confidence')}: {Math.round(analysis.confidence * 100)}%
-                  </span>
-                  <span className="font-mono text-xs text-slate-500">
-                    {formatBeatsDuration(selectedVoiceDuration, tempo)}
-                  </span>
+              <div className="space-y-3" data-testid="sheet-music-selection-panel">
+                <p className="text-xs text-slate-400">
+                  {t('editor.midiImport.sheetMusic.systemsHint').replace(
+                    '{count}',
+                    String(analysis.systems.length),
+                  )}
+                </p>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPickMode(prev => (prev === 'start' ? 'none' : 'start'))}
+                    disabled={selectedSystems.length === 0 || busy}
+                    className={cn(
+                      'border-slate-600',
+                      pickMode === 'start'
+                        ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/70'
+                        : 'text-slate-300 hover:text-white hover:bg-white/10',
+                    )}
+                    data-testid="sheet-music-start-btn"
+                  >
+                    <Crosshair className="w-3.5 h-3.5" />
+                    {t('editor.midiImport.sheetMusic.startPoint')}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPickMode(prev => (prev === 'end' ? 'none' : 'end'))}
+                    disabled={selectedSystems.length === 0 || busy}
+                    className={cn(
+                      'border-slate-600',
+                      pickMode === 'end'
+                        ? 'bg-rose-500/20 text-rose-200 border-rose-400/70'
+                        : 'text-slate-300 hover:text-white hover:bg-white/10',
+                    )}
+                    data-testid="sheet-music-end-btn"
+                  >
+                    <Crosshair className="w-3.5 h-3.5" />
+                    {t('editor.midiImport.sheetMusic.endPoint')}
+                  </Button>
+                  <Button
+                    onClick={handleRecognize}
+                    disabled={!canRecognize}
+                    className="bg-gradient-to-r from-cyan-600 to-purple-600 hover:from-cyan-500 hover:to-purple-500 disabled:opacity-50"
+                    data-testid="sheet-music-recognize"
+                  >
+                    {isRecognizing ? (
+                      <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                    ) : (
+                      <ScanLine className="w-4 h-4" />
+                    )}
+                    {isRecognizing
+                      ? t('editor.midiImport.sheetMusic.recognizing')
+                      : t('editor.midiImport.sheetMusic.recognize')}
+                  </Button>
                 </div>
-                {lowQuality && (
-                  <div
-                    className="bg-amber-500/10 border border-amber-500/40 text-amber-300 rounded-lg p-2.5 text-xs flex items-start gap-2"
-                    role="status"
-                    data-testid="sheet-music-low-quality"
-                  >
-                    <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-                    {t('editor.midiImport.sheetMusic.lowQualityWarning')}
-                  </div>
-                )}
-                {analysis.warnings && (
-                  <div
-                    className="bg-slate-800/60 border border-slate-700 text-slate-400 rounded-lg p-2.5 text-xs flex items-start gap-2"
-                    role="status"
-                    data-testid="sheet-music-warnings"
-                  >
-                    <MessageSquareWarning className="w-3.5 h-3.5 mt-0.5 shrink-0 text-slate-500" />
-                    <span>
-                      <span className="text-slate-500">{sm('warnings')}: </span>
-                      {analysis.warnings}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              {/* Voices (Stränge) — user picks the correct strand */}
-              <div className="space-y-2">
-                <Label className="text-slate-400 text-xs flex items-center gap-1.5 flex-wrap">
-                  <Music4 className="w-3.5 h-3.5 text-cyan-400" />
-                  {t('editor.midiImport.sheetMusic.voices')}
-                  {analysisIsMerged && (
-                    <span
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-500/15 border border-purple-500/40 text-[10px] text-purple-300 font-normal"
-                      data-testid="sheet-music-merged-badge"
-                      title={t('editor.midiImport.sheetMusic.mergedHint')}
-                    >
-                      <Layers className="w-3 h-3" aria-hidden />
-                      {t('editor.midiImport.sheetMusic.mergedVoices')}
+                <p
+                  className="text-[11px] text-slate-500"
+                  data-testid="sheet-music-selection-status"
+                >
+                  {t('editor.midiImport.sheetMusic.selectedSystems').replace(
+                    '{systems}',
+                    selectedSystemsSorted.length > 0
+                      ? selectedSystemsSorted.map(i => `${i}`).join(', ')
+                      : '–',
+                  )}
+                  {pickMode === 'start' && (
+                    <span className="text-cyan-300">
+                      {' '}
+                      {t('editor.midiImport.sheetMusic.startPointHint')}
                     </span>
                   )}
-                </Label>
-                <div
-                  className="border border-slate-700 rounded-lg overflow-hidden"
-                  data-testid="sheet-music-voice-list"
-                >
-                  <div className="grid grid-cols-[auto_1fr_auto_auto] gap-2 px-3 py-1.5 bg-slate-800/80 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                    <span className="w-6" />
-                    <span>{sm('voiceLabel')}</span>
-                    <span className="text-right">{t('editor.midiImport.trackNotes')}</span>
-                    <span className="text-right font-mono normal-case">m:ss</span>
-                  </div>
-                  <div className="max-h-48 overflow-y-auto editor-panel-scroll">
-                    {analysis.voices.map(v => {
-                      const isSelected = v.id === selectedVoiceId;
-                      const voiceBeats = v.notes.reduce((sum, n) => sum + n.beats, 0);
-                      return (
+                  {pickMode === 'end' && (
+                    <span className="text-rose-300">
+                      {' '}
+                      {t('editor.midiImport.sheetMusic.endPointHint')}
+                    </span>
+                  )}
+                </p>
+              </div>
+
+              {/* Clef + key signature — the two things geometry cannot know */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label className="text-slate-400 text-xs flex items-center gap-1.5">
+                    <Music4 className="w-3.5 h-3.5 text-cyan-400" />
+                    {t('editor.midiImport.sheetMusic.clef')}
+                  </Label>
+                  <Select value={clef} onValueChange={(v) => setClef(v as ClefKind)}>
+                    <SelectTrigger
+                      className="bg-slate-800 border-slate-600"
+                      data-testid="sheet-music-clef"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="bg-slate-800 border-slate-600 text-white">
+                      {CLEF_OPTIONS.map(opt => (
+                        <SelectItem key={opt.value} value={opt.value}>
+                          {sm(opt.key)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label className="text-slate-400 text-xs flex items-center gap-1.5">
+                    <Music4 className="w-3.5 h-3.5 text-purple-400" />
+                    {t('editor.midiImport.sheetMusic.keySignature')}
+                  </Label>
+                  <Select
+                    value={keySignatureLabel(keySignature)}
+                    onValueChange={(v) => setKeySignature(parseInt(v, 10))}
+                  >
+                    <SelectTrigger
+                      className="bg-slate-800 border-slate-600"
+                      data-testid="sheet-music-key"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="bg-slate-800 border-slate-600 text-white">
+                      {KEY_SIGNATURE_OPTIONS.map(k => (
+                        <SelectItem key={k} value={keySignatureLabel(k)}>
+                          {k === 0
+                            ? sm('keyNone')
+                            : k > 0
+                              ? sm('keySharps').replace('{n}', String(k))
+                              : sm('keyFlats').replace('{n}', String(-k))}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* Section 3: recognition result */}
+          {accumulatedNotes.length > 0 && (
+            <>
+              <Separator className="bg-slate-700" />
+              <div className="space-y-2.5" data-testid="sheet-music-result">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded bg-slate-800 border border-slate-700 text-xs text-slate-200">
+                    <Music4 className="w-3.5 h-3.5 text-cyan-400" />
+                    {t('editor.midiImport.sheetMusic.resultNotes').replace(
+                      '{notes}',
+                      String(accumulatedNotes.length),
+                    )}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded bg-slate-800 border border-slate-700 text-xs text-amber-300">
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    {t('editor.midiImport.sheetMusic.resultUncertain').replace(
+                      '{count}',
+                      String(uncertainCount),
+                    )}
+                  </span>
+                  <span className="font-mono text-xs text-slate-500 inline-flex items-center gap-1">
+                    <Gauge className="w-3.5 h-3.5" />
+                    {formatBeatsDuration(totalBeats, tempo)}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setPageResults(new Map())}
+                    className="text-slate-400 hover:text-white h-7"
+                    data-testid="sheet-music-clear-results"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    {t('editor.midiImport.sheetMusic.clearResults')}
+                  </Button>
+                </div>
+
+                {/* Per-page chips (multi-page accumulation) */}
+                {[...pageResults.keys()].sort((a, b) => a - b).length > 1 && (
+                  <div className="flex items-center gap-1.5 flex-wrap" data-testid="sheet-music-page-chips">
+                    {[...pageResults.keys()].sort((a, b) => a - b).map(k => (
+                      <span
+                        key={k}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-500/15 border border-purple-500/40 text-[10px] text-purple-300"
+                      >
+                        {t('editor.midiImport.sheetMusic.pageChip')
+                          .replace('{page}', String(k + 1))
+                          .replace('{notes}', String(pageResults.get(k)?.notes.length ?? 0))}
                         <button
-                          key={v.id}
                           type="button"
-                          onClick={() => { setSelectedVoiceId(v.id); setConfirmReplace(false); }}
-                          aria-pressed={isSelected}
-                          data-testid={`sheet-music-voice-${v.id}`}
-                          className={cn(
-                            'w-full grid grid-cols-[auto_1fr_auto_auto] gap-2 items-center px-3 py-2 text-left text-sm transition-colors border-b border-slate-800 last:border-b-0',
-                            isSelected
-                              ? 'bg-cyan-500/15 text-white'
-                              : 'text-slate-300 hover:bg-white/5',
-                          )}
+                          onClick={() =>
+                            setPageResults(prev => {
+                              const next = new Map(prev);
+                              next.delete(k);
+                              return next;
+                            })
+                          }
+                          className="p-0.5 rounded hover:bg-purple-500/30"
+                          aria-label={t('editor.midiImport.sheetMusic.clearResults')}
                         >
-                          <span
-                            className={cn(
-                              'w-3 h-3 rounded-full border shrink-0',
-                              isSelected ? 'bg-cyan-400 border-cyan-300' : 'border-slate-600',
-                            )}
-                            aria-hidden
-                          />
-                          <span className="truncate">
-                            <span className="text-slate-500 font-mono text-xs mr-1.5">{v.id}</span>
-                            {v.label}
-                          </span>
-                          <span className="text-right font-mono text-xs text-slate-400">{v.noteCount}</span>
-                          <span className="text-right font-mono text-xs text-slate-400">
-                            {formatBeatsDuration(voiceBeats, tempo)}
-                          </span>
+                          <X className="w-3 h-3" />
                         </button>
-                      );
-                    })}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {/* Note name preview (reading order) */}
+                <div>
+                  <p className="text-[11px] text-slate-500 mb-1">
+                    {t('editor.midiImport.sheetMusic.notesPreview')}
+                  </p>
+                  <div
+                    className="max-h-24 overflow-y-auto editor-panel-scroll bg-slate-950/60 border border-slate-700 rounded-lg p-2 text-[11px] font-mono leading-relaxed"
+                    data-testid="sheet-music-preview-names"
+                  >
+                    {accumulatedNotes.slice(0, 120).map((n, i) => (
+                      <span
+                        key={i}
+                        className={n.lowConfidence ? 'text-amber-300' : 'text-slate-300'}
+                        title={n.lowConfidence ? sm('dotUncertain') : undefined}
+                      >
+                        {midiToName(n.midi)}
+                        <span className="text-slate-600">·{n.beats}</span>
+                        {i < accumulatedNotes.length - 1 && i < 119 ? ', ' : ''}
+                      </span>
+                    ))}
+                    {accumulatedNotes.length > 120 && (
+                      <span className="text-slate-600"> …</span>
+                    )}
                   </div>
                 </div>
               </div>
 
-              {/* Tempo (editable, default from the result) */}
-              <div className="space-y-2">
-                <Label htmlFor="sheet-music-tempo" className="text-slate-400 text-xs">
-                  {t('editor.midiImport.sheetMusic.tempo')}
-                </Label>
-                <Input
-                  id="sheet-music-tempo"
-                  type="number"
-                  value={tempo}
-                  onChange={(e) => {
-                    const parsed = parseInt(e.target.value, 10);
-                    setTempo(Number.isNaN(parsed) ? 120 : Math.max(20, Math.min(300, parsed)));
-                  }}
-                  min={20}
-                  max={300}
-                  step={1}
-                  className="bg-slate-800 border-slate-600 w-28 font-mono"
-                  data-testid="sheet-music-tempo"
-                />
+              {/* Tempo / transposition / lyrics (same as before) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="sheet-music-tempo" className="text-slate-400 text-xs">
+                    {t('editor.midiImport.sheetMusic.tempo')}
+                  </Label>
+                  <Input
+                    id="sheet-music-tempo"
+                    type="number"
+                    value={tempo}
+                    onChange={(e) => {
+                      const parsed = parseInt(e.target.value, 10);
+                      setTempo(Number.isNaN(parsed) ? 120 : Math.max(20, Math.min(300, parsed)));
+                    }}
+                    min={20}
+                    max={300}
+                    step={1}
+                    className="bg-slate-800 border-slate-600 w-28 font-mono"
+                    data-testid="sheet-music-tempo"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="sheet-music-transpose" className="text-slate-400 text-xs">
+                    {t('editor.midiImport.sheetMusic.transpose')}
+                  </Label>
+                  <Input
+                    id="sheet-music-transpose"
+                    type="number"
+                    value={transpose}
+                    onChange={(e) => {
+                      const parsed = parseInt(e.target.value, 10);
+                      setTranspose(Number.isNaN(parsed) ? 0 : Math.max(-48, Math.min(48, parsed)));
+                    }}
+                    min={-48}
+                    max={48}
+                    step={1}
+                    className="bg-slate-800 border-slate-600 w-28 font-mono"
+                    data-testid="sheet-music-transpose"
+                  />
+                </div>
               </div>
 
-              {/* Transposition */}
               <div className="space-y-2">
-                <Label htmlFor="sheet-music-transpose" className="text-slate-400 text-xs">
-                  {t('editor.midiImport.sheetMusic.transpose')}
-                </Label>
-                <Input
-                  id="sheet-music-transpose"
-                  type="number"
-                  value={transpose}
-                  onChange={(e) => {
-                    const parsed = parseInt(e.target.value, 10);
-                    setTranspose(Number.isNaN(parsed) ? 0 : Math.max(-48, Math.min(48, parsed)));
-                  }}
-                  min={-48}
-                  max={48}
-                  step={1}
-                  className="bg-slate-800 border-slate-600 w-28 font-mono"
-                  data-testid="sheet-music-transpose"
-                />
-              </div>
-
-              {/* Optional lyrics → sequential syllable assignment */}
-              <div className="space-y-2">
-                <Label htmlFor="sheet-music-lyrics" className="text-slate-400 text-xs flex items-center gap-1.5">
+                <Label
+                  htmlFor="sheet-music-lyrics"
+                  className="text-slate-400 text-xs flex items-center gap-1.5"
+                >
                   <Music4 className="w-3.5 h-3.5 text-purple-400" />
                   {t('editor.midiImport.sheetMusic.lyricsOptional')}
                 </Label>
@@ -935,18 +1152,24 @@ export function SheetMusicDialog({ open, onOpenChange, onImport, hasExistingNote
                   value={lyricsText}
                   onChange={(e) => setLyricsText(e.target.value)}
                   placeholder={t('editor.midiImport.lyricsPlaceholder')}
-                  className="bg-slate-800 border-slate-600 min-h-[100px] font-mono text-sm"
+                  className="bg-slate-800 border-slate-600 min-h-[80px] font-mono text-sm"
                   data-testid="sheet-music-lyrics"
                 />
-                {selectedVoice && selectedVoice.noteCount > 0 && (
-                  <p className="text-xs text-slate-600" data-testid="sheet-music-syllable-info">
-                    {t('editor.midiImport.sheetMusic.syllableAssignment')
-                      .replace('{syllables}', String(syllables.length))
-                      .replace('{notes}', String(selectedVoice.noteCount))}
-                  </p>
-                )}
+                <p className="text-xs text-slate-600" data-testid="sheet-music-syllable-info">
+                  {t('editor.midiImport.sheetMusic.syllableAssignment')
+                    .replace('{syllables}', String(syllables.length))
+                    .replace('{notes}', String(accumulatedNotes.length))}
+                </p>
               </div>
             </>
+          )}
+
+          {/* Ghost hint (always visible once notes exist) */}
+          {accumulatedNotes.length > 0 && (
+            <p className="text-[11px] text-slate-500" data-testid="sheet-music-ghost-hint">
+              <Ghost className="w-3.5 h-3.5 inline-block mr-1 text-purple-400" aria-hidden />
+              {t('editor.midiImport.sheetMusic.ghostHint')}
+            </p>
           )}
 
           {/* Actions */}
@@ -993,15 +1216,27 @@ export function SheetMusicDialog({ open, onOpenChange, onImport, hasExistingNote
                 </Button>
               </div>
             ) : (
-              <Button
-                onClick={handleImportClick}
-                disabled={!canImport}
-                className="bg-gradient-to-r from-cyan-600 to-purple-600 hover:from-cyan-700 hover:to-purple-700 disabled:opacity-50"
-                data-testid="sheet-music-import-button"
-              >
-                <ScanLine className="w-4 h-4" />
-                {t('editor.midiImport.sheetMusic.import')}
-              </Button>
+              <div className="flex items-center gap-2 flex-wrap">
+                <Button
+                  variant="outline"
+                  onClick={emitGhost}
+                  disabled={!canImport}
+                  className="border-purple-500/60 text-purple-300 hover:text-white hover:bg-purple-500/20 disabled:opacity-40"
+                  data-testid="sheet-music-ghost-button"
+                >
+                  <Ghost className="w-4 h-4" />
+                  {t('editor.midiImport.sheetMusic.importGhost')}
+                </Button>
+                <Button
+                  onClick={handleImportClick}
+                  disabled={!canImport}
+                  className="bg-gradient-to-r from-cyan-600 to-purple-600 hover:from-cyan-700 hover:to-purple-700 disabled:opacity-50"
+                  data-testid="sheet-music-import-button"
+                >
+                  <ScanLine className="w-4 h-4" />
+                  {t('editor.midiImport.sheetMusic.importNotes')}
+                </Button>
+              </div>
             )}
           </div>
         </CardContent>
