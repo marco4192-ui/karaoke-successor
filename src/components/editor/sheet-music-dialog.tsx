@@ -150,12 +150,15 @@ interface SheetMusicDialogProps {
   /** True when the song already has notes → inline "replace notes?" confirm. */
   hasExistingNotes: boolean;
   /**
-   * End beat of the song's EXISTING notes (beat grid: beat n at GAP + n·15000/BPM).
-   * When > 0, the ghost notes are APPENDED after the existing notes instead of
-   * starting at beat 0 (user request: existing notes are included in the ghost
-   * placement — the ghost notes continue behind them).
+   * Start beats of the song's EXISTING notes on the editor's beat grid
+   * (beat n at GAP + n·15000/BPM), in singing order (sorted by startTime).
+   * When non-empty, the ghost notes are ALIGNED 1:1 to them (user request):
+   * ghost note i is placed synchronously onto existing note i — the first
+   * ghost note on the first existing note, and so on (NOT appended behind
+   * them). Ghost notes beyond the existing count continue sequentially
+   * behind the last placed ghost note.
    */
-  existingNotesEndBeat?: number;
+  existingNotesStartBeats?: number[];
 }
 
 type PickMode = 'none' | 'start' | 'end';
@@ -166,7 +169,7 @@ export function SheetMusicDialog({
   onImport,
   onImportComparison,
   hasExistingNotes,
-  existingNotesEndBeat = 0,
+  existingNotesStartBeats = [],
 }: SheetMusicDialogProps) {
   const { t } = useTranslation();
 
@@ -600,24 +603,32 @@ export function SheetMusicDialog({
   }, [accumulatedNotes, tempo, transpose, syllables, onImport]);
 
   // ── Step 4b: ghost overlay (comparison notes on the editor beat grid) ──
-  // When the song already has notes, their end beat is included in the
-  // placement (user request): the ghost notes are APPENDED behind the
-  // existing notes instead of starting at beat 0 and overlapping them.
+  // When the song already has notes, the ghost notes are ALIGNED 1:1 to them
+  // (user request): ghost note i is placed synchronously onto existing note
+  // i — the first ghost note on the first existing note, and so on. Ghost
+  // notes beyond the existing count continue sequentially behind the last
+  // placed ghost note (they are NOT appended behind the existing notes).
   const emitGhost = useCallback(() => {
     if (accumulatedNotes.length === 0) return;
-    const offsetBeat = Math.max(0, existingNotesEndBeat);
-    let beat = offsetBeat;
-    const comparison: ComparisonNote[] = accumulatedNotes.map(n => {
+    const starts = existingNotesStartBeats;
+    // Continuation head: beat where the next unaligned ghost note starts
+    // (only relevant once the existing notes are used up).
+    let beat = 0;
+    const comparison: ComparisonNote[] = accumulatedNotes.map((n, i) => {
+      const aligned = starts[i];
+      const noteBeat = Number.isFinite(aligned)
+        ? Math.max(0, Math.round(aligned * 4) / 4)
+        : Math.round(beat * 4) / 4;
       const entry: ComparisonNote = {
-        beat: Math.round(beat * 4) / 4,
+        beat: noteBeat,
         lengthBeats: Math.max(0.25, Math.round(n.beats * 4) / 4),
         pitch: Math.max(0, Math.min(127, n.midi + transpose)),
       };
-      beat += n.beats;
+      beat = noteBeat + n.beats;
       return entry;
     });
     onImportComparison(comparison);
-  }, [accumulatedNotes, transpose, onImportComparison, existingNotesEndBeat]);
+  }, [accumulatedNotes, transpose, onImportComparison, existingNotesStartBeats]);
 
   const handleImportClick = useCallback(() => {
     if (!canImport) return;
@@ -1315,10 +1326,10 @@ export function SheetMusicDialog({
             <p className="text-[11px] text-slate-500" data-testid="sheet-music-ghost-hint">
               <Ghost className="w-3.5 h-3.5 inline-block mr-1 text-purple-400" aria-hidden />
               {t('editor.midiImport.sheetMusic.ghostHint')}
-              {existingNotesEndBeat > 0 && (
+              {existingNotesStartBeats.length > 0 && (
                 <span className="block mt-1 text-purple-300/90">
-                  {t('editor.midiImport.sheetMusic.ghostAppendHint')
-                    .replace('{beat}', String(Math.round(existingNotesEndBeat * 4) / 4))}
+                  {t('editor.midiImport.sheetMusic.ghostAlignHint')
+                    .replace('{beat}', String(existingNotesStartBeats[0]))}
                 </span>
               )}
             </p>

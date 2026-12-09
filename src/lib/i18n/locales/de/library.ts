@@ -666,7 +666,7 @@ editor: {
       recognizeDocument: 'Ganzes Dokument erkennen',
       docProgress: 'Seite {done}/{total}…',
       docHint: 'Erkennt alle Seiten in einem Durchlauf — alle Systeme, ohne Start-/End-Punkte. Vorher Notenschlüssel und Vorzeichen wählen.',
-      ghostAppendHint: 'Vorhandene Noten werden in die Platzierung einbezogen: die Ghost-Noten werden ab Beat {beat} hinter die vorhandenen Noten gesetzt.',
+      ghostAlignHint: 'Vorhandene Noten werden in die Platzierung einbezogen: die Ghost-Noten passen sich ihnen an — Ghost-Note 1 wird synchron zur ersten vorhandenen Note gelegt (Beat {beat}), und so weiter.',
     },
   },
   // Video-Sync-Overlay (schwebendes Overlay im Editor)

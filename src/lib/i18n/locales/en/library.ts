@@ -691,7 +691,7 @@ export const libraryTranslations = {
         recognizeDocument: 'Recognize whole document',
         docProgress: 'Page {done}/{total}…',
         docHint: 'Recognizes every page in one run — all systems, no start/end points. Pick the clef and key signature first.',
-        ghostAppendHint: 'Existing notes are included in the placement: the ghost notes continue after the existing notes from beat {beat}.',
+        ghostAlignHint: 'Existing notes are included in the placement: the ghost notes adapt to them — ghost note 1 is placed synchronously onto the first existing note (beat {beat}), and so on.',
       },
     },
 

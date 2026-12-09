@@ -225,25 +225,23 @@ export function KaraokeEditor({ song: initialSong, onSave, onCancel }: KaraokeEd
   const allNotes = useMemo(() => currentSong.lyrics.flatMap(line => line.notes), [currentSong.lyrics]);
   const selectedNote = useMemo(() => allNotes.find(n => n.id === selectedNoteId), [allNotes, selectedNoteId]);
 
-  // End beat of the EXISTING notes on the editor's beat grid (beat n sits at
-  // GAP + n·15000/BPM). The sheet-music ghost import appends its comparison
-  // notes AFTER this beat when the song already has notes (user request:
-  // existing notes are included in the ghost placement instead of starting at
-  // beat 0 and overlapping them).
-  const existingNotesEndBeat = useMemo(() => {
-    let lastEndMs = 0;
-    for (const line of currentSong.lyrics) {
-      for (const note of line.notes) {
-        lastEndMs = Math.max(lastEndMs, note.startTime + note.duration);
-      }
-    }
-    if (lastEndMs <= 0) return 0;
+  // Start beats of the EXISTING notes on the editor's beat grid (beat n sits
+  // at GAP + n·15000/BPM), in singing order (sorted by startTime). The
+  // sheet-music ghost import ALIGNS its comparison notes 1:1 to them (user
+  // request): ghost note i is placed synchronously onto existing note i —
+  // the first ghost note on the first existing note, and so on. Ghost notes
+  // beyond the existing count continue sequentially behind the last placed
+  // ghost note.
+  const existingNotesStartBeats = useMemo(() => {
     const bpm = Math.max(1, currentSong.bpm ?? 120);
     const gap = currentSong.gap ?? 0;
     const beatMs = 15000 / bpm;
-    // Round UP onto the 1/4-beat grid so the first ghost note never overlaps
-    // the tail of the last existing note.
-    return Math.max(0, Math.ceil(((lastEndMs - gap) / beatMs) * 4) / 4);
+    const startTimes = currentSong.lyrics
+      .flatMap(line => line.notes)
+      .map(n => n.startTime)
+      .sort((a, b) => a - b);
+    // Snap onto the 1/4-beat grid so the ghost overlay sits on grid lines.
+    return startTimes.map(ms => Math.max(0, Math.round(((ms - gap) / beatMs) * 4) / 4));
   }, [currentSong.lyrics, currentSong.bpm, currentSong.gap]);
 
   // MIDI/KAR as the song's music file: preview playback runs through the
@@ -1428,7 +1426,7 @@ export function KaraokeEditor({ song: initialSong, onSave, onCancel }: KaraokeEd
         onImport={handleSheetMusicImport}
         onImportComparison={handleSheetMusicComparison}
         hasExistingNotes={allNotes.length > 0}
-        existingNotesEndBeat={existingNotesEndBeat}
+        existingNotesStartBeats={existingNotesStartBeats}
       />
 
       {/* Cancel confirmation — guard against losing unsaved changes */}
