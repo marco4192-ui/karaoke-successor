@@ -310,6 +310,28 @@ function keyAdjust(letter: number, keySignature: number): number {
   return 0;
 }
 
+/**
+ * Map a notehead y position (working-image px) inside a staff system to a MIDI
+ * pitch — the EXACT same geometry math the recognition uses (half a staff
+ * space = one diatonic step above the top line, plus the key adjustment).
+ *
+ * Used by the manual marker editing in the sheet-music dialog: points the
+ * user adds (empty areas) or promotes (red chord-shadow circles) must land
+ * on the pitch the recognition would have computed for that position.
+ */
+export function headYToMidi(
+  sys: Pick<StaffSystem, 'lineYs' | 'space'>,
+  headY: number,
+  clef: ClefKind,
+  keySignature: number,
+): number {
+  const s = Math.max(1, sys.space);
+  const step = Math.round((sys.lineYs[0] - headY) / (s / 2));
+  const diatonic = TOP_LINE_DIATONIC[clef] + step;
+  const letter = ((diatonic % 7) + 7) % 7;
+  return Math.max(0, Math.min(127, diatonicToMidi(diatonic) + keyAdjust(letter, keySignature)));
+}
+
 // ─── Head candidate detection ────────────────────────────────────────────────
 
 interface HeadCandidate {

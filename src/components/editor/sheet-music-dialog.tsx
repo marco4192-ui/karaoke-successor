@@ -21,7 +21,16 @@
  *      (ComparisonNote[]) in the editor's note lanes to trace along.
  *
  * Multi-page PDFs: recognition results accumulate page by page (reading
- * order); each page's contribution is removable via its chip.
+ * order); each page's contribution is removable via its chip. The staff-row
+ * selection is stored PER PAGE and survives page switches; the whole-
+ * document run considers only the rows marked on each page (pages without
+ * a marking use all their rows).
+ *
+ * Manual post-processing ("Notenerkennung manuell bearbeiten", user
+ * request): clicks on the sheet preview cycle a marker yellow (unsicher) →
+ * green (sicher) → removed; clicking a red chord-shadow circle or an empty
+ * area inside a recognized staff band ADDS a point (pitch = the exact
+ * recognition geometry for that head position).
  *
  * Known v1 limits (stated in the description text): rests are not
  * recognized (timing chains through the notes), per-note accidentals are
@@ -46,7 +55,7 @@ import {
 } from '@/components/ui/select';
 import {
   X, ScanLine, Upload, AlertTriangle, Music4, ChevronLeft, ChevronRight,
-  FileText, Crosshair, Ghost, ListMusic, RotateCcw, Gauge,
+  FileText, Crosshair, Ghost, ListMusic, RotateCcw, Gauge, PenLine,
 } from 'lucide-react';
 import type { Note } from '@/types/game';
 import { parseLyricsToSyllables } from '@/lib/editor/syllable-separator';
@@ -65,6 +74,7 @@ import {
   binarizeForRecognition,
   detectStaffSystems,
   recognizeNotes,
+  headYToMidi,
   type BinaryBitmap,
   type ClefKind,
   type RecognizeResult,
@@ -138,6 +148,13 @@ function guessMimeType(name: string, fallback?: string): string | null {
   return fallback && fallback.startsWith('image/') ? fallback : null;
 }
 
+/** Sort OMR notes into reading order (system order, then left-to-right x) —
+ *  manually added points are inserted at their correct position so the
+ *  timing chain (emitImport accumulates beats in list order) stays right. */
+function sortNotesInReadingOrder(notes: OmrNote[]): OmrNote[] {
+  return [...notes].sort((a, b) => a.systemOffset - b.systemOffset || a.x - b.x);
+}
+
 // ─── Dialog ─────────────────────────────────────────────────────────────
 
 interface SheetMusicDialogProps {
@@ -185,7 +202,20 @@ export function SheetMusicDialog({
   const [isRecognizing, setIsRecognizing] = useState(false);
   const [analysis, setAnalysis] = useState<SheetAnalysis | null>(null);
   const [working, setWorking] = useState<WorkingBitmap | null>(null);
-  const [selectedSystems, setSelectedSystems] = useState<number[]>([]);
+  // ── Per-page staff-row selection (user request): the rows to import are
+  //    stored PER PAGE (key = page index, plain images = 0) and SURVIVE page
+  //    switches — mark rows 1, 3, 6 on page 1, switch to page 2, mark 1, 3,
+  //    6, 9 there, switch back: both selections are still in place.
+  const [selectedSystemsByPage, setSelectedSystemsByPage] = useState<Map<number, number[]>>(new Map());
+  // ── Manual recognition post-processing (user request): toggled via the
+  //    "Notenerkennung manuell bearbeiten" button. Marker cycle on the
+  //    preview: yellow (unsicher) → click = green (sicher) → click =
+  //    removed; red chord-shadow circles / empty areas → click = add point.
+  const [manualEdit, setManualEdit] = useState(false);
+  /** Per page: the system indices each recognition run actually used, in
+   *  run order — maps a staff band to the result's systemOffset when the
+   *  user inserts a dot manually. */
+  const [recognizedSystemsByPage, setRecognizedSystemsByPage] = useState<Map<number, number[]>>(new Map());
   const [pickMode, setPickMode] = useState<PickMode>('none');
   const [startX, setStartX] = useState<number | null>(null);
   const [endX, setEndX] = useState<number | null>(null);
@@ -217,6 +247,13 @@ export function SheetMusicDialog({
 
   /** Page key for the results map (plain image = single "page" 0). */
   const pageKey = pdfPages ? currentPageIndex : 0;
+
+  /** Rows selected on the CURRENT page — derived from the persistent map
+   *  (source of truth = selectedSystemsByPage, never reset on page switch). */
+  const selectedSystems = useMemo(
+    () => selectedSystemsByPage.get(pageKey) ?? [],
+    [selectedSystemsByPage, pageKey],
+  );
 
   // Parsed syllables for the optional sequential assignment (same UX as MIDI)
   const syllables = useMemo(() => {
@@ -252,6 +289,11 @@ export function SheetMusicDialog({
     () => [...selectedSystems].sort((a, b) => a - b),
     [selectedSystems],
   );
+  /** Any page with marked rows? (drives the whole-document selection hint) */
+  const hasAnyRowMarks = useMemo(
+    () => [...selectedSystemsByPage.values()].some(sel => sel.length > 0),
+    [selectedSystemsByPage],
+  );
 
   const canAnalyzeLines = !!image?.dataUrl && !isAnalyzing && !isRenderingPdf;
   const canRecognize =
@@ -263,7 +305,8 @@ export function SheetMusicDialog({
   const resetRecognitionState = useCallback(() => {
     setAnalysis(null);
     setWorking(null);
-    setSelectedSystems([]);
+    // NOTE: the per-page ROW SELECTION intentionally survives page switches
+    // and re-analyses (user request) — it lives in selectedSystemsByPage.
     setPickMode('none');
     setStartX(null);
     setEndX(null);
@@ -273,6 +316,9 @@ export function SheetMusicDialog({
     resetRecognitionState();
     setPageResults(new Map());
     setPageAnalyses(new Map());
+    setRecognizedSystemsByPage(new Map());
+    setSelectedSystemsByPage(new Map());
+    setManualEdit(false);
     setDocProgress(null);
     setConfirmReplace(false);
     setError(null);
@@ -378,7 +424,8 @@ export function SheetMusicDialog({
     }
   }, [t, loadPdf, resetAll]);
 
-  /** Switch the visible PDF page — analysis state resets, results stay. */
+  /** Switch the visible PDF page — analysis state resets; results AND the
+   *  page's marked staff rows stay (persistent per-page selection). */
   const goToPage = useCallback((index: number) => {
     if (!pdfPages) return;
     const clamped = Math.max(0, Math.min(pdfPages.length - 1, index));
@@ -418,7 +465,18 @@ export function SheetMusicDialog({
         next.set(pageKey, sheet);
         return next;
       });
-      setSelectedSystems([]);
+      // Keep the page's persistent row selection, but drop indices that no
+      // longer exist after the re-analysis (defensive — the same input
+      // normally re-detects the same systems).
+      setSelectedSystemsByPage(prev => {
+        const cur = prev.get(pageKey);
+        if (!cur || cur.length === 0) return prev;
+        const valid = cur.filter(i => sheet.systems.some(s => s.index === i));
+        if (valid.length === cur.length) return prev;
+        const next = new Map(prev);
+        next.set(pageKey, valid);
+        return next;
+      });
       setStartX(null);
       setEndX(null);
       setPickMode('none');
@@ -443,13 +501,152 @@ export function SheetMusicDialog({
     }
   }, [image, isAnalyzing, isRenderingPdf, t, pageKey]);
 
-  // ── Click on the sheet preview: pick start/end point or toggle a system ──
+  // ── Manual recognition post-processing (user request) ──
+  // Marker cycle on the current page's result: yellow (unsicher) → click =
+  // green (sicher); green → click = removed. Clicking a RED chord-shadow
+  // circle or an EMPTY area inside a recognized staff band ADDS a point
+  // (pitch = the exact recognition geometry for that head position).
+  const mutateCurrentPageResult = useCallback(
+    (fn: (prev: RecognizeResult) => RecognizeResult) => {
+      setPageResults(prev => {
+        const cur = prev.get(pageKey);
+        if (!cur) return prev;
+        const next = new Map(prev);
+        next.set(pageKey, fn(cur));
+        return next;
+      });
+    },
+    [pageKey],
+  );
+
+  /** systemOffset (index into the recognition run's system list) of a page
+   *  system — derived from the run's recorded system order. */
+  const systemOffsetFor = useCallback(
+    (sysIndex: number): number => {
+      const run = recognizedSystemsByPage.get(pageKey);
+      if (run && run.length > 0) return run.filter(i => i < sysIndex).length;
+      // No run recorded (defensive) — fall back to the page order
+      // (system indices are 1-based in reading order).
+      return Math.max(0, sysIndex - 1);
+    },
+    [recognizedSystemsByPage, pageKey],
+  );
+
+  const handleManualEditClick = useCallback(
+    (x: number, y: number) => {
+      const result = pageResults.get(pageKey);
+      if (!result) return;
+      const space = Math.max(6, result.space || analysis?.systems[0]?.space || 12);
+      const hitRadius = Math.max(10, space * 0.9);
+
+      // 1) Nearest recognized note within the hit radius → marker cycle.
+      let noteIdx = -1;
+      let noteDist = Number.POSITIVE_INFINITY;
+      result.notes.forEach((n, i) => {
+        const d = Math.hypot(n.x - x, n.y - y);
+        if (d < noteDist) {
+          noteDist = d;
+          noteIdx = i;
+        }
+      });
+      if (noteIdx >= 0 && noteDist <= hitRadius) {
+        mutateCurrentPageResult(prev => {
+          const notes = [...prev.notes];
+          const hit = notes[noteIdx];
+          if (hit.lowConfidence) {
+            // yellow (unsicher) → green (sicher)
+            notes[noteIdx] = { ...hit, lowConfidence: false };
+          } else {
+            // green (sicher) → removed
+            notes.splice(noteIdx, 1);
+          }
+          return { ...prev, notes };
+        });
+        return;
+      }
+
+      // 2) Nearest RED chord-shadow circle within the hit radius → promote
+      //    the skipped chord note to a real point.
+      let shadowIdx = -1;
+      let shadowDist = Number.POSITIVE_INFINITY;
+      result.chordShadows.forEach((c, i) => {
+        const d = Math.hypot(c.x - x, c.y - y);
+        if (d < shadowDist) {
+          shadowDist = d;
+          shadowIdx = i;
+        }
+      });
+      if (shadowIdx >= 0 && shadowDist <= hitRadius) {
+        const shadow = result.chordShadows[shadowIdx];
+        const sys = analysis?.systems.find(
+          s => shadow.y >= s.bandTop && shadow.y <= s.bandBottom,
+        );
+        if (!sys) return;
+        const offset = systemOffsetFor(sys.index);
+        // Chord note: same duration as the chord's main note (same x slot).
+        const main = result.notes.find(
+          n => n.systemOffset === offset && Math.abs(n.x - shadow.x) < 0.6 * sys.space,
+        );
+        const added: OmrNote = {
+          midi: headYToMidi(sys, shadow.y, clef, keySignature),
+          beats: Math.max(0.25, main ? main.beats : 1),
+          x: shadow.x,
+          y: shadow.y,
+          systemOffset: offset,
+          filled: true,
+          hasStem: true,
+          flagOrBeamCount: 0,
+          dotted: false,
+          lowConfidence: false,
+        };
+        mutateCurrentPageResult(prev => ({
+          ...prev,
+          notes: sortNotesInReadingOrder([...prev.notes, added]),
+          chordShadows: prev.chordShadows.filter((_, i) => i !== shadowIdx),
+        }));
+        return;
+      }
+
+      // 3) Empty area inside a recognized staff band → add a point.
+      const sys = analysis?.systems.find(
+        s => y >= s.bandTop && y <= s.bandBottom,
+      );
+      if (!sys) return;
+      const added: OmrNote = {
+        midi: headYToMidi(sys, y, clef, keySignature),
+        beats: 1,
+        x,
+        y,
+        systemOffset: systemOffsetFor(sys.index),
+        filled: true,
+        hasStem: true,
+        flagOrBeamCount: 0,
+        dotted: false,
+        lowConfidence: false,
+      };
+      mutateCurrentPageResult(prev => ({
+        ...prev,
+        notes: sortNotesInReadingOrder([...prev.notes, added]),
+      }));
+    },
+    [pageResults, pageKey, analysis, clef, keySignature, systemOffsetFor, mutateCurrentPageResult],
+  );
+
+  // ── Click on the sheet preview: manual marker editing, start/end point
+  //    picking, or toggling a staff-row selection (per page, persistent) ──
   const handleOverlayClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
       if (!analysis || analysis.systems.length === 0) return;
       const rect = e.currentTarget.getBoundingClientRect();
       const x = ((e.clientX - rect.left) / rect.width) * analysis.width;
       const y = ((e.clientY - rect.top) / rect.height) * analysis.height;
+
+      // Manual post-processing takes precedence over band toggles and
+      // start/end picking — the clicks target the marker dots here.
+      if (manualEdit) {
+        handleManualEditClick(x, y);
+        return;
+      }
 
       if (pickMode === 'start') {
         setStartX(Math.max(0, Math.min(analysis.width - 1, x)));
@@ -461,16 +658,23 @@ export function SheetMusicDialog({
         setPickMode('none');
         return;
       }
-      // Toggle the system whose band contains the click.
+      // Toggle the system whose band contains the click — in the page's
+      // persistent selection map.
       const hit = analysis.systems.find(sys => y >= sys.bandTop && y <= sys.bandBottom);
       if (!hit) return;
-      setSelectedSystems(prev =>
-        prev.includes(hit.index)
-          ? prev.filter(i => i !== hit.index)
-          : [...prev, hit.index],
-      );
+      setSelectedSystemsByPage(prev => {
+        const cur = prev.get(pageKey) ?? [];
+        const next = new Map(prev);
+        next.set(
+          pageKey,
+          cur.includes(hit.index)
+            ? cur.filter(i => i !== hit.index)
+            : [...cur, hit.index],
+        );
+        return next;
+      });
     },
-    [analysis, pickMode],
+    [analysis, pickMode, manualEdit, pageKey, handleManualEditClick],
   );
 
   // ── Step 3: deterministic note recognition ──
@@ -498,6 +702,13 @@ export function SheetMusicDialog({
         next.set(pageKey, result);
         return next;
       });
+      // Record the systems this run used — manual dot insertions map staff
+      // bands to the result's systemOffset through this list.
+      setRecognizedSystemsByPage(prev => {
+        const next = new Map(prev);
+        next.set(pageKey, selectedSystemsSorted);
+        return next;
+      });
     } catch (err) {
       // eslint-disable-next-line no-console
       console.error('[SheetMusic] Note recognition failed:', err);
@@ -523,6 +734,7 @@ export function SheetMusicDialog({
     try {
       const nextResults = new Map(pageResults);
       const nextAnalyses = new Map(pageAnalyses);
+      const nextRecognized = new Map(recognizedSystemsByPage);
       let pagesWithNotes = 0;
       for (let index = 0; index < pdfPages.length; index++) {
         const page = pdfPages[index];
@@ -531,15 +743,26 @@ export function SheetMusicDialog({
         const sheet = detectStaffSystems(bitmap);
         if (sheet.systems.length > 0) {
           nextAnalyses.set(index, sheet);
-          const result = recognizeNotes(bitmap, {
-            systems: sheet.systems,
-            startX: null,
-            endX: null,
-            clef,
-            keySignature,
-          });
-          nextResults.set(index, result);
-          if (result.notes.length > 0) pagesWithNotes++;
+          // User request: only the rows MARKED on this page are considered for
+          // the import — pages without a marking keep the previous "all
+          // systems" behaviour.
+          const marked = selectedSystemsByPage.get(index);
+          const systemsForPage =
+            marked && marked.length > 0
+              ? sheet.systems.filter(sys => marked.includes(sys.index))
+              : sheet.systems;
+          if (systemsForPage.length > 0) {
+            const result = recognizeNotes(bitmap, {
+              systems: systemsForPage,
+              startX: null,
+              endX: null,
+              clef,
+              keySignature,
+            });
+            nextResults.set(index, result);
+            nextRecognized.set(index, systemsForPage.map(s => s.index));
+            if (result.notes.length > 0) pagesWithNotes++;
+          }
         }
         setDocProgress({ done: index + 1, total: pdfPages.length });
         // Yield to the event loop between pages so the progress can paint.
@@ -547,6 +770,7 @@ export function SheetMusicDialog({
       }
       setPageResults(nextResults);
       setPageAnalyses(nextAnalyses);
+      setRecognizedSystemsByPage(nextRecognized);
       // Jump to the LAST page so the user sees how the document ends; the
       // cached analysis makes its bands + note dots render instantly.
       const last = pdfPages.length - 1;
@@ -569,7 +793,7 @@ export function SheetMusicDialog({
       setIsRecognizing(false);
       setDocProgress(null);
     }
-  }, [pdfPages, isRecognizing, isAnalyzing, pageResults, pageAnalyses, clef, keySignature, pdfFileName, resetRecognitionState, t]);
+  }, [pdfPages, isRecognizing, isAnalyzing, pageResults, pageAnalyses, recognizedSystemsByPage, selectedSystemsByPage, clef, keySignature, pdfFileName, resetRecognitionState, t]);
 
   // ── Step 4a: build final notes + emit via the MIDI import contract ──
   const emitImport = useCallback(() => {
@@ -782,7 +1006,9 @@ export function SheetMusicDialog({
                       <div
                         className={cn(
                           'absolute inset-0',
-                          pickMode !== 'none' ? 'cursor-crosshair' : 'cursor-pointer',
+                          manualEdit || pickMode !== 'none'
+                            ? 'cursor-crosshair'
+                            : 'cursor-pointer',
                         )}
                         onClick={handleOverlayClick}
                         data-testid="sheet-music-click-layer"
@@ -798,6 +1024,9 @@ export function SheetMusicDialog({
                               key={sys.index}
                               className={cn(
                                 'absolute left-0 right-0 rounded-sm border transition-colors',
+                                // In manual edit mode the bands step back —
+                                // the marker dots are the click targets.
+                                manualEdit && 'opacity-30',
                                 selected
                                   ? 'bg-cyan-500/20 border-cyan-400/70'
                                   : 'bg-white/[0.03] border-slate-500/40 hover:bg-white/[0.07]',
@@ -844,12 +1073,17 @@ export function SheetMusicDialog({
                             </span>
                           </div>
                         )}
-                        {/* Recognized note dots (current page only) */}
+                        {/* Recognized note dots (current page only) — in manual
+                            edit mode they grow into hover-highlighted click
+                            targets (yellow = unsicher, green = sicher). */}
                         {currentPageResult?.notes.map((n, i) => (
                           <span
                             key={`dot-${i}`}
                             className={cn(
-                              'absolute w-2.5 h-2.5 rounded-full -translate-x-1/2 -translate-y-1/2 ring-1 ring-slate-900/80',
+                              'absolute rounded-full -translate-x-1/2 -translate-y-1/2 ring-1 ring-slate-900/80',
+                              manualEdit
+                                ? 'w-4 h-4 z-10 cursor-pointer transition-transform hover:scale-125 hover:ring-2 hover:ring-white/90'
+                                : 'w-2.5 h-2.5',
                               n.lowConfidence
                                 ? 'bg-amber-400'
                                 : 'bg-emerald-400',
@@ -865,7 +1099,12 @@ export function SheetMusicDialog({
                         {currentPageResult?.chordShadows.map((c, i) => (
                           <span
                             key={`shadow-${i}`}
-                            className="absolute w-2.5 h-2.5 rounded-full border border-rose-400 bg-rose-400/20 -translate-x-1/2 -translate-y-1/2"
+                            className={cn(
+                              'absolute rounded-full border border-rose-400 bg-rose-400/20 -translate-x-1/2 -translate-y-1/2',
+                              manualEdit
+                                ? 'w-4 h-4 z-10 cursor-pointer transition-transform hover:scale-125 hover:bg-rose-400/50'
+                                : 'w-2.5 h-2.5',
+                            )}
                             style={{
                               left: `${(c.x / analysis.width) * 100}%`,
                               top: `${(c.y / analysis.height) * 100}%`,
@@ -937,7 +1176,9 @@ export function SheetMusicDialog({
                   role="tablist"
                   aria-label={t('editor.midiImport.sheetMusic.pdfPages')}
                 >
-                  {pdfPages.map((page, index) => (
+                  {pdfPages.map((page, index) => {
+                    const markedRows = selectedSystemsByPage.get(index) ?? [];
+                    return (
                     <button
                       key={page.pageNumber}
                       type="button"
@@ -962,11 +1203,25 @@ export function SheetMusicDialog({
                         className="h-16 w-auto object-contain bg-white pointer-events-none"
                         loading="lazy"
                       />
+                      {/* Marked rows badge — makes the persistent per-page
+                          selection visible at a glance while browsing. */}
+                      {markedRows.length > 0 && (
+                        <span
+                          className="absolute top-0.5 left-0.5 bg-cyan-500 text-white text-[9px] font-mono font-bold px-1 rounded-sm shadow"
+                          data-testid={`sheet-music-pdf-thumb-selection-${index + 1}`}
+                          title={sm('pageSelectionChip')
+                            .replace('{page}', String(index + 1))
+                            .replace('{count}', String(markedRows.length))}
+                        >
+                          {markedRows.length}
+                        </span>
+                      )}
                       <span className="absolute bottom-0 right-0 bg-black/70 text-white text-[9px] font-mono px-1 rounded-tl">
                         {page.pageNumber}
                       </span>
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 {/* Whole-document recognition (user request) — every page in
@@ -997,6 +1252,14 @@ export function SheetMusicDialog({
                   <span className="text-[10px] text-slate-500">
                     {t('editor.midiImport.sheetMusic.docHint')}
                   </span>
+                  {hasAnyRowMarks && (
+                    <span
+                      className="text-[10px] text-cyan-300/80"
+                      data-testid="sheet-music-doc-selection-hint"
+                    >
+                      {sm('docSelectionHint')}
+                    </span>
+                  )}
                 </div>
               </div>
             )}
@@ -1093,6 +1356,14 @@ export function SheetMusicDialog({
                     <span className="text-rose-300">
                       {' '}
                       {t('editor.midiImport.sheetMusic.endPointHint')}
+                    </span>
+                  )}
+                  {pdfPages && pdfPages.length > 1 && (
+                    <span
+                      className="block mt-1 text-cyan-300/70"
+                      data-testid="sheet-music-selection-persistent-hint"
+                    >
+                      {sm('selectionPersistentHint')}
                     </span>
                   )}
                 </p>
@@ -1195,7 +1466,38 @@ export function SheetMusicDialog({
                     <RotateCcw className="w-3.5 h-3.5" />
                     {t('editor.midiImport.sheetMusic.clearResults')}
                   </Button>
+                  {/* Manual post-processing toggle (user request) — cycles
+                      markers on the CURRENT page's result and adds points. */}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setManualEdit(prev => !prev)}
+                    disabled={!currentPageResult || busy}
+                    aria-pressed={manualEdit}
+                    className={cn(
+                      'h-7 whitespace-nowrap',
+                      manualEdit
+                        ? 'text-amber-200 bg-amber-500/20 border border-amber-400/60'
+                        : 'text-slate-400 hover:text-white',
+                    )}
+                    data-testid="sheet-music-manual-edit"
+                  >
+                    <PenLine className="w-3.5 h-3.5" />
+                    {sm('manualEditButton')}
+                  </Button>
                 </div>
+
+                {/* Manual edit hint — the marker cycle legend (visible while
+                    the mode is active, applies to the current page's dots). */}
+                {manualEdit && (
+                  <div
+                    className="flex items-start gap-2 bg-amber-500/10 border border-amber-500/40 rounded-lg p-2.5 text-[11px] text-amber-200/90"
+                    data-testid="sheet-music-manual-edit-hint"
+                  >
+                    <PenLine className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden />
+                    <span>{sm('manualEditHint')}</span>
+                  </div>
+                )}
 
                 {/* Per-page chips (multi-page accumulation) */}
                 {[...pageResults.keys()].sort((a, b) => a - b).length > 1 && (

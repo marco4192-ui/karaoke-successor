@@ -630,8 +630,8 @@ export const libraryTranslations = {
       cancel: 'Cancel',
       comparisonButton: 'MIDI Compare',
       comparisonHint: 'Load a MIDI/KAR file as a non-interactive comparison overlay on the note lanes',
-      comparisonLegend: 'MIDI/KAR reference',
-      comparisonClear: 'Remove reference',
+      comparisonLegend: 'Overlay notes',
+      comparisonClear: 'Remove overlay notes',
       parseError: 'Could not read the MIDI file.',
       noTracks: 'No note tracks found in this file.',
       // Sheet music recognition (5) — analyze an image or PDF via AI (VLM)
@@ -692,6 +692,12 @@ export const libraryTranslations = {
         docProgress: 'Page {done}/{total}…',
         docHint: 'Recognizes every page in one run — all systems, no start/end points. Pick the clef and key signature first.',
         ghostAlignHint: 'Existing notes are included in the placement: the ghost notes adapt to them — ghost note 1 is placed synchronously onto the first existing note (beat {beat}), and so on.',
+        // Manual recognition post-processing + persistent row selection (user feedback)
+        manualEditButton: 'Edit note recognition manually',
+        manualEditHint: 'Click a yellow marker (uncertain) → green (certain), another click → remove the marker. Click red circles or empty areas → add a point.',
+        selectionPersistentHint: 'The staff-row marking applies per page and survives page switches.',
+        docSelectionHint: 'Only the rows marked per page are imported — pages without a marking use all their rows.',
+        pageSelectionChip: 'Page {page}: {count} marked staff rows',
       },
     },
 

@@ -23,6 +23,7 @@ import type { BinaryBitmap, RecognizeOptions, RecognizeResult, SheetAnalysis } f
 
 export type { BinaryBitmap, ClefKind, RecognizeOptions, RecognizeResult, SheetAnalysis, StaffSystem, OmrNote } from './types';
 export { detectStaffSystems } from './staff-detect';
+export { headYToMidi } from './notes-detect';
 
 /** Working images wider than this are downscaled (speed + memory guard). */
 export const MAX_WORKING_WIDTH = 2200;

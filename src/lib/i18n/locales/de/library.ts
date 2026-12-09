@@ -605,8 +605,8 @@ editor: {
     cancel: 'Abbrechen',
     comparisonButton: 'MIDI-Abgleich',
     comparisonHint: 'MIDI/KAR-Datei als nicht-interaktives Vergleichs-Overlay über die Notenspur legen',
-    comparisonLegend: 'MIDI/KAR-Referenz',
-    comparisonClear: 'Referenz entfernen',
+    comparisonLegend: 'Overlay-Noten',
+    comparisonClear: 'Overlay-Noten entfernen',
     parseError: 'MIDI-Datei konnte nicht gelesen werden.',
     noTracks: 'Keine Noten-Tracks in dieser Datei gefunden.',
     // Notenblatt-Erkennung (5) — Bild/PDF per KI (VLM) analysieren
@@ -667,6 +667,12 @@ editor: {
       docProgress: 'Seite {done}/{total}…',
       docHint: 'Erkennt alle Seiten in einem Durchlauf — alle Systeme, ohne Start-/End-Punkte. Vorher Notenschlüssel und Vorzeichen wählen.',
       ghostAlignHint: 'Vorhandene Noten werden in die Platzierung einbezogen: die Ghost-Noten passen sich ihnen an — Ghost-Note 1 wird synchron zur ersten vorhandenen Note gelegt (Beat {beat}), und so weiter.',
+      // Manuelle Nachbearbeitung der Erkennung + persistente Reihen-Auswahl (User-Feedback)
+      manualEditButton: 'Notenerkennung manuell bearbeiten',
+      manualEditHint: 'Klick auf gelben Marker (unsicher) → grün (sicher), weiterer Klick → Marker entfernen. Klick auf rote Kreise oder leere Bereiche → Punkt hinzufügen.',
+      selectionPersistentHint: 'Die Notenreihen-Markierung gilt pro Seite und bleibt beim Seitenwechsel erhalten.',
+      docSelectionHint: 'Importiert werden nur die pro Seite markierten Notenreihen — Seiten ohne Markierung übernehmen alle Reihen.',
+      pageSelectionChip: 'Seite {page}: {count} Notenreihen markiert',
     },
   },
   // Video-Sync-Overlay (schwebendes Overlay im Editor)
