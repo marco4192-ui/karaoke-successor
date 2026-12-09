@@ -688,6 +688,10 @@ export const libraryTranslations = {
         pdfPageCap: 'max. {max} pages',
         pdfPageCapHint: 'To keep processing time in check, at most 12 pages per PDF are rendered.',
         syllableAssignment: '{syllables} syllables for {notes} notes',
+        recognizeDocument: 'Recognize whole document',
+        docProgress: 'Page {done}/{total}…',
+        docHint: 'Recognizes every page in one run — all systems, no start/end points. Pick the clef and key signature first.',
+        ghostAppendHint: 'Existing notes are included in the placement: the ghost notes continue after the existing notes from beat {beat}.',
       },
     },
 

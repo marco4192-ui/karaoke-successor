@@ -621,7 +621,9 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopResult {
       if (audioRef.current && audioRef.current.readyState >= 2) {
         elapsedAtPause = audioRef.current.currentTime * 1000;
       } else if (videoRef.current && videoRef.current.readyState >= 2 && effectiveSong?.hasEmbeddedAudio) {
-        elapsedAtPause = videoRef.current.currentTime * 1000;
+        // Video-GAP fix: same clock correction as computeGameElapsedMs —
+        // song time = video time + videoGap (embedded-audio karaoke videos).
+        elapsedAtPause = videoRef.current.currentTime * 1000 + (effectiveSong?.videoGap || 0);
       } else {
         // Wall-clock fallback
         elapsedAtPause = (Date.now() - startTimeRef.current) + startPositionMs;

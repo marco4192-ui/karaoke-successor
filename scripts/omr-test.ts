@@ -18,7 +18,12 @@ const data = new Uint8ClampedArray(W * H * 4).fill(255);
 const px = (x: number, y: number) => {
   if (x < 0 || y < 0 || x >= W || y >= H) return;
   const p = (y * W + x) * 4;
-  data[p] = 30; data[p + 1] = 30; data[p + 2] = 30; data[p + 3] = 255;
+  // Row-constant ink values 70..94 (like homogeneous scan rows): the Otsu
+  // tie-break (threshold = top populated bin) drops only that bin — an X-varying
+  // pattern would punch 1px holes into the staff lines and fragment every
+  // horizontal run below minRun (staff detection then finds 0 systems).
+  const v = 70 + (Math.round(y) % 25);
+  data[p] = v; data[p + 1] = v; data[p + 2] = v; data[p + 3] = 255;
 };
 const fillEllipse = (cx: number, cy: number, rx: number, ry: number) => {
   for (let y = Math.floor(cy - ry); y <= cy + ry; y++)

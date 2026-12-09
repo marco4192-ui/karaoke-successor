@@ -62,6 +62,20 @@ export function invalidateLibrarySnapshot(): void {
   librarySnapshot = null;
 }
 
+/**
+ * Editor-save staleness fix (Video-GAP user report): after updateSong /
+ * updateSongs / upsertSong the combined in-memory caches were dropped but the
+ * R41 SNAPSHOT was not — getAllSongsAsync() kept serving the STALE snapshot
+ * (old videoGap/bpm/gap), so a freshly saved song still started karaoke with
+ * the old values until some unrelated library mutation bumped the version.
+ * Every targeted mutation must also invalidate the snapshot + version, which
+ * effectively re-reads exactly the changed song records (not a whole rescan).
+ */
+function invalidateSnapshotForMutation(): void {
+  bumpLibraryVersion();
+  librarySnapshot = null;
+}
+
 // Scan lock: prevents loadCustomSongsFromStorage from overwriting cache
 // while a Settings scan is in progress (avoids race condition).
 // Uses a Promise-based lock instead of a boolean for thread safety.
@@ -491,6 +505,7 @@ export function updateSong(songId: string, updates: Partial<Song>): void {
     customSongs[index] = { ...customSongs[index], ...updates };
     saveCustomSongs(customSongs);
     songCache = null;
+    invalidateSnapshotForMutation();
   }
 }
 
@@ -514,6 +529,7 @@ export function updateSongs(entries: ReadonlyArray<{ songId: string; updates: Pa
   if (changed) {
     saveCustomSongs(customSongs);
     songCache = null;
+    invalidateSnapshotForMutation();
   }
 }
 
@@ -602,6 +618,7 @@ export async function upsertSong(song: Song): Promise<void> {
   }
   saveCustomSongs(customSongs);
   songCache = null;
+  invalidateSnapshotForMutation();
 }
 
 // Get unique genres

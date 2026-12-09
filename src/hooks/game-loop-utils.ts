@@ -102,8 +102,13 @@ export function computeGameElapsedMs(params: ComputeElapsedParams): number {
   }
 
   // Priority: browser video element (embedded audio)
+  // Video-GAP fix: the video was seeked to (songStart − videoGap) by
+  // playSongMedia, so the clock must add videoGap back — songTime =
+  // videoTime + videoGap. This mirrors the platform players (toSongTimeMs)
+  // and the editor's video-sync overlay. Without it the saved GAP correction
+  // was missing for karaoke videos with embedded audio.
   if (song.hasEmbeddedAudio && videoRef.current && !videoRef.current.paused && videoRef.current.readyState >= 2) {
-    return videoRef.current.currentTime * 1000;
+    return videoRef.current.currentTime * 1000 + (song.videoGap || 0);
   }
 
   // Fallback: wall-clock timing

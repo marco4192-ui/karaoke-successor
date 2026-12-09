@@ -98,7 +98,13 @@ export async function playSongMedia(params: PlayMediaParams): Promise<void> {
       if (videoRef.current.src !== currentVideoUrl) {
         videoRef.current.src = currentVideoUrl;
       }
-      videoRef.current.currentTime = startPosition;
+      // Video-GAP fix: like every platform player and the muted background
+      // video below, the video position is the song position MINUS videoGap
+      // (videoTime = songTime − videoGap). Without this the GAP correction
+      // saved in the editor was missing when the karaoke video itself is the
+      // media (embedded audio) — the video ran at the raw song position.
+      const videoGapSeconds = (song.videoGap || 0) / 1000;
+      videoRef.current.currentTime = Math.max(0, startPosition - videoGapSeconds);
 
       try {
         videoRef.current.muted = false;

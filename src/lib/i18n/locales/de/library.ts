@@ -663,6 +663,10 @@ editor: {
       pdfPageCap: 'max. {max} Seiten',
       pdfPageCapHint: 'Aus Gründen der Verarbeitungszeit werden maximal 12 Seiten pro PDF gerendert.',
       syllableAssignment: '{syllables} Silben für {notes} Noten',
+      recognizeDocument: 'Ganzes Dokument erkennen',
+      docProgress: 'Seite {done}/{total}…',
+      docHint: 'Erkennt alle Seiten in einem Durchlauf — alle Systeme, ohne Start-/End-Punkte. Vorher Notenschlüssel und Vorzeichen wählen.',
+      ghostAppendHint: 'Vorhandene Noten werden in die Platzierung einbezogen: die Ghost-Noten werden ab Beat {beat} hinter die vorhandenen Noten gesetzt.',
     },
   },
   // Video-Sync-Overlay (schwebendes Overlay im Editor)

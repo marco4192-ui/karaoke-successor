@@ -149,6 +149,13 @@ interface SheetMusicDialogProps {
   onImportComparison: (_notes: ComparisonNote[]) => void;
   /** True when the song already has notes → inline "replace notes?" confirm. */
   hasExistingNotes: boolean;
+  /**
+   * End beat of the song's EXISTING notes (beat grid: beat n at GAP + n·15000/BPM).
+   * When > 0, the ghost notes are APPENDED after the existing notes instead of
+   * starting at beat 0 (user request: existing notes are included in the ghost
+   * placement — the ghost notes continue behind them).
+   */
+  existingNotesEndBeat?: number;
 }
 
 type PickMode = 'none' | 'start' | 'end';
@@ -159,6 +166,7 @@ export function SheetMusicDialog({
   onImport,
   onImportComparison,
   hasExistingNotes,
+  existingNotesEndBeat = 0,
 }: SheetMusicDialogProps) {
   const { t } = useTranslation();
 
@@ -182,6 +190,14 @@ export function SheetMusicDialog({
   const [keySignature, setKeySignature] = useState(0);
   /** Recognition results per page (PDF) — key 0 for plain images. */
   const [pageResults, setPageResults] = useState<Map<number, RecognizeResult>>(new Map());
+  /**
+   * Cached per-page staff analyses (PDF) — the whole-document run and page
+   * browsing can show bands + note dots WITHOUT re-running the pipeline.
+   * Key 0 for plain images. Small objects only (line positions), no bitmaps.
+   */
+  const [pageAnalyses, setPageAnalyses] = useState<Map<number, SheetAnalysis>>(new Map());
+  /** Whole-document recognition progress (pages done / total), null when idle. */
+  const [docProgress, setDocProgress] = useState<{ done: number; total: number } | null>(null);
 
   const [tempo, setTempo] = useState(120);
   const [transpose, setTranspose] = useState(0);
@@ -253,6 +269,8 @@ export function SheetMusicDialog({
   const resetAll = useCallback(() => {
     resetRecognitionState();
     setPageResults(new Map());
+    setPageAnalyses(new Map());
+    setDocProgress(null);
     setConfirmReplace(false);
     setError(null);
   }, [resetRecognitionState]);
@@ -368,7 +386,13 @@ export function SheetMusicDialog({
       dataUrl: pdfPages[clamped].dataUrl,
       fileName: `${pdfFileName ?? 'PDF'} (S. ${clamped + 1}/${pdfPages.length})`,
     });
-  }, [pdfPages, currentPageIndex, pdfFileName, resetRecognitionState]);
+    // Restore the cached analysis for this page (whole-document run or an
+    // earlier manual analysis) so bands + note dots display instantly.
+    // `working` is NOT restored (memory) — re-running "Notenlinien analysieren"
+    // rebuilds it for another manual recognition.
+    const cached = pageAnalyses.get(clamped);
+    if (cached && cached.systems.length > 0) setAnalysis(cached);
+  }, [pdfPages, currentPageIndex, pdfFileName, resetRecognitionState, pageAnalyses]);
 
   // ── Step 2: staff line analysis (deterministic, client-side) ──
   const handleAnalyzeLines = useCallback(async () => {
@@ -384,6 +408,13 @@ export function SheetMusicDialog({
       const sheet = detectStaffSystems(bitmap);
       setWorking({ bitmap, width: workingImage.width, height: workingImage.height });
       setAnalysis(sheet);
+      // Cache the per-page analysis so browsing back to this page (or the
+      // whole-document run) can display bands + dots without re-running it.
+      setPageAnalyses(prev => {
+        const next = new Map(prev);
+        next.set(pageKey, sheet);
+        return next;
+      });
       setSelectedSystems([]);
       setStartX(null);
       setEndX(null);
@@ -407,7 +438,7 @@ export function SheetMusicDialog({
     } finally {
       setIsAnalyzing(false);
     }
-  }, [image, isAnalyzing, isRenderingPdf, t]);
+  }, [image, isAnalyzing, isRenderingPdf, t, pageKey]);
 
   // ── Click on the sheet preview: pick start/end point or toggle a system ──
   const handleOverlayClick = useCallback(
@@ -473,6 +504,70 @@ export function SheetMusicDialog({
     }
   }, [analysis, working, selectedSystems.length, isRecognizing, selectedSystemsSorted, startX, endX, clef, keySignature, t, pageKey]);
 
+  // ── Step 3b: whole-document recognition (user request) ──
+  // The Notenblatt recognition shall work for the WHOLE document — all pages
+  // in ONE run, not one page at a time. Every rendered PDF page goes through
+  // the full pipeline (binarize → staff detect → recognize ALL systems, the
+  // auto clef-zone cut replaces manual start/end points); the per-page
+  // results accumulate in reading order exactly like the manual flow.
+  const handleRecognizeDocument = useCallback(async () => {
+    if (!pdfPages || pdfPages.length === 0 || isRecognizing || isAnalyzing) return;
+    setError(null);
+    setIsRecognizing(true);
+    setDocProgress({ done: 0, total: pdfPages.length });
+    // Let the spinner paint before the synchronous pixel math blocks the tab.
+    await new Promise(resolve => setTimeout(resolve, 30));
+    try {
+      const nextResults = new Map(pageResults);
+      const nextAnalyses = new Map(pageAnalyses);
+      let pagesWithNotes = 0;
+      for (let index = 0; index < pdfPages.length; index++) {
+        const page = pdfPages[index];
+        const workingImage = await loadImageToWorkingData(page.dataUrl);
+        const bitmap = binarizeForRecognition(workingImage.imageData);
+        const sheet = detectStaffSystems(bitmap);
+        if (sheet.systems.length > 0) {
+          nextAnalyses.set(index, sheet);
+          const result = recognizeNotes(bitmap, {
+            systems: sheet.systems,
+            startX: null,
+            endX: null,
+            clef,
+            keySignature,
+          });
+          nextResults.set(index, result);
+          if (result.notes.length > 0) pagesWithNotes++;
+        }
+        setDocProgress({ done: index + 1, total: pdfPages.length });
+        // Yield to the event loop between pages so the progress can paint.
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      setPageResults(nextResults);
+      setPageAnalyses(nextAnalyses);
+      // Jump to the LAST page so the user sees how the document ends; the
+      // cached analysis makes its bands + note dots render instantly.
+      const last = pdfPages.length - 1;
+      setCurrentPageIndex(last);
+      setImage({
+        dataUrl: pdfPages[last].dataUrl,
+        fileName: `${pdfFileName ?? 'PDF'} (S. ${last + 1}/${pdfPages.length})`,
+      });
+      resetRecognitionState();
+      const lastSheet = nextAnalyses.get(last);
+      if (lastSheet) setAnalysis(lastSheet);
+      if (pagesWithNotes === 0) {
+        setError(t('editor.midiImport.sheetMusic.noNotes'));
+      }
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error('[SheetMusic] Whole-document recognition failed:', err);
+      setError(t('editor.midiImport.sheetMusic.error'));
+    } finally {
+      setIsRecognizing(false);
+      setDocProgress(null);
+    }
+  }, [pdfPages, isRecognizing, isAnalyzing, pageResults, pageAnalyses, clef, keySignature, pdfFileName, resetRecognitionState, t]);
+
   // ── Step 4a: build final notes + emit via the MIDI import contract ──
   const emitImport = useCallback(() => {
     if (accumulatedNotes.length === 0) return;
@@ -505,9 +600,13 @@ export function SheetMusicDialog({
   }, [accumulatedNotes, tempo, transpose, syllables, onImport]);
 
   // ── Step 4b: ghost overlay (comparison notes on the editor beat grid) ──
+  // When the song already has notes, their end beat is included in the
+  // placement (user request): the ghost notes are APPENDED behind the
+  // existing notes instead of starting at beat 0 and overlapping them.
   const emitGhost = useCallback(() => {
     if (accumulatedNotes.length === 0) return;
-    let beat = 0;
+    const offsetBeat = Math.max(0, existingNotesEndBeat);
+    let beat = offsetBeat;
     const comparison: ComparisonNote[] = accumulatedNotes.map(n => {
       const entry: ComparisonNote = {
         beat: Math.round(beat * 4) / 4,
@@ -518,7 +617,7 @@ export function SheetMusicDialog({
       return entry;
     });
     onImportComparison(comparison);
-  }, [accumulatedNotes, transpose, onImportComparison]);
+  }, [accumulatedNotes, transpose, onImportComparison, existingNotesEndBeat]);
 
   const handleImportClick = useCallback(() => {
     if (!canImport) return;
@@ -643,7 +742,14 @@ export function SheetMusicDialog({
               )}
             </div>
 
-            {/* ── Sheet preview with interactive overlay ── */}
+            {/* ── Sheet preview with interactive overlay ──
+                FIX (overlay mismatch): the click layer must cover the ENTIRE
+                image, not the visible scroll viewport. `absolute inset-0` on
+                the SCROLL container only spans its (max-h-380px) padding box —
+                bands and note dots were compressed into the top region while
+                the real systems spread across the whole page. The extra
+                `relative w-full` frame shrink-wraps to the image height, so
+                inset-0 on it covers every pixel of the sheet. */}
             {image?.dataUrl && (
               <div
                 className="border border-slate-700 rounded-lg bg-slate-950/60 p-2 flex justify-center"
@@ -653,110 +759,112 @@ export function SheetMusicDialog({
                   className="relative max-h-[380px] overflow-y-auto editor-panel-scroll"
                   data-testid="sheet-music-preview-scroll"
                 >
-                  <img
-                    src={image.dataUrl}
-                    alt={t('editor.midiImport.sheetMusic.title')}
-                    className="block w-full select-none pointer-events-none"
-                    data-testid="sheet-music-preview"
-                    draggable={false}
-                  />
-                  {analysis && (
-                    <div
-                      className={cn(
-                        'absolute inset-0',
-                        pickMode !== 'none' ? 'cursor-crosshair' : 'cursor-pointer',
-                      )}
-                      onClick={handleOverlayClick}
-                      data-testid="sheet-music-click-layer"
-                    >
-                      {/* Detected staff systems — clickable bands */}
-                      {analysis.systems.map(sys => {
-                        const selected = selectedSystems.includes(sys.index);
-                        const topPct = (sys.bandTop / analysis.height) * 100;
-                        const heightPct =
-                          ((sys.bandBottom - sys.bandTop) / analysis.height) * 100;
-                        return (
-                          <div
-                            key={sys.index}
-                            className={cn(
-                              'absolute left-0 right-0 rounded-sm border transition-colors',
-                              selected
-                                ? 'bg-cyan-500/20 border-cyan-400/70'
-                                : 'bg-white/[0.03] border-slate-500/40 hover:bg-white/[0.07]',
-                            )}
-                            style={{
-                              top: `${topPct}%`,
-                              height: `${heightPct}%`,
-                            }}
-                            data-testid={`sheet-music-system-band-${sys.index}`}
-                          >
-                            <span
+                  <div className="relative w-full" data-testid="sheet-music-preview-frame">
+                    <img
+                      src={image.dataUrl}
+                      alt={t('editor.midiImport.sheetMusic.title')}
+                      className="block w-full select-none pointer-events-none"
+                      data-testid="sheet-music-preview"
+                      draggable={false}
+                    />
+                    {analysis && (
+                      <div
+                        className={cn(
+                          'absolute inset-0',
+                          pickMode !== 'none' ? 'cursor-crosshair' : 'cursor-pointer',
+                        )}
+                        onClick={handleOverlayClick}
+                        data-testid="sheet-music-click-layer"
+                      >
+                        {/* Detected staff systems — clickable bands */}
+                        {analysis.systems.map(sys => {
+                          const selected = selectedSystems.includes(sys.index);
+                          const topPct = (sys.bandTop / analysis.height) * 100;
+                          const heightPct =
+                            ((sys.bandBottom - sys.bandTop) / analysis.height) * 100;
+                          return (
+                            <div
+                              key={sys.index}
                               className={cn(
-                                'absolute left-1 -top-0.5 px-1.5 py-px rounded-b text-[10px] font-mono font-semibold',
+                                'absolute left-0 right-0 rounded-sm border transition-colors',
                                 selected
-                                  ? 'bg-cyan-400 text-slate-900'
-                                  : 'bg-slate-700/90 text-slate-300',
+                                  ? 'bg-cyan-500/20 border-cyan-400/70'
+                                  : 'bg-white/[0.03] border-slate-500/40 hover:bg-white/[0.07]',
                               )}
+                              style={{
+                                top: `${topPct}%`,
+                                height: `${heightPct}%`,
+                              }}
+                              data-testid={`sheet-music-system-band-${sys.index}`}
                             >
-                              {sys.index}
+                              <span
+                                className={cn(
+                                  'absolute left-1 -top-0.5 px-1.5 py-px rounded-b text-[10px] font-mono font-semibold',
+                                  selected
+                                    ? 'bg-cyan-400 text-slate-900'
+                                    : 'bg-slate-700/90 text-slate-300',
+                                )}
+                              >
+                                {sys.index}
+                              </span>
+                            </div>
+                          );
+                        })}
+                        {/* Start / end cut lines */}
+                        {startX !== null && (
+                          <div
+                            className="absolute top-0 bottom-0 border-l-2 border-dashed border-cyan-300"
+                            style={{ left: `${(startX / analysis.width) * 100}%` }}
+                            data-testid="sheet-music-start-line"
+                          >
+                            <span className="absolute top-0 left-0.5 px-1 rounded bg-cyan-400 text-slate-900 text-[9px] font-semibold">
+                              {t('editor.midiImport.sheetMusic.startLabel')}
                             </span>
                           </div>
-                        );
-                      })}
-                      {/* Start / end cut lines */}
-                      {startX !== null && (
-                        <div
-                          className="absolute top-0 bottom-0 border-l-2 border-dashed border-cyan-300"
-                          style={{ left: `${(startX / analysis.width) * 100}%` }}
-                          data-testid="sheet-music-start-line"
-                        >
-                          <span className="absolute top-0 left-0.5 px-1 rounded bg-cyan-400 text-slate-900 text-[9px] font-semibold">
-                            {t('editor.midiImport.sheetMusic.startLabel')}
-                          </span>
-                        </div>
-                      )}
-                      {endX !== null && (
-                        <div
-                          className="absolute top-0 bottom-0 border-l-2 border-dashed border-rose-400"
-                          style={{ left: `${(endX / analysis.width) * 100}%` }}
-                          data-testid="sheet-music-end-line"
-                        >
-                          <span className="absolute top-0 left-0.5 px-1 rounded bg-rose-400 text-slate-900 text-[9px] font-semibold">
-                            {t('editor.midiImport.sheetMusic.endLabel')}
-                          </span>
-                        </div>
-                      )}
-                      {/* Recognized note dots (current page only) */}
-                      {currentPageResult?.notes.map((n, i) => (
-                        <span
-                          key={`dot-${i}`}
-                          className={cn(
-                            'absolute w-2.5 h-2.5 rounded-full -translate-x-1/2 -translate-y-1/2 ring-1 ring-slate-900/80',
-                            n.lowConfidence
-                              ? 'bg-amber-400'
-                              : 'bg-emerald-400',
-                          )}
-                          style={{
-                            left: `${(n.x / analysis.width) * 100}%`,
-                            top: `${(n.y / analysis.height) * 100}%`,
-                          }}
-                          title={`${midiToName(n.midi)} · ${n.beats}${n.lowConfidence ? ' · ' + sm('dotUncertain') : ''}`}
-                          data-testid={`sheet-music-note-dot-${i}`}
-                        />
-                      ))}
-                      {currentPageResult?.chordShadows.map((c, i) => (
-                        <span
-                          key={`shadow-${i}`}
-                          className="absolute w-2.5 h-2.5 rounded-full border border-rose-400 bg-rose-400/20 -translate-x-1/2 -translate-y-1/2"
-                          style={{
-                            left: `${(c.x / analysis.width) * 100}%`,
-                            top: `${(c.y / analysis.height) * 100}%`,
-                          }}
-                          title={sm('dotShadow')}
-                        />
-                      ))}
-                    </div>
-                  )}
+                        )}
+                        {endX !== null && (
+                          <div
+                            className="absolute top-0 bottom-0 border-l-2 border-dashed border-rose-400"
+                            style={{ left: `${(endX / analysis.width) * 100}%` }}
+                            data-testid="sheet-music-end-line"
+                          >
+                            <span className="absolute top-0 left-0.5 px-1 rounded bg-rose-400 text-slate-900 text-[9px] font-semibold">
+                              {t('editor.midiImport.sheetMusic.endLabel')}
+                            </span>
+                          </div>
+                        )}
+                        {/* Recognized note dots (current page only) */}
+                        {currentPageResult?.notes.map((n, i) => (
+                          <span
+                            key={`dot-${i}`}
+                            className={cn(
+                              'absolute w-2.5 h-2.5 rounded-full -translate-x-1/2 -translate-y-1/2 ring-1 ring-slate-900/80',
+                              n.lowConfidence
+                                ? 'bg-amber-400'
+                                : 'bg-emerald-400',
+                            )}
+                            style={{
+                              left: `${(n.x / analysis.width) * 100}%`,
+                              top: `${(n.y / analysis.height) * 100}%`,
+                            }}
+                            title={`${midiToName(n.midi)} · ${n.beats}${n.lowConfidence ? ' · ' + sm('dotUncertain') : ''}`}
+                            data-testid={`sheet-music-note-dot-${i}`}
+                          />
+                        ))}
+                        {currentPageResult?.chordShadows.map((c, i) => (
+                          <span
+                            key={`shadow-${i}`}
+                            className="absolute w-2.5 h-2.5 rounded-full border border-rose-400 bg-rose-400/20 -translate-x-1/2 -translate-y-1/2"
+                            style={{
+                              left: `${(c.x / analysis.width) * 100}%`,
+                              top: `${(c.y / analysis.height) * 100}%`,
+                            }}
+                            title={sm('dotShadow')}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
@@ -848,6 +956,36 @@ export function SheetMusicDialog({
                       </span>
                     </button>
                   ))}
+                </div>
+
+                {/* Whole-document recognition (user request) — every page in
+                    one run; the per-page results accumulate in reading order. */}
+                <div
+                  className="flex items-center gap-2 flex-wrap pt-1 border-t border-slate-700/60"
+                  data-testid="sheet-music-doc-actions"
+                >
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleRecognizeDocument}
+                    disabled={!pdfPages || pdfPages.length === 0 || busy}
+                    className="border-cyan-500/60 text-cyan-300 hover:text-white hover:bg-cyan-500/20 disabled:opacity-40"
+                    data-testid="sheet-music-recognize-document"
+                  >
+                    {docProgress ? (
+                      <div className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                    ) : (
+                      <ScanLine className="w-3.5 h-3.5" />
+                    )}
+                    {docProgress
+                      ? t('editor.midiImport.sheetMusic.docProgress')
+                          .replace('{done}', String(docProgress.done))
+                          .replace('{total}', String(docProgress.total))
+                      : t('editor.midiImport.sheetMusic.recognizeDocument')}
+                  </Button>
+                  <span className="text-[10px] text-slate-500">
+                    {t('editor.midiImport.sheetMusic.docHint')}
+                  </span>
                 </div>
               </div>
             )}
@@ -948,8 +1086,16 @@ export function SheetMusicDialog({
                   )}
                 </p>
               </div>
+            </>
+          )}
 
-              {/* Clef + key signature — the two things geometry cannot know */}
+          {/* Clef + key signature — the two things geometry cannot know.
+              Rendered as soon as an image/PDF is loaded (NOT only after the
+              staff analysis): they also drive the whole-document recognition
+              which runs without a prior per-page analysis. */}
+          {image?.dataUrl && (
+            <>
+              <Separator className="bg-slate-700" />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label className="text-slate-400 text-xs flex items-center gap-1.5">
@@ -1169,6 +1315,12 @@ export function SheetMusicDialog({
             <p className="text-[11px] text-slate-500" data-testid="sheet-music-ghost-hint">
               <Ghost className="w-3.5 h-3.5 inline-block mr-1 text-purple-400" aria-hidden />
               {t('editor.midiImport.sheetMusic.ghostHint')}
+              {existingNotesEndBeat > 0 && (
+                <span className="block mt-1 text-purple-300/90">
+                  {t('editor.midiImport.sheetMusic.ghostAppendHint')
+                    .replace('{beat}', String(Math.round(existingNotesEndBeat * 4) / 4))}
+                </span>
+              )}
             </p>
           )}
 
