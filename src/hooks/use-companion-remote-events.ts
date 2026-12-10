@@ -212,7 +212,10 @@ export function useCompanionRemoteEvents({
       party.resetPartyState(true);
       resetGame();
       setGameMode('standard');
-      setScreen('home');
+      // User request (exit-prevention overlay): same destination as the
+      // desktop "Party-Modus beenden" button — land in the Party-Hauptmenü
+      // instead of the start page so the player can pick the next mode.
+      setScreen('party');
     };
     window.addEventListener('remote-party-leave-confirm', handleLeaveConfirm);
     return () => window.removeEventListener('remote-party-leave-confirm', handleLeaveConfirm);

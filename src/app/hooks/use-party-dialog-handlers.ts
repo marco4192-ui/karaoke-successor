@@ -314,7 +314,11 @@ export function usePartyDialogHandlers(params: {
     party.resetPartyState(true);
     resetGame();
     setGameMode('standard');
-    setScreen('home');
+    // User request (exit-prevention overlay): leaving a party mode via the
+    // "Party-Modus beenden" confirmation must land in the Party-Hauptmenü
+    // (mode selection), NOT on the start page — the player stays in the
+    // party context and can immediately pick the next mode.
+    setScreen('party');
   // eslint-disable-next-line react-hooks/exhaustive-deps -- party excluded; sub-properties are the stable deps
   }, [closeDialog, party.resetPartyState, resetGame, setScreen, setGameMode]);
 
