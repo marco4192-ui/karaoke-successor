@@ -613,7 +613,7 @@ editor: {
     sheetMusic: {
       button: 'Notenblatt-Import',
       title: 'Notenblatt-Erkennung',
-      description: 'Noten aus einem Notenblatt erkennen — ohne KI, direkt im Browser: Die Notenlinien werden analysiert, du wählst Systeme, Notenschlüssel und Vorzeichen; die Tonhöhen ergeben sich geometrisch exakt aus der Position. Pausen und einzelne Versetzungszeichen werden nicht erkannt, Notenlängen können bei Balken-Gruppen unsicher sein (markiert). Am besten geeignet: PDF oder gerader, kontrastreicher Scan.',
+      description: 'Noten aus einem Notenblatt erkennen — ohne KI, direkt im Browser: Die Notenlinien werden analysiert, du wählst Systeme, Notenschlüssel und Vorzeichen; die Tonhöhen ergeben sich geometrisch exakt aus der Position. Pausenzeichen und Vorzeichen werden erkannt und nicht als Noten markiert, Notenlängen können bei Balken-Gruppen unsicher sein (markiert). Am besten geeignet: PDF oder gerader, kontrastreicher Scan.',
       chooseFile: 'Bild/PDF wählen…',
       uploadHint: 'PNG/JPG/Bild oder PDF des Notenblatts wählen',
       pdfPages: 'PDF-Seiten',
@@ -669,7 +669,7 @@ editor: {
       ghostAlignHint: 'Vorhandene Noten werden in die Platzierung einbezogen: die Ghost-Noten passen sich ihnen an — Ghost-Note 1 wird synchron zur ersten vorhandenen Note gelegt (Beat {beat}), und so weiter.',
       // Manuelle Nachbearbeitung der Erkennung + persistente Reihen-Auswahl (User-Feedback)
       manualEditButton: 'Notenerkennung manuell bearbeiten',
-      manualEditHint: 'Klick auf gelben Marker (unsicher) → grün (sicher), weiterer Klick → Marker entfernen. Klick auf rote Kreise oder leere Bereiche → Punkt hinzufügen.',
+      manualEditHint: 'Klick auf gelben Marker (unsicher) → grün (sicher), weiterer Klick → Marker entfernen. Klick auf rote Kreise oder leere Bereiche → Punkt hinzufügen. Der ganze Marker ist klickbar, nicht nur die Mitte.',
       selectionPersistentHint: 'Die Notenreihen-Markierung gilt pro Seite und bleibt beim Seitenwechsel erhalten.',
       docSelectionHint: 'Importiert werden nur die pro Seite markierten Notenreihen — Seiten ohne Markierung übernehmen alle Reihen.',
       pageSelectionChip: 'Seite {page}: {count} Notenreihen markiert',

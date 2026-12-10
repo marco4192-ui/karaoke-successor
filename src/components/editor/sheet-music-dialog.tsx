@@ -32,10 +32,12 @@
  * area inside a recognized staff band ADDS a point (pitch = the exact
  * recognition geometry for that head position).
  *
- * Known v1 limits (stated in the description text): rests are not
- * recognized (timing chains through the notes), per-note accidentals are
- * not recognized (key signature is user-selected), lyric text is not
- * OCR'd (optional lyrics textarea assigns syllables sequentially).
+ * Known v1 limits (stated in the description text): rests are detected but
+ * NOT imported (they are dropped as non-note glyphs — timing chains through
+ * the notes), per-note accidentals are not applied to the pitch (key
+ * signature is user-selected; accidental glyphs are dropped as non-notes),
+ * lyric text is not OCR'd (optional lyrics textarea assigns syllables
+ * sequentially).
  */
 
 import { useState, useCallback, useMemo, useRef } from 'react';
@@ -170,10 +172,11 @@ interface SheetMusicDialogProps {
    * Start beats of the song's EXISTING notes on the editor's beat grid
    * (beat n at GAP + n·15000/BPM), in singing order (sorted by startTime).
    * When non-empty, the ghost notes are ALIGNED 1:1 to them (user request):
-   * ghost note i is placed synchronously onto existing note i — the first
-   * ghost note on the first existing note, and so on (NOT appended behind
-   * them). Ghost notes beyond the existing count continue sequentially
-   * behind the last placed ghost note.
+   * ghost note i is placed EXACTLY on the first tick of existing note i —
+   * starting with the first note, then on the first tick of each next note
+   * (NOT appended behind them, NOT snapped to the beat grid — the ghost must
+   * hit every note's tick precisely). Ghost notes beyond the existing count
+   * continue sequentially behind the last placed ghost note.
    */
   existingNotesStartBeats?: number[];
 }
@@ -533,11 +536,17 @@ export function SheetMusicDialog({
   );
 
   const handleManualEditClick = useCallback(
-    (x: number, y: number) => {
+    (x: number, y: number, displayScale: number) => {
       const result = pageResults.get(pageKey);
       if (!result) return;
       const space = Math.max(6, result.space || analysis?.systems[0]?.space || 12);
-      const hitRadius = Math.max(10, space * 0.9);
+      // The WHOLE marker must be clickable (user request: "man muss sehr
+      // mittig klicken" was the bug). The manual-edit dots render 16 px
+      // (w-4 h-4) in DISPLAY pixels — the hit radius is derived from that
+      // visible size (+ a click margin) and converted to working-image px.
+      // Notes never sit so densely that markers overlap, so the
+      // nearest-marker-wins rule inside the radius is safe.
+      const hitRadius = Math.max(10, space * 0.9, 12 * displayScale);
 
       // 1) Nearest recognized note within the hit radius → marker cycle.
       let noteIdx = -1;
@@ -640,11 +649,14 @@ export function SheetMusicDialog({
       const rect = e.currentTarget.getBoundingClientRect();
       const x = ((e.clientX - rect.left) / rect.width) * analysis.width;
       const y = ((e.clientY - rect.top) / rect.height) * analysis.height;
+      // Working-image px per DISPLAYED px — the manual-edit hit radius must
+      // cover the whole VISIBLE marker, and markers live in display pixels.
+      const displayScale = rect.width > 0 ? analysis.width / rect.width : 1;
 
       // Manual post-processing takes precedence over band toggles and
       // start/end picking — the clicks target the marker dots here.
       if (manualEdit) {
-        handleManualEditClick(x, y);
+        handleManualEditClick(x, y, displayScale);
         return;
       }
 
@@ -828,10 +840,12 @@ export function SheetMusicDialog({
 
   // ── Step 4b: ghost overlay (comparison notes on the editor beat grid) ──
   // When the song already has notes, the ghost notes are ALIGNED 1:1 to them
-  // (user request): ghost note i is placed synchronously onto existing note
-  // i — the first ghost note on the first existing note, and so on. Ghost
-  // notes beyond the existing count continue sequentially behind the last
-  // placed ghost note (they are NOT appended behind the existing notes).
+  // (user request): ghost note i is placed on the FIRST TICK of existing
+  // note i — starting with the first note, then on the first tick of each
+  // next note — EXACTLY, without any grid rounding (a rounded beat would
+  // visibly miss notes that do not sit on the beat grid). Ghost notes beyond
+  // the existing count continue sequentially behind the last placed ghost
+  // note (they are NOT appended behind the existing notes).
   const emitGhost = useCallback(() => {
     if (accumulatedNotes.length === 0) return;
     const starts = existingNotesStartBeats;
@@ -840,9 +854,7 @@ export function SheetMusicDialog({
     let beat = 0;
     const comparison: ComparisonNote[] = accumulatedNotes.map((n, i) => {
       const aligned = starts[i];
-      const noteBeat = Number.isFinite(aligned)
-        ? Math.max(0, Math.round(aligned * 4) / 4)
-        : Math.round(beat * 4) / 4;
+      const noteBeat = Number.isFinite(aligned) ? Math.max(0, aligned) : beat;
       const entry: ComparisonNote = {
         beat: noteBeat,
         lengthBeats: Math.max(0.25, Math.round(n.beats * 4) / 4),
@@ -1631,7 +1643,7 @@ export function SheetMusicDialog({
               {existingNotesStartBeats.length > 0 && (
                 <span className="block mt-1 text-purple-300/90">
                   {t('editor.midiImport.sheetMusic.ghostAlignHint')
-                    .replace('{beat}', String(existingNotesStartBeats[0]))}
+                    .replace('{beat}', String(Math.round(existingNotesStartBeats[0] * 100) / 100))}
                 </span>
               )}
             </p>

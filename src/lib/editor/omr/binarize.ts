@@ -65,9 +65,14 @@ export function binarizeImageData(image: ImageData): BinaryBitmap {
 
   const out = new Uint8Array(n);
   if (invert) {
-    for (let i = 0; i < n; i++) out[i] = gray[i] >= threshold ? 1 : 0;
+    // Negative scan: ink = the LIGHT class (strictly above the threshold).
+    for (let i = 0; i < n; i++) out[i] = gray[i] > threshold ? 1 : 0;
   } else {
-    for (let i = 0; i < n; i++) out[i] = gray[i] < threshold ? 1 : 0;
+    // Otsu's dark class is "gray ≤ threshold" — the threshold bin itself is
+    // INK. Mapping with a strict "<" turned a pure black/white image (dark
+    // class exactly at 0 → threshold 0) into a blank bitmap; one-bit scans
+    // and monochrome PNG exports hit exactly that.
+    for (let i = 0; i < n; i++) out[i] = gray[i] <= threshold ? 1 : 0;
   }
   return { data: out, width, height };
 }

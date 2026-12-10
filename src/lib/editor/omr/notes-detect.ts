@@ -25,9 +25,10 @@
 //   6. Duration                — note value from the classification
 //                                (whole/half/quarter/eighth/sixteenth, dotted).
 //
-// Known v1 limits (documented in the dialog): rests are not recognized (the
-// timing chains through notes), per-note accidentals are not recognized
-// (key signature is user-selected), polyphony is reduced to the top note.
+// Known v1 limits (documented in the dialog): rests are not part of the
+// timing chain (they are DROPPED as non-note glyphs), per-note accidentals
+// are not applied to the pitch (key signature is user-selected — accidental
+// glyphs are dropped as non-notes), polyphony is reduced to the top note.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import type {
@@ -773,6 +774,164 @@ function detectBeams(
   return merged;
 }
 
+// ─── Leading clef/key-signature zone (user request) ──────────────────────────
+//
+// The start of a staff row carries the clef, often followed by key-signature
+// accidentals (♯/♭) and the time signature. Those accidentals were regularly
+// marked as notes (user report: "Vorzeichen wurden immer als Noten markiert")
+// because the old fixed cut (3.2 staff spaces) is shorter than a wide key
+// signature. Accidentals hug the clef DENSELY — real notes never sit that
+// close (two heads would already overlap) — so the whole leading ink cluster
+// is measured per system and the recognition start cut is placed just behind
+// it. Systems WITHOUT a leading cluster (no repeated clef) get no cut at all.
+
+/**
+ * X position where note recognition may start for a system: just behind the
+ * leading clef/key/time cluster. NaN when no clef-like cluster sits at the
+ * system's left edge (nothing is cut — first notes stay untouched).
+ */
+function leadingZoneCut(
+  clean: Uint8Array,
+  w: number,
+  h: number,
+  sys: StaffSystem,
+): number {
+  const s = sys.space;
+  // Band with clef overhang (treble clef reaches ~2 spaces above the top
+  // line, bass clef ~1.5 below the bottom) — but not so far down that lyric
+  // text under the system leaks into the profile.
+  const bandTop = Math.max(0, Math.round(sys.lineYs[0] - 2.2 * s));
+  const bandBottom = Math.min(h - 1, Math.round(sys.lineYs[4] + 1.8 * s));
+  const xFrom = Math.max(0, Math.round(sys.left - 0.2 * s));
+  const xTo = Math.min(w - 1, Math.round(sys.right));
+  if (xTo <= xFrom) return Number.NaN;
+
+  const columnHasInk = (x: number): boolean => {
+    for (let y = bandTop; y <= bandBottom; y++) {
+      if (clean[y * w + x]) return true;
+    }
+    return false;
+  };
+
+  // Ink runs of the leading region, bounded to the first 45 % of the system —
+  // a key zone never extends further (clef + 7 accidentals + time signature
+  // ≈ 10 spaces out of a 60+ space row).
+  const leadLimit = xFrom + Math.max(4, Math.round((xTo - xFrom) * 0.45));
+  const runs: Array<{ start: number; end: number }> = [];
+  let runStart = -1;
+  for (let x = xFrom; x <= leadLimit; x++) {
+    if (columnHasInk(x)) {
+      if (runStart < 0) runStart = x;
+    } else if (runStart >= 0) {
+      runs.push({ start: runStart, end: x - 1 });
+      runStart = -1;
+    }
+  }
+  if (runStart >= 0) runs.push({ start: runStart, end: leadLimit });
+  if (runs.length === 0) return Number.NaN;
+
+  // The FIRST run must be the clef: it has to start right at the left edge
+  // and be clearly wider than any single notehead (~1.25 spaces) — a lone
+  // barline or a note that begins immediately is never a clef.
+  const first = runs[0];
+  if (first.start > xFrom + Math.round(1.2 * s)) return Number.NaN;
+  if (first.end - first.start + 1 < Math.round(1.4 * s)) return Number.NaN;
+
+  // Extend the cluster across small whitespace gaps: clef → accidentals →
+  // time signature are packed densely (gaps < ~0.6 spaces — "sie stehen
+  // recht dicht an dem Schlüssel", user); the first real note follows with
+  // a clearly larger gap ("Noten würden nicht so dicht stehen", user).
+  const gapSep = Math.max(2, Math.round(0.6 * s));
+  let clusterEnd = first.end;
+  for (let i = 1; i < runs.length; i++) {
+    if (runs[i].start - clusterEnd <= gapSep) clusterEnd = runs[i].end;
+    else break;
+  }
+
+  // Sanity: the cluster must never swallow a large part of the row.
+  if (clusterEnd - xFrom > (xTo - xFrom) * 0.45) return Number.NaN;
+  return clusterEnd + 0.6 * s;
+}
+
+// ─── Non-note glyph filter (rests, accidentals — user request) ───────────────
+//
+// Rests and accidental signs produce blobs that survive the morphology like
+// small heads (user report: many rest signs were marked). Rests NEVER carry a
+// stem, and a stemless glyph that is not shaped like a NOTEHEAD is clearly
+// not a note:
+//   - narrow glyphs — quarter/eighth/sixteenth rests, sharps, flats,
+//     naturals: their widest ink near the candidate is far narrower than any
+//     notehead (heads are ≈ 1.25 staff spaces wide — notes never sit so
+//     densely that a narrower shape could be one);
+//   - flat solid blocks — half/whole rests (and stray beam fragments): almost
+//     head-wide but only ~0.3 spaces tall, while a whole note spans ~1 space.
+// Only CLEAR cases are dropped — every threshold keeps a wide safety margin
+// both ways. Must be called on the line-removed (`clean`) image.
+function isClearlyNonNoteGlyph(
+  clean: Uint8Array,
+  w: number,
+  h: number,
+  cand: HeadCandidate,
+  s: number,
+): boolean {
+  const y0 = Math.max(0, Math.round(cand.y - 0.95 * s));
+  const y1 = Math.min(h - 1, Math.round(cand.y + 0.95 * s));
+  const x0 = Math.max(0, Math.round(cand.x - 0.75 * s));
+  const x1 = Math.min(w - 1, Math.round(cand.x + 0.75 * s));
+  // Only ink runs that touch the candidate's own zone count — a neighbouring
+  // glyph further out must not widen the measurement.
+  const zoneL = cand.x - 0.55 * s;
+  const zoneR = cand.x + 0.55 * s;
+
+  let maxSpan = 0; // widest row span (leftmost..rightmost zone ink)
+  let sumInk = 0; // ink of the zone-touching runs (solidity of the block)
+  let firstInkRow = -1;
+  let lastInkRow = -1;
+  for (let y = y0; y <= y1; y++) {
+    const off = y * w;
+    let spanLeft = -1;
+    let spanRight = -1;
+    let runStart = -1;
+    for (let x = x0; x <= x1 + 1; x++) {
+      const ink = x <= x1 ? clean[off + x] : 0;
+      if (ink) {
+        if (runStart < 0) runStart = x;
+      } else if (runStart >= 0) {
+        const runEnd = x - 1;
+        if (runEnd >= zoneL && runStart <= zoneR) {
+          sumInk += runEnd - runStart + 1;
+          if (spanLeft < 0 || runStart < spanLeft) spanLeft = runStart;
+          if (spanRight < 0 || runEnd > spanRight) spanRight = runEnd;
+        }
+        runStart = -1;
+      }
+    }
+    if (spanLeft >= 0) {
+      const span = spanRight - spanLeft + 1;
+      if (span > maxSpan) maxSpan = span;
+      if (firstInkRow < 0) firstInkRow = y;
+      lastInkRow = y;
+    }
+  }
+  if (maxSpan <= 0) return false; // no local ink — other gates decide
+
+  // Narrow glyph: clearly slimmer than the narrowest possible notehead.
+  if (maxSpan < 0.85 * s) return true;
+
+  // Flat solid block: head-wide but far too flat for a whole note (~1 space
+  // tall) — half/whole rests sit at ~0.3 spaces and are solid.
+  const extent = lastInkRow - firstInkRow + 1;
+  if (
+    maxSpan >= 0.85 * s &&
+    extent > 0 &&
+    extent <= 0.62 * s &&
+    sumInk / (maxSpan * extent) >= 0.7
+  ) {
+    return true;
+  }
+  return false;
+}
+
 // ─── Main entry ──────────────────────────────────────────────────────────────
 
 /** Median helper for small arrays. */
@@ -811,14 +970,10 @@ export function recognizeNotes(
   // removal split (a dot sitting ON a staff line) — dot detection only.
   const healed = closeBox(clean, w, h, 1);
 
-  // Repeated-clef evidence: heavy ink right after the system's left edge in
-  // the staff rows (clef + key signature). Songbooks repeat the clef on every
-  // system — those zones must be cut for all of them.
-  const leadingInk = systems.map(sys =>
-    inkInBox(clean, w, h, sys.left, sys.lineYs[0], sys.left + 1.3 * sys.space, sys.lineYs[4]),
-  );
-  const withLeading = leadingInk.filter(ink => ink >= 0.8 * space * space).length;
-  const repeatClefs = withLeading / systems.length >= 0.7;
+  // Note: the former fixed 3.2-space clef cut and its 70 %-of-systems vote
+  // were REPLACED by the per-system dynamic leadingZoneCut below — wide key
+  // signatures reach past the fixed cut and their accidentals were marked as
+  // notes (user report).
 
   const notes: OmrNote[] = [];
   const chordShadows: Array<{ x: number; y: number }> = [];
@@ -844,14 +999,19 @@ export function recognizeNotes(
     const roiX0 = sys.left - 0.8 * s;
     const roiX1 = sys.right + 0.8 * s;
 
-    // Start cut: user startX (first system only) or the auto clef zone cut
-    // (first system always has a clef; repeated clefs cut on every system).
+    // Start cut (user request: key-signature accidentals at the row start
+    // must not be marked as notes). The dynamic cut sits just behind the
+    // clef/key/time cluster; the user's startX (first system) still wins when
+    // it lies further right. The first system ALWAYS gets at least the fixed
+    // fallback cut (its clef is a given), even when the cluster scan fails.
+    const autoCut = leadingZoneCut(clean, w, h, sys);
     let startCut = Number.NEGATIVE_INFINITY;
     if (isFirst) {
-      const autoCut = sys.left + 3.2 * s;
-      startCut = Math.max(autoCut, opts.startX ?? Number.NEGATIVE_INFINITY);
-    } else if (repeatClefs) {
-      startCut = sys.left + 3.2 * s;
+      const fallback = sys.left + 3.2 * s;
+      const cut = Number.isNaN(autoCut) ? fallback : autoCut;
+      startCut = Math.max(cut, opts.startX ?? Number.NEGATIVE_INFINITY);
+    } else if (!Number.isNaN(autoCut)) {
+      startCut = autoCut;
     }
     const endCut = isLast ? (opts.endX ?? Number.POSITIVE_INFINITY) : Number.POSITIVE_INFINITY;
 
@@ -917,6 +1077,19 @@ export function recognizeNotes(
         if (
           !entry.cls.hasStem &&
           (entry.cand.y < sys.lineYs[0] - 1.2 * s || entry.cand.y > sys.lineYs[4] + 1.2 * s)
+        ) {
+          droppedCount++;
+          return false;
+        }
+        // Rests and accidental signs (user request: "Wenn die Zeichen klar
+        // als nicht-Noten erkannt werden, markiere sie nicht"): rests never
+        // carry a stem — a stemless glyph that is clearly not shaped like a
+        // notehead (too narrow, or a flat solid block) is dropped. Real
+        // whole notes (hollow, ~1.25 spaces wide, ~1 space tall) survive both
+        // checks with wide margins; beamed/stemmed notes are exempt anyway.
+        if (
+          !entry.cls.hasStem &&
+          isClearlyNonNoteGlyph(clean, w, h, entry.cand, s)
         ) {
           droppedCount++;
           return false;

@@ -228,10 +228,12 @@ export function KaraokeEditor({ song: initialSong, onSave, onCancel }: KaraokeEd
   // Start beats of the EXISTING notes on the editor's beat grid (beat n sits
   // at GAP + n·15000/BPM), in singing order (sorted by startTime). The
   // sheet-music ghost import ALIGNS its comparison notes 1:1 to them (user
-  // request): ghost note i is placed synchronously onto existing note i —
-  // the first ghost note on the first existing note, and so on. Ghost notes
-  // beyond the existing count continue sequentially behind the last placed
-  // ghost note.
+  // request): ghost note i is placed EXACTLY on the first tick of existing
+  // note i — starting with the first note, then on the first tick of each
+  // next note. NO grid snapping: a snapped beat would visibly miss every
+  // note that does not sit on the 1/4-beat grid ("nicht alle Noten genau
+  // gesetzt", user report). Ghost notes beyond the existing count continue
+  // sequentially behind the last placed ghost note.
   const existingNotesStartBeats = useMemo(() => {
     const bpm = Math.max(1, currentSong.bpm ?? 120);
     const gap = currentSong.gap ?? 0;
@@ -240,8 +242,8 @@ export function KaraokeEditor({ song: initialSong, onSave, onCancel }: KaraokeEd
       .flatMap(line => line.notes)
       .map(n => n.startTime)
       .sort((a, b) => a - b);
-    // Snap onto the 1/4-beat grid so the ghost overlay sits on grid lines.
-    return startTimes.map(ms => Math.max(0, Math.round(((ms - gap) / beatMs) * 4) / 4));
+    // Exact float beats — the first tick of the note, unsnapped.
+    return startTimes.map(ms => Math.max(0, (ms - gap) / beatMs));
   }, [currentSong.lyrics, currentSong.bpm, currentSong.gap]);
 
   // MIDI/KAR as the song's music file: preview playback runs through the

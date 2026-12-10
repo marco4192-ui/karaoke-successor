@@ -638,7 +638,7 @@ export const libraryTranslations = {
       sheetMusic: {
         button: 'Sheet Music Import',
         title: 'Sheet Music Recognition',
-        description: 'Recognize notes from sheet music — no AI, entirely in the browser: staff lines are analyzed, you pick the systems, clef and key signature; the pitches follow exactly from the geometry. Rests and individual accidentals are not recognized, note lengths may be uncertain in beamed groups (marked). Best input: a PDF or a straight, high-contrast scan.',
+        description: 'Recognize notes from sheet music — no AI, entirely in the browser: staff lines are analyzed, you pick the systems, clef and key signature; the pitches follow exactly from the geometry. Rest signs and accidentals are detected and not marked as notes, note lengths may be uncertain in beamed groups (marked). Best input: a PDF or a straight, high-contrast scan.',
         chooseFile: 'Choose image/PDF…',
         uploadHint: 'Choose a PNG/JPG image or PDF of the sheet music',
         pdfPages: 'PDF pages',
@@ -694,7 +694,7 @@ export const libraryTranslations = {
         ghostAlignHint: 'Existing notes are included in the placement: the ghost notes adapt to them — ghost note 1 is placed synchronously onto the first existing note (beat {beat}), and so on.',
         // Manual recognition post-processing + persistent row selection (user feedback)
         manualEditButton: 'Edit note recognition manually',
-        manualEditHint: 'Click a yellow marker (uncertain) → green (certain), another click → remove the marker. Click red circles or empty areas → add a point.',
+        manualEditHint: 'Click a yellow marker (uncertain) → green (certain), another click → remove the marker. Click red circles or empty areas → add a point. The entire marker is clickable, not just its center.',
         selectionPersistentHint: 'The staff-row marking applies per page and survives page switches.',
         docSelectionHint: 'Only the rows marked per page are imported — pages without a marking use all their rows.',
         pageSelectionChip: 'Page {page}: {count} marked staff rows',
