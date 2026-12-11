@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useTranslation } from '@/lib/i18n/translations';
+import { processAvatarFile, AvatarFormatError } from '@/lib/profile/avatar';
 import { CountryPicker } from './country-picker';
 
 export interface CreateProfileOptions {
@@ -41,15 +42,28 @@ export function CreateCharacterForm({ onCreate, onCancel, onlineEnabled }: Creat
   const [password, setPassword] = useState('');
   const [passwordRepeat, setPasswordRepeat] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Avatar-Upload: async Kompression + Fortschritt (Fix „Profilbild blockiert
+  // das Spiel") — das rohe Foto wird vor dem Speichern auf ~256×256 JPEG
+  // verkleinert, damit Store/LocalStorage-Schreiben niemals blockieren.
+  const [avatarProgress, setAvatarProgress] = useState<number | null>(null);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        setAvatarUrl(event.target?.result as string);
-      };
-      reader.readAsDataURL(file);
+    // Reset so picking the same file again re-triggers the change event.
+    e.target.value = '';
+    if (!file) return;
+    setAvatarError(null);
+    setAvatarProgress(0);
+    try {
+      const dataUrl = await processAvatarFile(file, (ratio) => setAvatarProgress(ratio));
+      setAvatarUrl(dataUrl);
+    } catch (err) {
+      setAvatarError(err instanceof AvatarFormatError
+        ? t('profile.avatarUnsupportedFormat')
+        : t('profile.avatarUploadError'));
+    } finally {
+      setAvatarProgress(null);
     }
   };
 
@@ -60,7 +74,7 @@ export function CreateCharacterForm({ onCreate, onCancel, onlineEnabled }: Creat
   const authValid = !wantsAccount || (emailValid && passwordValid && passwordsMatch);
 
   const handleCreate = () => {
-    if (newName.trim() && authValid) {
+    if (newName.trim() && authValid && avatarProgress === null) {
       onCreate(newName.trim(), avatarUrl, {
         storageMode,
         country: selectedCountry,
@@ -74,6 +88,7 @@ export function CreateCharacterForm({ onCreate, onCancel, onlineEnabled }: Creat
       setEmail('');
       setPassword('');
       setPasswordRepeat('');
+      setAvatarError(null);
       setPrivacySettings({ showOnLeaderboard: true, showPhoto: true, showCountry: true });
     }
   };
@@ -88,9 +103,12 @@ export function CreateCharacterForm({ onCreate, onCancel, onlineEnabled }: Creat
           <div className="flex-shrink-0">
             <button
               onClick={() => fileInputRef.current?.click()}
-              className="w-20 h-20 rounded-full bg-white/10 border-2 border-dashed border-white/20 flex items-center justify-center hover:bg-white/20 transition-colors overflow-hidden"
+              disabled={avatarProgress !== null}
+              className="w-20 h-20 rounded-full bg-white/10 border-2 border-dashed border-white/20 flex items-center justify-center hover:bg-white/20 transition-colors overflow-hidden disabled:opacity-60"
             >
-              {avatarUrl ? (
+              {avatarProgress !== null ? (
+                <span className="text-white/60 text-lg animate-pulse">…</span>
+              ) : avatarUrl ? (
                 <img src={avatarUrl} alt={t('profile.avatar')} className="w-full h-full object-cover" />
               ) : (
                 <span className="text-white/40 text-xs text-center">{t('profile.uploadPhoto')}</span>
@@ -103,6 +121,21 @@ export function CreateCharacterForm({ onCreate, onCancel, onlineEnabled }: Creat
               className="hidden"
               onChange={handleFileUpload}
             />
+            {/* Upload-Fortschrittsbalken — asynchron, blockiert nichts. */}
+            {avatarProgress !== null && (
+              <div className="mt-1.5 w-20">
+                <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-cyan-400 to-purple-400 transition-all duration-150"
+                    style={{ width: `${Math.max(6, Math.round(avatarProgress * 100))}%` }}
+                  />
+                </div>
+                <p className="text-[9px] text-white/40 mt-1 text-center">{t('profile.avatarProcessing')}</p>
+              </div>
+            )}
+            {avatarError && (
+              <p className="text-[9px] text-red-300 mt-1 max-w-[160px] leading-tight">{avatarError}</p>
+            )}
           </div>
           <div className="flex-1 space-y-3">
             <Input
@@ -235,7 +268,7 @@ export function CreateCharacterForm({ onCreate, onCancel, onlineEnabled }: Creat
             <div className="flex gap-2">
               <Button
                 onClick={handleCreate}
-                disabled={!newName.trim() || (wantsAccount && !authValid)}
+                disabled={!newName.trim() || (wantsAccount && !authValid) || avatarProgress !== null}
                 className="bg-gradient-to-r from-cyan-500 to-purple-500"
               >
                 {t('profile.create')}

@@ -26,6 +26,9 @@ interface ProfileEditViewProps {
   profileColor: string;
   onProfileColorChange: (_color: string) => void;
   avatarPreview: string | null;
+  /** True while the picked photo is being compressed asynchronously — shows
+   *  a spinner and prevents saving before the photo is ready. */
+  avatarProcessing?: boolean;
   connectionCode: string;
   profileColors: readonly string[];
   fileInputRef: React.RefObject<HTMLInputElement | null>;
@@ -42,6 +45,7 @@ export function MobileProfileEditView({
   onProfileNameChange,
   profileColor,
   onProfileColorChange,
+  avatarProcessing = false,
   connectionCode,
   profileColors,
   fileInputRef,
@@ -174,11 +178,17 @@ export function MobileProfileEditView({
           <div className="flex flex-col items-center mb-6">
             <button 
               onClick={() => fileInputRef.current?.click()}
-              className="w-24 h-24 rounded-full overflow-hidden border-4 border-white/20 hover:border-white/40 transition-colors"
+              disabled={avatarProcessing}
+              className="w-24 h-24 rounded-full overflow-hidden border-4 border-white/20 hover:border-white/40 transition-colors disabled:opacity-60"
               style={{ backgroundColor: profile.color }}
             >
-              {profile.avatar ? (
-                <img src={profile.avatar} alt={profile.name} className="w-full h-full object-cover" />
+              {avatarProcessing ? (
+                <div className="text-center w-full">
+                  <span className="inline-block w-5 h-5 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
+                  <p className="text-[9px] text-white/40 mt-0.5">{t('profile.avatarProcessing')}</p>
+                </div>
+              ) : avatarPreview || profile.avatar ? (
+                <img src={avatarPreview || profile.avatar} alt={profile.name} className="w-full h-full object-cover" />
               ) : (
                 <span className="text-4xl font-bold flex items-center justify-center h-full">{profile.name[0]}</span>
               )}
@@ -315,7 +325,7 @@ export function MobileProfileEditView({
             {/* Save Button */}
             <Button 
               onClick={onSave}
-              disabled={!profileName.trim()}
+              disabled={!profileName.trim() || avatarProcessing}
               className="w-full bg-gradient-to-r from-cyan-500 to-purple-500 disabled:opacity-50"
             >
               {t('mobileViews.saveChanges')}

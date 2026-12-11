@@ -34,6 +34,9 @@ profile: {
   showPhoto: 'Foto anzeigen',
   photoUploaded: 'Foto hochgeladen',
   noPhoto: 'Kein Foto',
+  avatarProcessing: 'Foto wird optimiert…',
+  avatarUnsupportedFormat: 'Bildformat nicht unterstützt — bitte ein JPEG- oder PNG-Foto wählen',
+  avatarUploadError: 'Foto konnte nicht verarbeitet werden',
   privacyHint: 'Deine Scores werden zum globalen Leaderboard hochgeladen.',
   privacyHintDesc: 'Du kannst jederzeit in den Profileinstellungen opt-out.',
   storageMode: {

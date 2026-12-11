@@ -228,6 +228,17 @@ async function resolveRegistration(entry: OutboxEntry): Promise<{
 export function flushScoreOutbox(): Promise<void> {
   if (flushPromise) return flushPromise;
   flushPromise = (async () => {
+    // Fix „Scores brauchen Minuten bis sie im Online-Leaderboard auftauchen":
+    // wenn ein Flush mindestens einen Score tatsächlich auf den Server
+    // gebracht hat, den Session-Cache der Global-Boards verwerfen — der
+    // nächste Highscore-Besuch sieht die nachgeholten Scores sofort.
+    let flushedAny = false;
+    const invalidateBoards = async () => {
+      try {
+        const { invalidateGlobalBoardCache } = await import('@/lib/leaderboard/board-cache');
+        invalidateGlobalBoardCache();
+      } catch { /* non-critical */ }
+    };
     try {
       const [{ leaderboardService }] = await Promise.all([
         import('@/lib/api/leaderboard-service'),
@@ -289,6 +300,7 @@ export function flushScoreOutbox(): Promise<void> {
           try {
             await leaderboardService.submitScorePayload({ ...payload, proof });
             writeFile(rest); // flushed — drop the entry
+            flushedAny = true;
           } catch (submitErr) {
             // Profile vanished server-side (fresh server, deleted profile):
             // re-register once with our identity and retry this entry.
@@ -297,6 +309,7 @@ export function flushScoreOutbox(): Promise<void> {
               if (code) {
                 await leaderboardService.submitScorePayload({ ...payload, sync_code: code, proof });
                 writeFile(rest);
+                flushedAny = true;
                 continue;
               }
             }
@@ -310,6 +323,7 @@ export function flushScoreOutbox(): Promise<void> {
           return;
         }
       }
+      if (flushedAny) await invalidateBoards();
     } catch {
       // Dynamic import failure or storage issue — nothing we can do; the
       // entries stay queued for the next trigger.

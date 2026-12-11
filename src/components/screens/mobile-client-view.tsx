@@ -50,6 +50,7 @@ import { useMobilePitchDetection } from '@/hooks/use-mobile-pitch-detection';
 import { useMobileBrScoring, type BrPitchFrame } from '@/hooks/use-mobile-br-scoring';
 import { useMobileData } from '@/hooks/use-mobile-data';
 import { initCompanionHttpsInfo } from '@/lib/qr-code';
+import { processAvatarFile, AvatarFormatError } from '@/lib/profile/avatar';
 
 // ===================== MOBILE CLIENT VIEW =====================
 interface MobileClientViewProps {
@@ -62,6 +63,9 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
   const [profileName, setProfileName] = useState('');
   const [profileColor, setProfileColor] = useState('#06B6D4');
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  // Avatar-Foto wird gerade asynchron komprimiert (Progress-Indikator im
+  // Profil-Dialog); blockiert nichts — siehe handlePhotoUpload.
+  const [avatarProcessing, setAvatarProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showChat, setShowChat] = useState(false);
   const [chatPopupMessage, setChatPopupMessage] = useState<{ fromName: string; text: string; isHost: boolean } | null>(null);
@@ -526,11 +530,28 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
 
   const handlePhotoUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    // Reset so picking the same file again re-triggers the change event.
+    e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => setAvatarPreview(ev.target?.result as string);
-    reader.readAsDataURL(file);
-  }, []);
+    // Fix „Profilbild blockiert das Spiel": async Resize + JPEG-Kompression
+    // (~256×256) statt rohem Mehr-MB-Foto — Verarbeitung läuft entkoppelt,
+    // der Companion bleibt bedienbar. Fehler (z. B. HEIC) als Toast.
+    setAvatarProcessing(true);
+    processAvatarFile(file)
+      .then((dataUrl) => {
+        setAvatarPreview(dataUrl);
+        setAvatarProcessing(false);
+      })
+      .catch((err: unknown) => {
+        setAvatarProcessing(false);
+        pushToast(
+          err instanceof AvatarFormatError
+            ? t('profile.avatarUnsupportedFormat')
+            : t('profile.avatarUploadError'),
+          'error',
+        );
+      });
+  }, [pushToast, t]);
 
   const handleSaveProfile = useCallback(() => {
     if (!profile) return;
@@ -1054,7 +1075,7 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
         <MobileProfileCreateView
           profileName={profileName} onProfileNameChange={setProfileName}
           profileColor={profileColor} onProfileColorChange={setProfileColor}
-          avatarPreview={avatarPreview} profileColors={PROFILE_COLORS}
+          avatarPreview={avatarPreview} avatarProcessing={avatarProcessing} profileColors={PROFILE_COLORS}
           fileInputRef={fileInputRef} onCreateProfile={handleCreateProfile} onPhotoUpload={handlePhotoUpload}
           onLoginOnline={() => setShowOnlineLogin(true)}
         />
@@ -1063,7 +1084,7 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
           <MobileProfileEditView
             profile={profile} profileName={profileName} onProfileNameChange={setProfileName}
             profileColor={profileColor} onProfileColorChange={setProfileColor}
-            avatarPreview={avatarPreview} connectionCode={connectionCode}
+            avatarPreview={avatarPreview} avatarProcessing={avatarProcessing} connectionCode={connectionCode}
             profileColors={PROFILE_COLORS} fileInputRef={fileInputRef}
             onSave={handleSaveProfile} onPhotoUpload={handlePhotoUpload}
             onSwitchToHostProfile={handleSwitchToHostProfile}

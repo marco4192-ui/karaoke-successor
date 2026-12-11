@@ -9,6 +9,7 @@ import { LogOutIcon, Trash2Icon, MailIcon, KeyRoundIcon } from 'lucide-react';
 import { useGameStore } from '@/lib/game/store';
 import { useTranslation } from '@/lib/i18n/translations';
 import { PlayerProfile } from '@/types/game';
+import { processAvatarFile, AvatarFormatError } from '@/lib/profile/avatar';
 import { CountryPicker } from './country-picker';
 import { ProfileSyncSection } from './profile-sync-section';
 import { OnlineLoginDialog } from './online-login-dialog';
@@ -48,6 +49,10 @@ export function CharacterSettingsCard({ profile, onlineEnabled, onRemove, testId
   const [editAvatarUrl, setEditAvatarUrl] = useState('');
   const [editCountry, setEditCountry] = useState('');
   const editFileInputRef = useRef<HTMLInputElement>(null);
+  // Avatar-Upload: async Kompression + Fortschritt (Fix „Profilbild blockiert
+  // das Spiel") — Verarbeitung läuft entkoppelt, das UI bleibt bedienbar.
+  const [avatarProgress, setAvatarProgress] = useState<number | null>(null);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
   const [localIP, setLocalIP] = useState('');
   const [showQR, setShowQR] = useState(false);
 
@@ -142,6 +147,8 @@ export function CharacterSettingsCard({ profile, onlineEnabled, onRemove, testId
     setEditName(profile.name);
     setEditAvatarUrl(profile.avatar || '');
     setEditCountry(profile.country || '');
+    setAvatarProgress(null);
+    setAvatarError(null);
     setIsEditingCharacter(true);
   };
 
@@ -150,6 +157,8 @@ export function CharacterSettingsCard({ profile, onlineEnabled, onRemove, testId
     setEditName('');
     setEditAvatarUrl('');
     setEditCountry('');
+    setAvatarProgress(null);
+    setAvatarError(null);
   };
 
   const saveEditedCharacter = () => {
@@ -168,14 +177,25 @@ export function CharacterSettingsCard({ profile, onlineEnabled, onRemove, testId
     }
   };
 
-  const handleEditFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleEditFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        setEditAvatarUrl(event.target?.result as string);
-      };
-      reader.readAsDataURL(file);
+    // Reset the input so picking the SAME file again (e.g. after an error)
+    // re-triggers the change event.
+    e.target.value = '';
+    if (!file) return;
+    setAvatarError(null);
+    setAvatarProgress(0);
+    try {
+      // Async resize + JPEG compression (~256×256, wenige KB) — das rohe
+      // Mehr-MB-Foto landet NIEMALS im Store/LocalStorage (Freeze-Ursache).
+      const dataUrl = await processAvatarFile(file, (ratio) => setAvatarProgress(ratio));
+      setEditAvatarUrl(dataUrl);
+    } catch (err) {
+      setAvatarError(err instanceof AvatarFormatError
+        ? t('profile.avatarUnsupportedFormat')
+        : t('profile.avatarUploadError'));
+    } finally {
+      setAvatarProgress(null);
     }
   };
 
@@ -206,9 +226,12 @@ export function CharacterSettingsCard({ profile, onlineEnabled, onRemove, testId
               <div className="flex-shrink-0">
                 <button 
                   onClick={() => editFileInputRef.current?.click()}
-                  className="w-16 h-16 rounded-full bg-white/10 border-2 border-dashed border-white/20 flex items-center justify-center hover:bg-white/20 transition-colors overflow-hidden"
+                  disabled={avatarProgress !== null}
+                  className="w-16 h-16 rounded-full bg-white/10 border-2 border-dashed border-white/20 flex items-center justify-center hover:bg-white/20 transition-colors overflow-hidden disabled:opacity-60"
                 >
-                  {editAvatarUrl ? (
+                  {avatarProgress !== null ? (
+                    <span className="text-white/60 text-lg animate-pulse">…</span>
+                  ) : editAvatarUrl ? (
                     <img src={editAvatarUrl} alt="Avatar" className="w-full h-full object-cover" />
                   ) : (
                     <span className="text-white/40 text-xs text-center">{t('profile.uploadPhoto')}</span>
@@ -221,6 +244,22 @@ export function CharacterSettingsCard({ profile, onlineEnabled, onRemove, testId
                   className="hidden"
                   onChange={handleEditFileUpload}
                 />
+                {/* Upload-Fortschrittsbalken: Lesen (0–90 %) + Kompression (100 %) —
+                    asynchron, blockiert weder das UI noch laufende Matches. */}
+                {avatarProgress !== null && (
+                  <div className="mt-1.5 w-16">
+                    <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-cyan-400 to-purple-400 transition-all duration-150"
+                        style={{ width: `${Math.max(6, Math.round(avatarProgress * 100))}%` }}
+                      />
+                    </div>
+                    <p className="text-[9px] text-white/40 mt-1 text-center">{t('profile.avatarProcessing')}</p>
+                  </div>
+                )}
+                {avatarError && (
+                  <p className="text-[9px] text-red-300 mt-1 max-w-[130px] leading-tight">{avatarError}</p>
+                )}
               </div>
               <div className="flex-1 space-y-3">
                 <Input
@@ -239,7 +278,7 @@ export function CharacterSettingsCard({ profile, onlineEnabled, onRemove, testId
                 <div className="flex gap-2">
                   <Button 
                     onClick={saveEditedCharacter} 
-                    disabled={!editName.trim()} 
+                    disabled={!editName.trim() || avatarProgress !== null} 
                     size="sm"
                     className="bg-gradient-to-r from-cyan-500 to-purple-500 h-7"
                   >

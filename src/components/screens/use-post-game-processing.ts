@@ -924,6 +924,14 @@ export function usePostGameProcessing({
                 setUploadStatus('success');
                 const verified = !!result.verified;
                 setIsVerified(verified);
+                // Fix „Scores brauchen Minuten bis sie im Online-Leaderboard
+                // auftauchen": der Score ist JETZT auf dem Server — den
+                // Session-Cache der Global-Boards verwerfen, damit der nächste
+                // Highscore-Besuch frische Daten holt statt eines Snapshots
+                // von VOR diesem Upload.
+                import('@/lib/leaderboard/board-cache')
+                  .then(({ invalidateGlobalBoardCache }) => invalidateGlobalBoardCache())
+                  .catch(() => { /* non-critical */ });
                 // Verified uploads always include the rank; non-verified new bests use a fixed message.
                 const key = verified
                   ? 'resultsScreen.uploadedRankVerified'

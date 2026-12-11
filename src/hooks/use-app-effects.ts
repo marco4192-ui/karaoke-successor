@@ -100,6 +100,69 @@ export function useAppEffects() {
     preloadLibrary().catch(() => { /* already warned inside the coordinator */ });
   }, []);
 
+  // ── Legacy-Avatar-Migration (Fix „Profilbild blockiert das Spiel") ──
+  // Vor dem Upload-Fix landeten VOLLAUFLÖSENDE Fotos (5–15 MB base64) im
+  // Store; sie werden in JEDEM persistierten Store-Write serialisiert und
+  // zusätzlich in jeden Highscore-Eintrag kopiert → Freeze bei jedem
+  // Store-Update + LocalStorage-Quota-Überschreitung. Diese Migration
+  // komprimiert bestehende Riesen-Avatare EINMALIG im Hintergrund nach
+  // (asynchron, nach dem App-Boot, dedupliziert über alle Einträge).
+  // Nach dem Durchlauf sind alle Avatare klein — der Check ist danach ein
+  // schneller No-Op.
+  useEffect(() => {
+    let cancelled = false;
+    const migrateOversizedAvatars = async () => {
+      try {
+        const { compressAvatarDataUrl, isOversizedAvatar } = await import('@/lib/profile/avatar');
+        const { useGameStore } = await import('@/lib/game/store');
+
+        // Collect every UNIQUE oversized avatar data URL (profiles + the
+        // per-highscore copies) — each is compressed exactly once.
+        const oversized = new Set<string>();
+        const { profiles, highscores } = useGameStore.getState();
+        for (const p of profiles) {
+          if (isOversizedAvatar(p.avatar)) oversized.add(p.avatar);
+        }
+        for (const h of highscores) {
+          if (isOversizedAvatar(h.playerAvatar)) oversized.add(h.playerAvatar);
+        }
+        if (oversized.size === 0) return; // nothing to do (the normal case)
+
+        const compressed = new Map<string, string>();
+        await Promise.all([...oversized].map(async (url) => {
+          const small = await compressAvatarDataUrl(url);
+          if (small) compressed.set(url, small);
+        }));
+        if (cancelled || compressed.size === 0) return;
+
+        // Profiles → updateProfile (persists via the normal store write).
+        for (const p of useGameStore.getState().profiles) {
+          const small = p.avatar ? compressed.get(p.avatar) : undefined;
+          if (small) useGameStore.getState().updateProfile(p.id, { avatar: small });
+        }
+        // Highscores → single bulk setState (one persist write).
+        let hsChanged = false;
+        const nextHighscores = useGameStore.getState().highscores.map(h => {
+          const small = h.playerAvatar ? compressed.get(h.playerAvatar) : undefined;
+          if (small) {
+            hsChanged = true;
+            return { ...h, playerAvatar: small };
+          }
+          return h;
+        });
+        if (hsChanged) {
+          useGameStore.setState((_s) => ({ highscores: nextHighscores }));
+        }
+      } catch { /* non-critical — retried on the next app start */ }
+    };
+    // Let the app settle first — this is strictly background work.
+    const timer = setTimeout(() => { void migrateOversizedAvatars(); }, 8000);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, []);
+
   // R41/P10: Central mic-device watcher — bind the devicechange listener
   // early and run ONE startup prune of MULTI_MIC_CONFIG so entries for
   // devices that disappeared while the app was closed are gone before any

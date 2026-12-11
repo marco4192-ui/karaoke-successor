@@ -29,6 +29,17 @@ import type { BatchScoresResponse } from './types';
 /** Difficulty chip values on the board (API naming). */
 export type BoardDifficulty = 'all' | 'easy' | 'normal' | 'hard';
 
+/**
+ * Session-cache TTL (ms). Fix „Scores brauchen Minuten bis sie im
+ * Online-Leaderboard auftauchen": der Upload selbst ist sekundenschnell —
+ * die Anzeige diente aber einen unbestimmt alten Snapshot aus einem
+ * TTL-losen Modul-Cache (nur manueller Refresh/App-Neustart halfen).
+ * Künftig: ein Snapshot ist höchstens 90 s alt, danach refetcht der
+ * Highscore-Screen automatisch. Das Rate-Limit-Schutzziel (R84) bleibt
+ * erhalten — Screens, die innerhalb der 90 s erneut geöffnet werden,
+ * treffen weiterhin den Cache ohne Request-Flut. */
+export const BOARD_CACHE_TTL_MS = 90_000;
+
 /** One cached global-board fetch: the solo ('s') and duet ('d') boards of
  *  every eligible song hash, plus how they were fetched. */
 export interface GlobalBoardSnapshot {
@@ -57,11 +68,23 @@ export function boardCacheKey(libraryVersion: number, mottoKey: string): string 
  * The cached snapshot that can answer the given difficulty chip, or null.
  * A per_difficulty snapshot (v3.7.2 server) answers every chip; a legacy
  * snapshot only answers the difficulty it was fetched for.
+ * Snapshots older than BOARD_CACHE_TTL_MS are treated as absent (and
+ * dropped from the map) — the caller refetches fresh data.
  */
 export function getCachedGlobalBoards(cacheKey: string, difficulty: BoardDifficulty): GlobalBoardSnapshot | null {
-  const perDiff = cache.get(`${cacheKey}|perdiff`);
-  if (perDiff) return perDiff;
-  return cache.get(`${cacheKey}|${difficulty}`) ?? null;
+  const perDiffKey = `${cacheKey}|perdiff`;
+  const perDiff = cache.get(perDiffKey);
+  if (perDiff) {
+    if (Date.now() - perDiff.fetchedAt <= BOARD_CACHE_TTL_MS) return perDiff;
+    cache.delete(perDiffKey);
+  }
+  const legacyKey = `${cacheKey}|${difficulty}`;
+  const legacy = cache.get(legacyKey) ?? null;
+  if (legacy && Date.now() - legacy.fetchedAt > BOARD_CACHE_TTL_MS) {
+    cache.delete(legacyKey);
+    return null;
+  }
+  return legacy;
 }
 
 /** Store/replace a snapshot (perDifficulty snapshots land under the shared
@@ -73,5 +96,16 @@ export function setCachedGlobalBoards(cacheKey: string, snapshot: GlobalBoardSna
 
 /** Drop every cached snapshot (manual refresh button / "real" retry). */
 export function clearGlobalBoardCache(): void {
+  cache.clear();
+}
+
+/**
+ * Invalidate the boards after new scores reached the SERVER (successful
+ * upload / outbox flush) — the very next Highscore visit then refetches
+ * immediately instead of serving a snapshot that predates the new scores.
+ * Cheaper than a full clear? No — same map.clear(); kept as a semantic
+ * entry point so callers express INTENT ("data changed server-side").
+ */
+export function invalidateGlobalBoardCache(): void {
   cache.clear();
 }

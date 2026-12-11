@@ -35,6 +35,9 @@ export const profileTranslations = {
     showPhoto: 'Show photo',
     photoUploaded: 'Photo uploaded',
     noPhoto: 'No photo',
+    avatarProcessing: 'Optimizing photo…',
+    avatarUnsupportedFormat: 'Unsupported image format — please choose a JPEG or PNG photo',
+    avatarUploadError: 'Photo could not be processed',
     privacyHint: 'Your scores will be uploaded to the global leaderboard.',
     privacyHintDesc: 'You can opt out at any time in Profile Settings.',
     storageMode: {

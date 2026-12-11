@@ -20,6 +20,9 @@ interface ProfileCreateViewProps {
   profileColor: string;
   onProfileColorChange: (_color: string) => void;
   avatarPreview: string | null;
+  /** True while the picked photo is being compressed asynchronously — shows
+   *  a small progress hint and prevents saving a profile without the photo. */
+  avatarProcessing?: boolean;
   profileColors: readonly string[];
   fileInputRef: React.RefObject<HTMLInputElement | null>;
   onCreateProfile: (_hostProfile?: MobileProfile, _accountOptions?: MobileAccountOptions) => void;
@@ -34,6 +37,7 @@ export function MobileProfileCreateView({
   profileColor,
   onProfileColorChange,
   avatarPreview,
+  avatarProcessing = false,
   profileColors,
   fileInputRef,
   onCreateProfile,
@@ -214,9 +218,15 @@ export function MobileProfileCreateView({
             <div className="flex flex-col items-center">
               <button 
                 onClick={() => fileInputRef.current?.click()}
-                className="w-24 h-24 rounded-full bg-white/10 border-2 border-dashed border-white/30 flex items-center justify-center overflow-hidden hover:border-cyan-400 transition-colors"
+                disabled={avatarProcessing}
+                className="w-24 h-24 rounded-full bg-white/10 border-2 border-dashed border-white/30 flex items-center justify-center overflow-hidden hover:border-cyan-400 transition-colors disabled:opacity-60"
               >
-                {avatarPreview ? (
+                {avatarProcessing ? (
+                  <div className="text-center">
+                    <span className="inline-block w-5 h-5 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
+                    <p className="text-[10px] text-white/40 mt-1">{t('profile.avatarProcessing')}</p>
+                  </div>
+                ) : avatarPreview ? (
                   <img src={avatarPreview} alt="Avatar" className="w-full h-full object-cover" />
                 ) : (
                   <div className="text-center">
