@@ -77,7 +77,7 @@ export default function AfterTenKaraoke() {
   // ── Screen navigation (screen state + party-mode guard) ──
   // NOTE: the guard's isPartyModeActive flag is intentionally NOT used here —
   // see isPartyActiveDirect below (Bug 12).
-  const { screen, setScreen, navigateWithGuard, pendingNavigation, setPendingNavigation, markPartyConfirmed } = useScreenNavigation(party);
+  const { screen, setScreen, navigateWithGuard, pendingNavigation, setPendingNavigation } = useScreenNavigation(party);
 
   // ── Home "Singen" launcher: preselected start mode for the Library ──
   // (state + handler + reset effect extracted to src/app/hooks/use-library-launch-preselect.ts)
@@ -318,14 +318,24 @@ export default function AfterTenKaraoke() {
       <PartyExitConfirmDialog
         onStay={() => setPendingNavigation(null)}
         onLeave={() => {
-          const target = pendingNavigation;
           setPendingNavigation(null);
-          markPartyConfirmed();
           // Item 14: force — explicit leave confirmation must fully reset
           party.resetPartyState(true);
           resetGame();
           setGameMode('standard');
-          setScreen(target);
+          // User request (exit-prevention overlay): confirming "Verlassen"
+          // must land in the Party-Hauptmenü (mode selection) — NOT on the
+          // originally requested target screen (e.g. the start page after
+          // the "Startseite" NavBar click / F1 shortcut). Same destination
+          // as the "Party-Modus beenden" button (handlePartyModeEnd) and
+          // the companion leave path, so the player stays in the party
+          // context and can immediately pick the next mode.
+          // NOTE: no markPartyConfirmed() here — resetPartyState(true)
+          // already clears all party state (computePartyModeActive=false),
+          // so the navigation guard cannot re-trigger; a stale confirmed-
+          // flag would silently bypass the guard for a NEWLY started party
+          // game (same Bug-12 latch hazard the other leave paths avoid).
+          setScreen('party');
         }}
       />
     );
