@@ -45,6 +45,7 @@ export function MobileProfileEditView({
   onProfileNameChange,
   profileColor,
   onProfileColorChange,
+  avatarPreview,
   avatarProcessing = false,
   connectionCode,
   profileColors,
