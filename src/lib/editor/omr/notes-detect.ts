@@ -394,82 +394,179 @@ function headCandidatesFromCore(
       continue;
     }
     // Two heads bridged by a slur/tie survived the closing as ONE wide blob:
-    // split at the thinnest column in the middle 60 %.
+    // split at the thinnest column in the middle 60 % — but ONLY when there
+    // IS a neck. A real bridge is CLEARLY thinner than the two fat head
+    // columns; a UNIFORM bar (merged double beams, a thick single beam, a
+    // welded text row) has no neck at all, and splitting it anywhere just
+    // emits bar fragments that pass every head filter and surface as
+    // phantom notes high above the staff. Uniform bars are dropped whole.
     if (bw > 1.15 * s && bw <= 5.5 * s && bh <= 0.8 * s) {
-      const mid0 = c.x0 + bw * 0.2;
-      const mid1 = c.x1 - bw * 0.2;
-      let bestX = -1;
-      let bestInk = Number.POSITIVE_INFINITY;
-      for (let x = Math.ceil(mid0); x <= mid1; x++) {
-        let colInk = 0;
-        for (let y = c.y0; y <= c.y1; y++) colInk += core[y * w + x];
-        if (colInk < bestInk) {
-          bestInk = colInk;
-          bestX = x;
+      const bwInt = c.x1 - c.x0 + 1;
+      const colInk = new Int32Array(bwInt);
+      let maxCol = 0;
+      for (let i = 0; i < bwInt; i++) {
+        let ink = 0;
+        for (let y = c.y0; y <= c.y1; y++) ink += core[y * w + (c.x0 + i)];
+        colInk[i] = ink;
+        if (ink > maxCol) maxCol = ink;
+      }
+      const iMid0 = Math.max(0, Math.floor(bw * 0.2));
+      const iMid1 = Math.min(bwInt - 1, Math.max(iMid0, Math.ceil(bw * 0.8)));
+      let minCol = Number.POSITIVE_INFINITY;
+      let bestI = iMid0;
+      for (let i = iMid0; i <= iMid1; i++) {
+        if (colInk[i] < minCol) {
+          minCol = colInk[i];
+          bestI = i;
         }
       }
-      if (bestX > c.x0 && bestX < c.x1) {
-        const left = blobStats(core, w, c.x0, c.y0, bestX - 1, c.y1);
-        const right = blobStats(core, w, bestX + 1, c.y0, c.x1, c.y1);
-        for (const half of [left, right]) {
-          const hw = half.area > 0 ? Math.max(1, bw / 2) : 0;
-          if (half.area >= 0.05 * s * s && hw > 0) {
-            out.push({
-              x: half.cx,
-              y: half.cy,
-              w: Math.abs(bestX - c.x0),
-              h: bh,
-              fromSplit: true,
-            });
+      const bestX = c.x0 + bestI;
+      // Neck test: the thinnest middle column must be clearly thinner than
+      // the fat columns — a uniform bar is not a head pair, drop it whole.
+      if (maxCol >= 3 && minCol < 0.75 * maxCol && bestX > c.x0 && bestX < c.x1) {
+        for (const half of [
+          { hx0: c.x0, hx1: bestX - 1 },
+          { hx0: bestX + 1, hx1: c.x1 },
+        ]) {
+          const stats = blobStats(core, w, half.hx0, c.y0, half.hx1, c.y1);
+          if (stats.area < 0.05 * s * s) continue;
+          // Half-shape test: a NOTEHEAD half has fat columns nearly as tall
+          // as it is wide. A flat sliver (the arc strip of a thick tie or
+          // slur that survived the closing) is far wider than tall — all its
+          // columns are thin, so its "fat extent" spans the whole half and
+          // the aspect test rejects it.
+          const h0 = half.hx0 - c.x0;
+          const h1 = half.hx1 - c.x0;
+          let hMax = 0;
+          for (let i = h0; i <= h1; i++) if (colInk[i] > hMax) hMax = colInk[i];
+          let fat = 0;
+          if (hMax > 0) {
+            for (let i = h0; i <= h1; i++) if (colInk[i] >= 0.5 * hMax) fat++;
           }
+          if (fat <= 0 || bh < 0.4 * fat) continue;
+          out.push({ x: stats.cx, y: stats.cy, w: Math.max(1, fat), h: bh, fromSplit: true });
         }
       }
       continue;
     }
-    // Stacked heads (chord) or head+stem stacks that the closing fattened
-    // into connectors survived as ONE TALL blob. Split position: first the
-    // thinnest CORE row (surviving connector); when the core is a SOLID
-    // block (a chord the closing welded shut), fall back to the thinnest
-    // CLEAN row — the bare stems between the heads are far thinner than any
-    // head row, even after the closing filled the gap.
-    if (bh > 1.15 * s && bh <= 5.5 * s && bw <= 2.2 * s) {
+    // Stacked heads (chord, second interval) or a head welded to foreign
+    // verticals (ledger lines above/below the staff, stacked stems) survived
+    // as ONE TALL blob. Split position: first the thinnest CORE row (a
+    // surviving connector); when the core is a SOLID block (the closing
+    // welded everything shut), fall back to the thinnest CLEAN row — the
+    // gap between a head and its ledger line is empty paper, the waist
+    // between two stacked head arcs is clearly thinner than any head row,
+    // while a uniform solid column (a barline strip, a merged bar) has NO
+    // waist at all and is dropped. The floor is 0.74 s — just above the
+    // normal head gate (0.75 s) — so ledger-welded heads (weld-inflated to
+    // 0.8–1.1 s) reach this split instead of falling through every gate and
+    // vanishing (user report: notes above the staff were not imported).
+    if (bh > 0.74 * s && bh <= 5.5 * s && bw <= 2.2 * s) {
       const midY0 = Math.round(c.y0 + bh * 0.2);
       const midY1 = Math.round(c.y1 - bh * 0.2);
-      let bestY = -1;
+      let coreThinY = -1;
       let bestRowInk = Number.POSITIVE_INFINITY;
       for (let y = midY0; y <= midY1; y++) {
         let ink = 0;
         for (let x = c.x0; x <= c.x1; x++) ink += core[y * w + x];
         if (ink < bestRowInk) {
           bestRowInk = ink;
-          bestY = y;
+          coreThinY = y;
         }
       }
-      if (bestY > c.y0 + 1 && bestY < c.y1 - 1 && bestRowInk > bw * 0.75) {
-        // Solid core — try the clean image's waist (bare stems).
+      // Split row choice. A thin CORE row inside the blob IS the neck
+      // between two head cores — but a thin row AT the band's edge is just
+      // the core's taper, not a neck; those (and fully solid cores, where
+      // the closing welded the parts shut) fall through to the CLEAN
+      // profile analysis, which keeps the true geometry:
+      //   1) VALLEY — two stacked heads still overlap horizontally (a
+      //      second interval shares arcs, cleanMin ≈ 0.6–0.75 × cleanMax);
+      //      a uniform solid column is ≈ 1.0. Dropping real second-interval
+      //      chords entirely was the old 0.55 bug (chord vanished: no
+      //      note, no shadow).
+      //   2) HUMPS — a VERY tight second-interval chord has no thin row at
+      //      all, but its clean profile still peaks at the two equators
+      //      and tapers to thin arcs at the extremes, while a solid bar
+      //      (barline strip, merged bar) is uniform top to bottom.
+      // A blob with neither is not a stack — dropped whole.
+      let bestY = -1;
+      if (
+        coreThinY > c.y0 + 1 &&
+        coreThinY < c.y1 - 1 &&
+        bestRowInk <= bw * 0.75
+      ) {
+        bestY = coreThinY;
+      }
+      if (bestY < 0) {
+        const rowInkAt = (yy: number): number => {
+          let ink = 0;
+          for (let x = c.x0; x <= c.x1; x++) ink += clean[yy * w + x] ? 1 : 0;
+          return ink;
+        };
+        // Full-blob profile (not the 20 % trimmed band): the neck between a
+        // head and its ledger line sits in the OUTER fifth of the weld and
+        // the trimmed band missed it, splitting heads at their own bottom
+        // edge instead (duplicate shadow at s=16).
         let cleanMin = Number.POSITIVE_INFINITY;
         let cleanMax = 0;
-        for (let y = midY0; y <= midY1; y++) {
-          let ink = 0;
-          for (let x = c.x0; x <= c.x1; x++) ink += clean[y * w + x] ? 1 : 0;
+        for (let y = c.y0 + 1; y <= c.y1 - 1; y++) {
+          const ink = rowInkAt(y);
           if (ink < cleanMin) cleanMin = ink;
           if (ink > cleanMax) cleanMax = ink;
         }
-        if (cleanMax > 0 && cleanMin > cleanMax * 0.55) {
-          bestY = -1; // no waist anywhere — not a stack, drop it
-        } else {
-          // Re-find the thinnest CLEAN row (the whole middle band, not just
-          // where the core minimum happened to be).
+        let splitY = -1;
+        if (cleanMax > 0 && cleanMin <= cleanMax * 0.8) {
           let minInk = Number.POSITIVE_INFINITY;
-          for (let y = midY0; y <= midY1; y++) {
-            let ink = 0;
-            for (let x = c.x0; x <= c.x1; x++) ink += clean[y * w + x] ? 1 : 0;
+          for (let y = c.y0 + 1; y <= c.y1 - 1; y++) {
+            const ink = rowInkAt(y);
             if (ink < minInk) {
               minInk = ink;
-              bestY = y;
+              splitY = y;
+            }
+          }
+          // A valley that sits AT the band's edge is not a waist between
+          // two heads — e.g. a chord whose lower head rides a staff line
+          // (the surviving line inflates its rows and the "thinnest" row
+          // ends up being the upper equator itself). Fall through to the
+          // hump analysis instead of splitting a head in half.
+          if (splitY <= c.y0 + 1 || splitY >= c.y1 - 1) splitY = -1;
+        }
+        // 2) Humps: the clean profile still peaks at the two equators and
+        //    tapers to thin arcs at the extremes, while a solid bar is
+        //    uniform top to bottom.
+        if (splitY < 0) {
+          const topInk = rowInkAt(c.y0);
+          const botInk = rowInkAt(c.y1);
+          if (topInk <= cleanMax * 0.85 && botInk <= cleanMax * 0.85) {
+            // Narrow bands (30 % of the blob): with wide bands both bands
+            // reach the weld row in the middle and BOTH "peaks" land there
+            // (distance 0) — the split must find the two EQUATORS, which sit
+            // inside the outer thirds.
+            const band = Math.max(1, Math.round(bh * 0.3));
+            let peakUp = -1;
+            let peakUpInk = -1;
+            for (let y = c.y0; y <= Math.min(c.y1, c.y0 + band); y++) {
+              const ink = rowInkAt(y);
+              if (ink > peakUpInk) {
+                peakUpInk = ink;
+                peakUp = y;
+              }
+            }
+            let peakDn = -1;
+            let peakDnInk = -1;
+            for (let y = Math.max(c.y0, c.y1 - band); y <= c.y1; y++) {
+              const ink = rowInkAt(y);
+              if (ink > peakDnInk) {
+                peakDnInk = ink;
+                peakDn = y;
+              }
+            }
+            if (peakDn - peakUp >= 0.3 * s && peakUpInk >= cleanMax * 0.5 && peakDnInk >= cleanMax * 0.5) {
+              splitY = Math.round((peakUp + peakDn) / 2);
             }
           }
         }
+        bestY = splitY;
       }
       if (bestY > c.y0 + 1 && bestY < c.y1 - 1) {
         for (const part of [
@@ -519,6 +616,21 @@ function headCandidatesFromCore(
             for (let x = c.x0; x <= c.x1; x++) ink += core[y * w + x];
             if (ink > coreMax) coreMax = ink;
           }
+          // Part validation: a real head's equator carries a WIDE clean row
+          // above or below it (the arcs at ±0.35 s span 5+ px); a flat strip
+          // — a ledger line remnant welded below a high head — has empty
+          // rows there except a stray 2–3 px stem slice, which is why the
+          // check is on the WIDER side, not the sum. It is not a head and
+          // must not become a phantom chord shadow.
+          const probeUp = Math.max(0, Math.round(headY - 0.35 * s));
+          const probeDn = Math.min(h - 1, Math.round(headY + 0.35 * s));
+          let sideUp = 0;
+          let sideDn = 0;
+          for (let x = anchorX0; x <= anchorX1; x++) {
+            sideUp += clean[probeUp * w + x];
+            sideDn += clean[probeDn * w + x];
+          }
+          if (Math.max(sideUp, sideDn) < Math.max(4, 0.3 * s)) continue;
           out.push({ x: headX, y: headY, w: coreMax, h: part.y1 - part.y0 + 1, fromSplit: true });
         }
       }
@@ -646,14 +758,33 @@ function classifyHead(
   // Filled vs hollow: solidness of a small center box. Stems attach at the
   // head's EDGE (≥ 0.7 s out) and staff lines inside the hole were already
   // removed by the line removal — so the center is clean either way.
+  // The box is EXACTLY innerW × innerH pixels (anchored at a rounded corner)
+  // and the ratio divides by that same area — floor/ceil edges inflated the
+  // box to 5×5 px at small scales (bigger than some holes) and imported
+  // half and whole notes as filled quarters.
   const innerW = Math.max(2, Math.round(0.4 * s));
   const innerH = Math.max(2, Math.round(0.3 * s));
-  const innerInk = inkInBox(
-    clean, w, h,
-    hx - innerW / 2, hy - innerH / 2,
-    hx + innerW / 2, hy + innerH / 2,
-  );
-  const innerSolid = innerInk / (innerW * innerH);
+  const ibx0 = Math.max(0, Math.round(hx) - Math.floor(innerW / 2));
+  const iby0 = Math.max(0, Math.round(hy) - Math.floor(innerH / 2));
+  const ibx1 = Math.min(w - 1, ibx0 + innerW - 1);
+  const iby1 = Math.min(h - 1, iby0 + innerH - 1);
+  let innerInk = 0;
+  // Row-wise minimum, not the box average: the staff line under a hollow
+  // head is NOT removed (the ring bands ±2 px around the hole re-trigger
+  // the line-removal keep rule), so the box average picks up 2 line rows
+  // and every half/whole head read as "filled". A HOLLOW head has at least
+  // one fully empty row inside the box; a FILLED head is solid in every
+  // row. A stray pixel on one hole row still stays under the hollow floor.
+  let innerSolid = 1;
+  for (let y = iby0; y <= iby1; y++) {
+    const off = y * w;
+    let rowInk = 0;
+    for (let x = ibx0; x <= ibx1; x++) rowInk += clean[off + x];
+    innerInk += rowInk;
+    const rowSolid = rowInk / Math.max(1, ibx1 - ibx0 + 1);
+    if (rowSolid < innerSolid) innerSolid = rowSolid;
+  }
+  if (innerInk === 0) innerSolid = 0;
   const stemUpRun = detectStem(clean, w, h, hx, hy, s, true);
   const stemDownRun = detectStem(clean, w, h, hx, hy, s, false);
   const minStem = 1.45 * s;
@@ -741,11 +872,18 @@ function detectBeams(
           thicks.sort((a, b) => a - b);
           const thick = thicks[1];
           if (thick >= 0.3 * s && thick <= 1.9 * s) {
+            // Levels: a single beam is one level regardless of how THICK the
+            // font prints it (a bold 0.7 s beam is still ONE beam and was
+            // misread as two). Only clearly-merged beam stacks (thickness
+            // ≥ 1.15 s = two 0.5 s beams welded at the row-merge gap) count
+            // by thickness; spaced beams arrive as separate segments and
+            // are counted by the per-note beam match below.
+            const lv = thick >= 1.15 * s ? Math.round(thick / (0.5 * s)) : 1;
             segs.push({
               y,
               x0: runStart,
               x1: x - 1,
-              levels: Math.max(1, Math.min(3, Math.round(thick / (0.5 * s)))),
+              levels: Math.max(1, Math.min(3, lv)),
             });
           }
         }
@@ -754,21 +892,38 @@ function detectBeams(
     }
   }
 
-  // Merge segments that sit on adjacent rows (one beam is 2-4 rows thick).
+  // Merge segments that belong to the same beam: overlapping x-range and
+  // ADJACENT rows. Several beams share the same rows, so the sorted list
+  // INTERLEAVES them; the merge therefore looks back over all recent
+  // segments and compares the ORIGINAL row — a running mean y drifts as
+  // rows merge, which made the lookback break too early and split every
+  // beam into two segments, doubling the per-note beam count.
   const merged: BeamSegment[] = [];
+  const lastRow: number[] = [];
+  const rowSum: number[] = [];
+  const rowCount: number[] = [];
   for (const seg of segs.sort((a, b) => a.y - b.y)) {
-    const prev = merged[merged.length - 1];
-    if (
-      prev &&
-      seg.y - prev.y <= 2 &&
-      seg.x0 <= prev.x1 + 2 &&
-      seg.x1 >= prev.x0 - 2
-    ) {
-      prev.x0 = Math.min(prev.x0, seg.x0);
-      prev.x1 = Math.max(prev.x1, seg.x1);
-      prev.y = (prev.y + seg.y) / 2;
+    let target = -1;
+    for (let i = merged.length - 1; i >= 0; i--) {
+      if (seg.y - lastRow[i] > 2) break; // rows sorted — older ones lie further
+      if (seg.x0 <= merged[i].x1 + 2 && seg.x1 >= merged[i].x0 - 2) {
+        target = i;
+        break;
+      }
+    }
+    if (target >= 0) {
+      const m = merged[target];
+      m.x0 = Math.min(m.x0, seg.x0);
+      m.x1 = Math.max(m.x1, seg.x1);
+      rowSum[target] += seg.y;
+      rowCount[target]++;
+      m.y = rowSum[target] / rowCount[target];
+      lastRow[target] = Math.max(lastRow[target], seg.y);
     } else {
       merged.push({ ...seg });
+      lastRow.push(seg.y);
+      rowSum.push(seg.y);
+      rowCount.push(1);
     }
   }
   return merged;
@@ -878,13 +1033,16 @@ function isClearlyNonNoteGlyph(
   const y1 = Math.min(h - 1, Math.round(cand.y + 0.95 * s));
   const x0 = Math.max(0, Math.round(cand.x - 0.75 * s));
   const x1 = Math.min(w - 1, Math.round(cand.x + 0.75 * s));
-  // Only ink runs that touch the candidate's own zone count — a neighbouring
-  // glyph further out must not widen the measurement.
-  const zoneL = cand.x - 0.55 * s;
-  const zoneR = cand.x + 0.55 * s;
+  // Only runs that BELONG to the candidate's own zone count: they must
+  // fully CROSS the zone or sit INSIDE it. A run that merely clips the
+  // zone's edge belongs to a NEIGHBOURING glyph (a head next to a tie arc)
+  // — counting it inflated the vertical extent of tie-arc fragments and
+  // let them slip through as phantom notes (user report).
+  const zoneL = cand.x - 0.4 * s;
+  const zoneR = cand.x + 0.4 * s;
 
   let maxSpan = 0; // widest row span (leftmost..rightmost zone ink)
-  let sumInk = 0; // ink of the zone-touching runs (solidity of the block)
+  let sumInk = 0; // ink of the zone-belonging runs (solidity of the block)
   let firstInkRow = -1;
   let lastInkRow = -1;
   for (let y = y0; y <= y1; y++) {
@@ -898,7 +1056,9 @@ function isClearlyNonNoteGlyph(
         if (runStart < 0) runStart = x;
       } else if (runStart >= 0) {
         const runEnd = x - 1;
-        if (runEnd >= zoneL && runStart <= zoneR) {
+        const crosses = runStart <= zoneL && runEnd >= zoneR;
+        const inside = runStart >= zoneL && runEnd <= zoneR;
+        if (crosses || inside) {
           sumInk += runEnd - runStart + 1;
           if (spanLeft < 0 || runStart < spanLeft) spanLeft = runStart;
           if (spanRight < 0 || runEnd > spanRight) spanRight = runEnd;
@@ -919,17 +1079,89 @@ function isClearlyNonNoteGlyph(
   if (maxSpan < 0.85 * s) return true;
 
   // Flat solid block: head-wide but far too flat for a whole note (~1 space
-  // tall) — half/whole rests sit at ~0.3 spaces and are solid.
+  // tall) — half/whole rests sit at ~0.3 spaces and are solid. Solidity 0.55
+  // (was 0.7): the arc strip of a thick tie/slur that slipped past the split
+  // gates is only ~0.5 solid and must still be caught (it was regularly
+  // imported as a phantom note, user report). Real whole/half notes are
+  // protected by the EXTENT gate (a head spans ~1 space vertically).
   const extent = lastInkRow - firstInkRow + 1;
   if (
     maxSpan >= 0.85 * s &&
     extent > 0 &&
     extent <= 0.62 * s &&
-    sumInk / (maxSpan * extent) >= 0.7
+    sumInk / (maxSpan * extent) >= 0.55
   ) {
     return true;
   }
   return false;
+}
+
+// ─── Head equator re-anchoring ────────────────────────────────────────────
+
+/**
+ * Re-anchor a head candidate's y on the head's EQUATOR — the row with the
+ * most clean ink in a TIGHT column window centred on the candidate.
+ *
+ * The eroded core's CENTROID drifts when the closing welded foreign ink to
+ * the head (a stem base, a slur/tie stub, a ledger line, the neighbour's
+ * arc), and HALF A STAFF SPACE already decides the diatonic step — a drift
+ * of 0.25 s is a wrong pitch. Measured identical notes were imported with
+ * different pitches this way (user report: "obwohl die ersten Noten genau
+ * gleich waren, wurde eine Note mit einem höheren Ton platziert").
+ *
+ * The head itself is a centrally symmetric ellipse: its widest row IS its
+ * centre. Only the candidate's own columns count (±0.35 s — the stem sits
+ * outside at ±0.5 s, neighbours beyond 1.1 s), so uniform vertical ink like
+ * a stem shifts no argmax. Hollow heads peak FLAT across the hole (left
+ * wall + right wall per row), so the first max row would sit at the
+ * plateau's edge — the plateau MIDPOINT is the true equator. A ledger
+ * line through the head adds its ink to exactly the equator row and
+ * therefore reinforces it.
+ */
+function refineHeadY(
+  clean: Uint8Array,
+  w: number,
+  h: number,
+  cand: HeadCandidate,
+  s: number,
+): number {
+  // ±0.45 s covers ~72 % of the head width — wide enough for the equator
+  // row to dominate the profile at the smallest scales (±0.35 s clipped the
+  // head to a flat 5 px profile where a slur's 2 px decided the argmax),
+  // narrow enough to stay inside the stem (±0.5 s) and the nearest
+  // neighbour head (≥ 0.68 s edge distance).
+  const half = Math.max(2, Math.round(0.45 * s));
+  const x0 = Math.max(0, Math.round(cand.x) - half);
+  const x1 = Math.min(w - 1, Math.round(cand.x) + half);
+  const y0 = Math.max(0, Math.round(cand.y - 0.6 * s));
+  const y1 = Math.min(h - 1, Math.round(cand.y + 0.6 * s));
+  if (x1 < x0 || y1 < y0) return cand.y;
+  const rows = y1 - y0 + 1;
+  const rowInk = new Int32Array(rows);
+  let best = 0;
+  for (let y = y0; y <= y1; y++) {
+    const off = y * w;
+    let ink = 0;
+    for (let x = x0; x <= x1; x++) ink += clean[off + x];
+    rowInk[y - y0] = ink;
+    if (ink > best) best = ink;
+  }
+  if (best <= 0) return cand.y;
+  // GLOBAL plateau span: a hollow head's profile is BIMODAL (both ring
+  // walls above the hole's minimum) — the plateau between the wall rows
+  // is symmetric around the true equator, while a band around the argmax
+  // would sit on ONE wall and shift the pitch a half step.
+  const thr = best * 0.85;
+  let p0 = -1;
+  let p1 = -1;
+  for (let i = 0; i < rows; i++) {
+    if (rowInk[i] >= thr) {
+      if (p0 < 0) p0 = i;
+      p1 = i;
+    }
+  }
+  if (p0 < 0) return cand.y;
+  return y0 + (p0 + p1) / 2;
 }
 
 // ─── Main entry ──────────────────────────────────────────────────────────────
@@ -1110,7 +1342,9 @@ export function recognizeNotes(
       }
       group.sort((a, b) => a.cand.y - b.cand.y);
       keepers.push(group[0]);
-      for (let i = 1; i < group.length; i++) chordShadows.push({ x: group[i].cand.x, y: group[i].cand.y });
+      for (let i = 1; i < group.length; i++) {
+        chordShadows.push({ x: group[i].cand.x, y: group[i].cand.y });
+      }
     }
     keepers.sort((a, b) => a.cand.x - b.cand.x);
 
@@ -1129,29 +1363,51 @@ export function recognizeNotes(
 
     for (const { cand, cls } of keepers) {
       const low = cand.fromSplit;
-      // ── beam match ──
+      // ── head equator: the eroded-core centroid drifts when foreign ink
+      //    welded to the head — re-anchor the pitch on the head's own
+      //    widest row before any step math (see refineHeadY). ──
+      const headY = refineHeadY(clean, w, h, cand, s);
+      // ── beam match: ALL segments hanging on this stem ──
+      // A 16th carries TWO beams: the stem END touches the outer one, the
+      // second sits ~0.8 s further toward the head. Count every segment on
+      // the stem's x between the free end and ~2 s toward the head (the
+      // head arcs start ~2.7 s down the stem — outside the window); a
+      // single clearly merged segment (thickness ≥ 1.15 s) counts its
+      // merged levels.
       let beamLevels = 0;
       if (cls.hasStem) {
-        const match = beams.find(
-          b =>
-            cls.stemX >= b.x0 - 2 &&
-            cls.stemX <= b.x1 + 2 &&
-            Math.abs(b.y - cls.stemEndY) <= 0.6 * s,
-        );
-        if (match) beamLevels = match.levels;
+        const near = 0.6 * s;
+        const span = 2.0 * s;
+        const lo = cls.stemUp ? cls.stemEndY - near : cls.stemEndY - span;
+        const hi = cls.stemUp ? cls.stemEndY + span : cls.stemEndY + near;
+        let count = 0;
+        let mergedLevels = 0;
+        for (const b of beams) {
+          if (cls.stemX >= b.x0 - 2 && cls.stemX <= b.x1 + 2 && b.y >= lo && b.y <= hi) {
+            count++;
+            if (b.levels > mergedLevels) mergedLevels = b.levels;
+          }
+        }
+        if (count > 1) beamLevels = count;
+        else if (count === 1) beamLevels = Math.max(1, mergedLevels);
+        if (beamLevels > 3) {
+          beamLevels = 3;
+        }
       }
       // ── flags (only unbeamed notes carry flags) ──
-      // A real flag is a thin curved stroke: ≈ 0.3 s² of ink for one, ≈ 0.6 s²
-      // for two. The stem itself contributes ≈ 0.1–0.15 s² inside the box.
+      // The flag curls to the OUTER side of the stem, so the box EXCLUDES the
+      // stem's own columns (0.3 s clearance — a 2 px stem edge sneaked under
+      // a 0.2 s cut and its ink alone faked a flag at small staff scales)
+      // and no stem ink is subtracted: a real flag carries ≈ 0.3 s² of ink
+      // (one) / ≈ 0.6 s² (two) in the outer box.
       let flagCount = 0;
       if (cls.hasStem && beamLevels === 0 && cls.filled) {
-        // Flag box at the free stem end, on the outer side of the stem.
-        const fx0 = cls.stemUp ? cls.stemX : cls.stemX - 1.0 * s;
+        const flagX0 = cls.stemUp ? cls.stemX + 0.3 * s : cls.stemX - 1.15 * s;
+        const flagX1 = flagX0 + 0.85 * s;
         const fy0 = cls.stemUp ? cls.stemEndY : cls.stemEndY - 1.3 * s;
-        const ink = inkInBox(clean, w, h, fx0, fy0, fx0 + 1.0 * s, fy0 + 1.3 * s);
-        const extra = ink - 0.15 * s * s;
-        if (extra > 0.5 * s * s) flagCount = 2;
-        else if (extra > 0.22 * s * s) flagCount = 1;
+        const ink = inkInBox(clean, w, h, flagX0, fy0, flagX1, fy0 + 1.3 * s);
+        if (ink > 0.5 * s * s) flagCount = 2;
+        else if (ink > 0.18 * s * s) flagCount = 1;
       }
       // ── augmentation dot ──
       const dot = dotComps.find(
@@ -1180,8 +1436,9 @@ export function recognizeNotes(
       beats = Math.max(0.25, Math.min(6, beats));
 
       // ── pitch: half a staff space = one diatonic step (positive = ABOVE
-      //    the top line = higher pitch → larger diatonic index) ──
-      const stepRaw = (sys.lineYs[0] - cand.y) / (s / 2);
+      //    the top line = higher pitch → larger diatonic index), measured
+      //    at the re-anchored head equator ──
+      const stepRaw = (sys.lineYs[0] - headY) / (s / 2);
       const step = Math.round(stepRaw);
       if (Math.abs(step) > 10) lowConf = true;
       if (Math.abs(stepRaw - step) > 0.33) lowConf = true;
@@ -1196,7 +1453,7 @@ export function recognizeNotes(
         midi,
         beats,
         x: cand.x,
-        y: cand.y,
+        y: headY,
         systemOffset: si,
         filled: cls.filled,
         hasStem: cls.hasStem,
