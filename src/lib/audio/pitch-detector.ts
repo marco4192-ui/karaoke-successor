@@ -13,6 +13,63 @@ export type { PitchDetectorConfig } from './pitch-config';
 // Re-export manager
 export { PitchDetectorManager, getPitchDetectorManager } from './pitch-detector-manager';
 
+/**
+ * Base getUserMedia audio constraints for karaoke pitch detection.
+ *
+ * MONO mode (default): AEC + AGC on, NS off (R94-5 / R110 rationales
+ * documented at the call sites).
+ *
+ * STEREO SPLIT mode (SingStar-style dual-mic adapters): the two mono mics
+ * arrive as the L/R channels of ONE stereo capture. Chromium's audio
+ * processing module (AEC/NS/AGC) runs on a MONO downmix of the input — with
+ * ANY of it enabled the track is delivered as 1 channel: the "left" player
+ * would then measure the MIX of both singers and the "right" player's
+ * splitter output would be pure silence. For a correct result the two
+ * channels MUST reach the ChannelSplitterNode unprocessed, so all
+ * processing is disabled and a stereo capture is requested explicitly.
+ * `channelCount: 2` is a plain (ideal) constraint — engines that cannot
+ * satisfy it deliver their best effort instead of throwing (unlike
+ * { exact }, which caused the earlier Tauri webview failures).
+ */
+function buildAudioConstraints(stereoSplit: boolean): MediaTrackConstraints {
+  return {
+    echoCancellation: !stereoSplit,
+    // R110 (user point 7): NS always off — Chrome's stationary noise
+    // suppressor ADAPTS within ~0.5–1.5 s and then attenuates LONG sustained,
+    // constant-pitch tones (ballad notes): the level dips below the mic gate
+    // and the rating cuts off mid-note. Karaoke needs the raw level.
+    noiseSuppression: false,
+    // R94-5: AGC on in mono mode (companion parity — quiet distant-mic
+    // singing stays above the gates). OFF in stereo split mode: AGC also
+    // runs inside the mono APM (see header) and would collapse L/R into one
+    // channel. Separation correctness beats level comfort for split mics.
+    autoGainControl: !stereoSplit,
+    ...(stereoSplit ? { channelCount: 2 } : {}),
+  };
+}
+
+/**
+ * Stereo split verification: warn when the delivered capture is mono while
+ * a stereo split was requested — the splitter's channel 1 (right) is silent
+ * on a mono stream, so the right-channel player scores nothing. This is the
+ * #1 diagnosable cause of "ein Mic bewertet nichts" reports with dual-mic
+ * adapters.
+ */
+function warnIfMonoCapture(stream: MediaStream, deviceId: string | undefined): void {
+  const track = stream.getAudioTracks()[0];
+  const reported = track?.getSettings().channelCount;
+  // Only warn when the browser explicitly reports a channel count < 2 —
+  // engines that don't report channelCount at all must not false-positive.
+  if (reported !== undefined && reported < 2) {
+    // eslint-disable-next-line no-console
+    console.warn(
+      `[PitchDetector] Stereo split requested but the capture delivers only ${reported} channel(s)` +
+        ` (device=${deviceId ?? 'default'}). The right-channel player will measure SILENCE —` +
+        ` the browser/OS downmixed the stereo input. Check that the adapter is opened without AEC/NS/AGC.`
+    );
+  }
+}
+
 export class PitchDetector {
   private audioContext: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
@@ -228,24 +285,10 @@ export class PitchDetector {
    */
   async initialize(deviceId?: string, stereoChannel?: number): Promise<boolean> {
     try {
-      // Build audio constraints — optionally target a specific device
-      // R94-5: autoGainControl true — matches the companion phone's
-      // constraints. With AGC off, quiet distant-mic singing dipped below
-      // the fixed volume/noise gates → null frames ("dropouts"), while the
-      // phone's AGC kept the level above its gate. Same constraints on both
-      // sides = same scoring basis.
-      // R110 (user point 7): noiseSuppression FALSE — Chrome's stationary
-      // noise suppressor ADAPTS within ~0.5–1.5 s and then attenuates LONG
-      // sustained, constant-pitch tones (ballad notes): the level dips below
-      // the mic gate, the rating cuts off mid-note ("Tonwertung nach ca. 1,5
-      // Sekunden abgebrochen"), and runs of same-pitch notes produced periodic
-      // Wertungsaussetzer once the suppressor was adapted. Karaoke needs the
-      // raw level — the difficulty gates handle the noise floor.
-      const audioConstraints: MediaTrackConstraints = {
-        echoCancellation: true,
-        noiseSuppression: false,
-        autoGainControl: true,
-      };
+      // Stereo split active? → stereo-preserving constraints (see
+      // buildAudioConstraints for the full rationale).
+      const stereoSplit = stereoChannel !== undefined && stereoChannel >= 0;
+      const audioConstraints: MediaTrackConstraints = buildAudioConstraints(stereoSplit);
       if (deviceId) {
         // IMPORTANT: Use { exact: deviceId } first for reliable mic selection
         // (e.g. in PTM mode where each player has a dedicated mic).
@@ -258,11 +301,16 @@ export class PitchDetector {
       }
 
       // Request high-quality audio for karaoke
-      // Note: sampleRate and channelCount are NOT standard getUserMedia
-      // constraints and cause issues in Tauri webviews — omit them.
+      // Note: sampleRate is NOT a standard getUserMedia constraint and causes
+      // issues in Tauri webviews — omitted. channelCount is only requested in
+      // stereo split mode (see buildAudioConstraints).
       this.mediaStream = await navigator.mediaDevices.getUserMedia({
         audio: audioConstraints,
       });
+
+      if (stereoSplit) {
+        warnIfMonoCapture(this.mediaStream, deviceId);
+      }
 
       this.audioContext = new AudioContext({ latencyHint: 'interactive' });
 
@@ -314,17 +362,13 @@ export class PitchDetector {
         console.warn(`[PitchDetector] OverconstrainedError for deviceId=${deviceId}, retrying without exact constraint…`);
         try {
           const fallbackConstraints: MediaTrackConstraints = {
-            echoCancellation: true,
-            // R110: NS off here too (see primary path — sustained-tone cutoff)
-            noiseSuppression: false,
-            // R95/2: AGC stays ON in the retry paths too — the primary path
-            // enables it for companion parity (R94-5); a fallback mic without
-            // AGC loses quiet singing below the gates (asymmetric dropouts
-            // depending on which code path opened the device).
-            autoGainControl: true,
+            ...buildAudioConstraints(stereoChannel !== undefined && stereoChannel >= 0),
             deviceId: { ideal: deviceId },
           };
           this.mediaStream = await navigator.mediaDevices.getUserMedia({ audio: fallbackConstraints });
+          if (stereoChannel !== undefined && stereoChannel >= 0) {
+            warnIfMonoCapture(this.mediaStream, deviceId);
+          }
 
           this.audioContext = new AudioContext({ latencyHint: 'interactive' });
           if (this.audioContext.state === 'suspended') {
@@ -359,14 +403,14 @@ export class PitchDetector {
         console.warn(`[PitchDetector] NotFoundError for deviceId=${deviceId}, retrying with default mic…`);
         try {
           this.mediaStream = await navigator.mediaDevices.getUserMedia({
-            audio: {
-              echoCancellation: true,
-              // R110: NS off here too (see primary path — sustained-tone cutoff)
-              noiseSuppression: false,
-              // R95/2: AGC parity (see OverconstrainedError retry above)
-              autoGainControl: true,
-            },
+            audio: buildAudioConstraints(stereoChannel !== undefined && stereoChannel >= 0),
           });
+          if (stereoChannel !== undefined && stereoChannel >= 0) {
+            // Default-mic fallback: a stereo split is only meaningful on the
+            // originally requested adapter — still verify, the warning makes
+            // the (likely) mono fallback visible instead of silent.
+            warnIfMonoCapture(this.mediaStream, undefined);
+          }
 
           this.audioContext = new AudioContext({ latencyHint: 'interactive' });
           if (this.audioContext.state === 'suspended') {

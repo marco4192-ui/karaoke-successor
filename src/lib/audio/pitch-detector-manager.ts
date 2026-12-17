@@ -37,6 +37,12 @@ interface ManagedPlayer {
    *  and only create their own AnalyserNode (connected to the shared source). */
   sharedAudioContext?: AudioContext;
   sharedAnalyser?: AnalyserNode;
+  /** Stereo split: the ChannelSplitterNode this player inserted between the
+   *  shared source and its analyser. Tracked so removePlayer() can detach it
+   *  — previously only the analyser was disconnected and the splitter stayed
+   *  connected to the persistent shared source forever (one dangling node
+   *  per add/remove cycle, e.g. every game restart with a stereo pair). */
+  sharedSplitter?: ChannelSplitterNode;
 }
 
 export class PitchDetectorManager {
@@ -200,10 +206,14 @@ export class PitchDetectorManager {
         analyser.fftSize = 4096;
         analyser.smoothingTimeConstant = 0.5;
 
+        // Stereo split: splitter between the shared source and this
+        // player's analyser (undefined in plain shared-mic mode).
+        let sharedSplitter: ChannelSplitterNode | undefined;
         if (stereoChannel !== undefined && stereoChannel >= 0) {
           const splitter = sharedCtx.createChannelSplitter(2);
           sharedSource.connect(splitter);
           splitter.connect(analyser, stereoChannel);
+          sharedSplitter = splitter;
         } else {
           sharedSource.connect(analyser);
         }
@@ -216,6 +226,10 @@ export class PitchDetectorManager {
         if (!success) {
           // eslint-disable-next-line no-console
           console.error('[PitchDetectorManager] Failed to initialize shared analyser for player:', playerId);
+          // Detach the splitter we just connected — a failed player must not
+          // leave nodes behind on the shared source.
+          try { sharedSplitter?.disconnect(); } catch { /* already disconnected */ }
+          try { analyser.disconnect(); } catch { /* already disconnected */ }
           return false;
         }
 
@@ -227,6 +241,7 @@ export class PitchDetectorManager {
           stereoChannel,
           sharedAudioContext: sharedCtx,
           sharedAnalyser: analyser,
+          sharedSplitter,
         });
 
         if (this.isRunning) {
@@ -325,7 +340,14 @@ export class PitchDetectorManager {
       if (deviceKey) {
         const newCount = (this.deviceStreamRefCount.get(deviceKey) ?? 1) - 1;
 
-        // Disconnect shared analyser if this was a shared-mic player
+        // Disconnect shared analyser if this was a shared-mic player.
+        // The stereo splitter is detached FIRST (it sits between the shared
+        // source and the analyser) — previously it stayed connected to the
+        // persistent shared source and accumulated one dead node per
+        // add/remove cycle.
+        if (player.sharedSplitter) {
+          try { player.sharedSplitter.disconnect(); } catch { /* already disconnected */ }
+        }
         if (player.sharedAnalyser) {
           try { player.sharedAnalyser.disconnect(); } catch { /* already disconnected */ }
         }

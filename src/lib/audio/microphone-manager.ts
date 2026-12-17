@@ -145,17 +145,30 @@ class MicrophoneInstance {
       });
 
       // Get microphone stream with constraints
-      // NOTE: sampleRate and channelCount are not reliably supported as
-      // required constraints in Tauri's WebView (WebView2/WebKitGTK).
-      // The AudioContext sampleRate handles rate conversion, and mono
-      // downmixing is done by the audio pipeline. Removing these avoids
-      // getUserMedia failures on certain Tauri platforms.
+      // NOTE: sampleRate is not reliably supported as a required constraint
+      // in Tauri's WebView (WebView2/WebKitGTK). The AudioContext sampleRate
+      // handles rate conversion, and mono downmixing is done by the audio
+      // pipeline. Removing it avoids getUserMedia failures on certain Tauri
+      // platforms.
+      //
+      // STEREO SPLIT (SingStar-style dual-mic adapters): while the split is
+      // active, the L/R channels of this ONE stereo capture carry the two
+      // mono mics. Chromium's audio processing (AEC/NS/AGC) downmixes the
+      // input to mono BEFORE our ChannelSplitter sees it — the "left" entry
+      // would measure the mix of BOTH mics and the "right" entry pure
+      // silence (a mono signal leaves splitter output 1 silent). The
+      // processing flags are therefore forced OFF while the split is active
+      // (regardless of the stored per-mic settings) and a stereo capture is
+      // requested. `channelCount: 2` is a plain ideal constraint — engines
+      // that cannot satisfy it deliver best effort instead of throwing.
+      const stereoSplit = this.config.stereoSplitMode && this.config.stereoChannel !== 'both';
       const constraints: MediaStreamConstraints = {
         audio: {
           deviceId: this.config.deviceId !== 'default' ? { exact: this.config.deviceId } : undefined,
-          echoCancellation: this.config.echoCancellation,
-          noiseSuppression: this.config.noiseSuppression,
-          autoGainControl: this.config.autoGainControl,
+          echoCancellation: stereoSplit ? false : this.config.echoCancellation,
+          noiseSuppression: stereoSplit ? false : this.config.noiseSuppression,
+          autoGainControl: stereoSplit ? false : this.config.autoGainControl,
+          ...(stereoSplit ? { channelCount: 2 } : {}),
         },
       };
 
@@ -165,7 +178,20 @@ class MicrophoneInstance {
       const track = this.mediaStream.getAudioTracks()[0];
       if (track) {
         const settings = track.getSettings();
-        this.detectedChannelCount = settings.channelCount || 1;
+        const reportedChannelCount = settings.channelCount;
+        this.detectedChannelCount = reportedChannelCount || 1;
+        // Stereo split verification: a mono delivery means the other
+        // channel's entry measures silence and this entry measures the mix
+        // of both mics. Warn only when the browser explicitly reports a
+        // channel count (engines without the field must not false-positive).
+        if (stereoSplit && reportedChannelCount !== undefined && reportedChannelCount < 2) {
+          // eslint-disable-next-line no-console
+          console.warn(
+            `[MicManager] Stereo split active on "${this.deviceName}" but the capture delivers only ` +
+              `${reportedChannelCount} channel(s) — the other channel's entry will measure silence. ` +
+              `The browser/OS downmixed the stereo input.`
+          );
+        }
         const devices = await navigator.mediaDevices.enumerateDevices();
         const device = devices.find(d => d.deviceId === settings.deviceId);
         if (device) {
