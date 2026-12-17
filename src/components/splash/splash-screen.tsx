@@ -10,6 +10,7 @@ import {
   subscribeLibraryPreload,
 } from '@/lib/game/library-preload';
 import { StorageKeys, getString } from '@/lib/storage';
+import { enterFullscreen } from '@/hooks/use-app-effects';
 
 /** Intro animation (AFTER10 KARAOKE neon clock loop, 1920x1080, ~5.2 s). */
 const SPLASH_VIDEO = '/splash/infinity-clock.mp4';
@@ -133,6 +134,14 @@ export function SplashScreen({ onEnter }: SplashScreenProps) {
     if (leavingRef.current) return;
     leavingRef.current = true;
     setLeaving(true);
+
+    // Fullscreen directly with the game start: the Start click / Enter key
+    // is the user gesture the fullscreen API requires — issue it
+    // synchronously inside this handler (the 720 ms hand-over timeout
+    // would already have lost the transient activation). enterFullscreen()
+    // prefers the Tauri native API and silently ignores browsers that
+    // don't support element fullscreen (e.g. iPhone Safari).
+    void enterFullscreen();
 
     const audio = audioRef.current;
     if (audio) {
