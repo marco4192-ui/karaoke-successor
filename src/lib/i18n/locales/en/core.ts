@@ -171,7 +171,8 @@ export const coreTranslations = {
     consentTitle: 'Online leaderboard — notice',
     consentText: 'Uploading stores your name, color, optional country and your scores (including accuracy) on the leaderboard server and shows them in the rankings. You can remove them anytime via "Delete online data" in your profile.',
     consentAccept: 'Agree & upload',
-    consentDecline: 'Don\u2019t upload'
+    consentDecline: 'Don\u2019t upload',
+    consentRespect: 'Please choose a respectful display name and an appropriate avatar — offensive entries may be removed from the leaderboards.',
   },
 
   shareSection: {

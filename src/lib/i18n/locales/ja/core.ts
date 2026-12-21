@@ -160,6 +160,7 @@ export const coreTranslations = {
     consentText: 'アップロードすると、名前・色・任意の国・スコア（精度を含む）がリーダーボードのサーバーに保存され、ランキングに表示されます。プロフィールの「オンラインデータを削除」からいつでも削除できます。',
     consentAccept: '同意してアップロード',
     consentDecline: 'アップロードしない',
+    consentRespect: '敬意ある表示名と適切なアバターを選んでください。不適切なエントリはランキングから削除される場合があります。',
   },
   shareSection: {
     title: '📤 あなたのスコアをシェア',

@@ -163,6 +163,7 @@ uploadStatus: {
   consentText: 'Beim Hochladen werden Name, Farbe, optionales Land und deine Punkte (inkl. Genauigkeit) auf dem Leaderboard-Server gespeichert und im Ranking angezeigt. Du kannst sie jederzeit im Profil unter „Online-Daten löschen“ entfernen.',
   consentAccept: 'Einverstanden & hochladen',
   consentDecline: 'Nicht hochladen',
+  consentRespect: 'Wähle einen respektvollen Anzeigenamen und ein passendes Profilbild — anstößige Einträge können aus den Bestenlisten entfernt werden.',
 },
 shareSection: {
   title: '📤 Ergebnis teilen',

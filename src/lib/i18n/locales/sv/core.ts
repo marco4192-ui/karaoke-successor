@@ -160,6 +160,7 @@ export const coreTranslations = {
     consentText: 'Vid uppladdning sparas ditt namn, din färg, valfritt land och dina poäng (noggrannhet inkluderat) på poänglistans server och visas i rankingen. Du kan ta bort dem när som helst via "Radera online-data" i din profil.',
     consentAccept: 'Godkänn och ladda upp',
     consentDecline: 'Ladda inte upp',
+    consentRespect: 'Välj ett respektfullt visningsnamn och en lämplig avatar — stötande poster kan tas bort från topplistorna.',
   },
   shareSection: {
     title: '📤 Dela Ditt Resultat',

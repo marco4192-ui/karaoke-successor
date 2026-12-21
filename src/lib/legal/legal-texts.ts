@@ -26,8 +26,9 @@
 //     App), Mikrofon- und Webcam-Nutzung ausschließlich lokal
 //   • online (opt-in): Leaderboard-Server (externes Hosting) — Anzeigename,
 //     Profilbild, Statistiken, Highscores inkl. Anti-Cheat-Daten, Sync-Code,
-//     optionales Konto (E-Mail + Passwort); Einträge NUR in der App sichtbar
-//     und nur für Songs, die man selbst in der Bibliothek besitzt
+//     optionales Konto (E-Mail + Passwort); Song-Zuordnung NUR über
+//     anonymisierte Fingerprint-Hashes (v1/v2), niemals Songnamen; Einträge
+//     NUR in der App sichtbar und nur für Songs, die man selbst besitzt
 //   • Videofunktion: keine Song-Videos mitgeliefert oder eingebettet — die App
 //     unterstützt lediglich vom Nutzer selbst eingebundene Quellen (YouTube,
 //     Dailymotion, Vimeo, Bilibili, Niconico, Rutube, VK)
@@ -149,11 +150,13 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
   {
     heading: '4. Online-Funktionen: Leaderboard und Profil-Sync (opt-in)',
     paragraphs: [
-      'Wenn Sie die Online-Funktionen aktivieren (Profil-Upload, Online-Bestenlisten), werden an den Leaderboard-Server übertragen: Anzeigename, Profilbild, Land, Farbe, Statistiken, Highscores einschließlich Detaildaten (u. a. Notentreffer und Anti-Cheat-Nachweise) sowie die Song-Bezeichnung. Zusätzlich wird serverseitig ein Sync-Code als Zugriffsschlüssel für Ihr Profil generiert.',
+      'Wenn Sie die Online-Funktionen aktivieren (Profil-Upload, Online-Bestenlisten), werden an den Leaderboard-Server übertragen: Anzeigename, Profilbild, Land, Farbe, Statistiken, Highscores einschließlich Detaildaten (u. a. Notentreffer und Anti-Cheat-Nachweise). Zusätzlich wird serverseitig ein Sync-Code als Zugriffsschlüssel für Ihr Profil generiert.',
+      'Song-Zuordnung ohne Songnamen: Für die Zuordnung Ihrer Highscores zu einem Song überträgt die App keinen Songtitel, sondern nur einen aus Song-Eigenschaften berechneten, anonymisierten Fingerabdruck (Hash-Code). Derselbe Hash entsteht bei allen Nutzern mit demselben Song — so können Bestenlisten pro Song gebildet werden, ohne dass Songname, Interpret oder andere Song-Informationen auf dem Server gespeichert werden. Die Zuordnung zu Ihren lokalen Songs erfolgt ausschließlich auf Ihrem Gerät.',
       'Einsehbarkeit: Eine öffentliche Web-Ansicht der Bestenlisten existiert nicht — Einträge sind ausschließlich über die App abrufbar. Zudem zeigt die App Ihnen nur Einträge zu Songs an, die Sie selbst in Ihrer Bibliothek besitzen; Highscores anderer Nutzer zu Songs, die Sie nicht besitzen, bleiben für Sie unsichtbar.',
       'Optional können Sie ein Benutzerkonto mit E-Mail-Adresse und Passwort anlegen. Diese Daten dienen der Wiederherstellung des Zugangs zu Ihrem Profil; ein Wiederherstellungscode wird dabei ausgegeben.',
       'Rechtsgrundlage: Art. 6 Abs. 1 lit. a DSGVO — Einwilligung durch das aktive Aktivieren des Online-Sync bzw. Anlegen des Kontos. Die Einwilligung können Sie jederzeit widerrufen, indem Sie den Online-Sync deaktivieren und das Profil bzw. Konto über die Anwendung löschen; eine Löschung ist jederzeit über die App möglich.',
       'Empfänger: Der Leaderboard-Server wird bei einem externen Hosting-Anbieter (netcup) betrieben; die Übertragung erfolgt verschlüsselt (HTTPS). Die Daten werden gespeichert, bis Sie sie löschen.',
+      'Anzeigename und Profilbild sind die einzigen Angaben, die andere Nutzer von Ihnen sehen. Wir behalten uns vor, missbräuchliche oder anstößige Namen und Bilder aus den Bestenlisten zu entfernen.',
     ],
   },
   {

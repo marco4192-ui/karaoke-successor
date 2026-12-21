@@ -15,12 +15,18 @@
 //     3. Länderhinweise für Nutzer außerhalb Deutschlands (COUNTRY_NOTES)
 // • Bei nicht-deutscher UI-Sprache erscheint zusätzlich der Hinweis, dass
 //   die deutsche Fassung verbindlich ist.
+// • Anstands-Punkt „DSER-Update-Hinweis“: Beim Öffnen des About-Tabs wird das
+//   lokal gemerkte Datum der zuletzt gesehenen Fassung mit LEGAL_TEXT_UPDATED
+//   verglichen. Bei einer ABWEICHENDEN (älteren) Version erscheint einmalig
+//   ein Banner über den Karten; beim allerersten Öffnen wird das Datum still
+//   gespeichert (der Nutzer hat nie eine ältere Fassung gesehen).
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { useState, type ReactNode } from 'react';
+import { useState, useEffect, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useTranslation } from '@/lib/i18n/translations';
+import { getItem, setItem, StorageKeys } from '@/lib/storage';
 import {
   ChevronDown,
   ChevronRight,
@@ -290,12 +296,61 @@ function PrivacyLegalCard() {
   );
 }
 
-/** Impressum + Datenschutzerklärung als Kartenpaar für den About-Tab. */
+/** Impressum + Datenschutzerklärung als Kartenpaar für den About-Tab.
+ *  Darüber ggf. das einmalige „Datenschutzerklärung aktualisiert“-Banner. */
 export function LegalCards() {
   const { t } = useTranslation();
 
+  // ── DSER-Update-Hinweis (Anstands-Punkt) ─────────────────────────────
+  // Erster Öffnungsvorgang: still merken, kein Banner. Danach: Banner nur,
+  // wenn die lokal gemerkte Fassung von LEGAL_TEXT_UPDATED abweicht.
+  const [updateNotice, setUpdateNotice] = useState(false);
+
+  useEffect(() => {
+    const seen = getItem(StorageKeys.LEGAL_TEXT_SEEN);
+    if (seen === null) {
+      setItem(StorageKeys.LEGAL_TEXT_SEEN, LEGAL_TEXT_UPDATED);
+    } else if (seen !== LEGAL_TEXT_UPDATED) {
+      // React-Compiler (set-state-in-effect): Banner im Microtask setzen —
+      // ein Frame später, visuell unmerklich (gleiche Konvention wie R67).
+      void Promise.resolve().then(() => setUpdateNotice(true));
+    }
+  }, []);
+
+  const dismissUpdateNotice = () => {
+    setItem(StorageKeys.LEGAL_TEXT_SEEN, LEGAL_TEXT_UPDATED);
+    setUpdateNotice(false);
+  };
+
   return (
     <>
+      {updateNotice && (
+        <div
+          role="status"
+          data-testid="legal-update-notice"
+          className="flex items-start gap-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3"
+        >
+          <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" aria-hidden />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-medium text-emerald-200">
+              {t('settingsAbout.legalUpdateTitle')}
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-white/70">
+              {t('settingsAbout.legalUpdateBody').replace('{date}', LEGAL_TEXT_UPDATED)}
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={dismissUpdateNotice}
+            data-testid="legal-update-notice-dismiss"
+            className="h-7 shrink-0 border-emerald-500/40 text-emerald-200 hover:bg-emerald-500/10"
+          >
+            {t('settingsAbout.legalUpdateDismiss')}
+          </Button>
+        </div>
+      )}
+
       <LegalTextCard
         testId="legal-imprint-card"
         icon={

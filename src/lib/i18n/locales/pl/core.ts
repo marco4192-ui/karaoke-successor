@@ -160,6 +160,7 @@ export const coreTranslations = {
     consentText: 'Przy przesyłaniu Twoja nazwa, kolor, opcjonalny kraj i Twoje wyniki (w tym celność) są zapisywane na serwerze tabeli wyników i pokazywane w rankingu. Możesz je usunąć w dowolnym momencie w profilu przez „Usuń dane online”.',
     consentAccept: 'Zgadzam się i przesyłam',
     consentDecline: 'Nie przesyłaj',
+    consentRespect: 'Wybierz szanującą innych nazwę i odpowiedni awatar — obraźliwe wpisy mogą zostać usunięte z rankingów.',
   },
   shareSection: {
     title: '📤 Udostępnij swój wynik',

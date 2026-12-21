@@ -21,7 +21,9 @@ interface UploadStatusProps {
  *
  * R67 — uploadStatus 'consent' renders the first-upload data notice instead
  * of a status line: what is stored (name, color, optional country, scores),
- * with "agree & upload" / "don't upload" actions.
+ * with "agree & upload" / "don't upload" actions. Below the data notice a
+ * courtesy line asks for a respectful display name and avatar (offensive
+ * entries may be removed from the boards).
  */
 export function UploadStatus({ onlineEnabled, uploadStatus, uploadMessage, isVerified, compact, onAcceptConsent, onDeclineConsent }: UploadStatusProps) {
   const { t } = useTranslation();
@@ -41,6 +43,7 @@ export function UploadStatus({ onlineEnabled, uploadStatus, uploadMessage, isVer
           <div className="min-w-0 flex-1">
             <p className="text-xs font-medium text-cyan-200">{t('uploadStatus.consentTitle')}</p>
             <p className="mt-1 text-xs leading-relaxed text-white/70">{t('uploadStatus.consentText')}</p>
+            <p className="mt-1.5 text-xs leading-relaxed text-cyan-200/60">{t('uploadStatus.consentRespect')}</p>
             <div className="mt-2.5 flex flex-wrap items-center gap-2">
               <button
                 type="button"

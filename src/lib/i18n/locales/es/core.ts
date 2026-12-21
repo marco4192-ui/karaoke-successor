@@ -160,6 +160,7 @@ export const coreTranslations = {
     consentText: 'Al subir, se guardan tu nombre, tu color, el país opcional y tus puntuaciones (incluida la precisión) en el servidor de la tabla de clasificación y se muestran en el ranking. Puedes eliminarlas cuando quieras desde tu perfil con "Borrar datos online".',
     consentAccept: 'Aceptar y subir',
     consentDecline: 'No subir',
+    consentRespect: 'Elige un nombre visible y una imagen de perfil respetuosos: las entradas ofensivas pueden eliminarse de las clasificaciones.',
   },
   shareSection: {
     title: '📤 Compartir tu Puntuación',

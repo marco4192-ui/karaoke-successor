@@ -160,6 +160,7 @@ export const coreTranslations = {
     consentText: 'Con il caricamento, nome, colore, paese facoltativo e i tuoi punteggi (precisione inclusa) vengono salvati sul server della classifica e mostrati in classifica. Puoi rimuoverli in qualsiasi momento dal tuo profilo tramite "Elimina dati online".',
     consentAccept: 'Accetta e carica',
     consentDecline: 'Non caricare',
+    consentRespect: 'Scegli un nome visibile e un’immagine profilo rispettosi: le voci offensive possono essere rimosse dalle classifiche.',
   },
   shareSection: {
     title: '📤 Condividi il tuo Punteggio',

@@ -160,6 +160,7 @@ export const coreTranslations = {
     consentText: 'L\'envoi enregistre votre nom, votre couleur, votre pays (facultatif) et vos scores (précision incluse) sur le serveur du classement et les affiche dans le classement. Vous pouvez les supprimer à tout moment depuis votre profil via « Supprimer les données en ligne ».',
     consentAccept: 'Accepter et envoyer',
     consentDecline: 'Ne pas envoyer',
+    consentRespect: 'Veuillez choisir un nom d’affichage et un avatar respectueux — les entrées offensantes peuvent être supprimées des classements.',
   },
   shareSection: {
     title: '📤 Partagez votre Score',

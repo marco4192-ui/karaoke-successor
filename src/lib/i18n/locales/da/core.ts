@@ -160,6 +160,7 @@ export const coreTranslations = {
     consentText: 'Ved upload lagres dit navn, din farve, valgfrit land og dine point (præcision inkluderet) på ranglistens server og vises i rangeringen. Du kan fjerne dem når som helst via "Slet online-data" i din profil.',
     consentAccept: 'Acceptér og upload',
     consentDecline: 'Upload ikke',
+    consentRespect: 'Vælg et respektfuldt visningsnavn og en passende avatar — anstødelige poster kan fjernes fra ranglisterne.',
   },
   shareSection: {
     title: '📤 Del dit resultat',

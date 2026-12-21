@@ -102,6 +102,12 @@ export const StorageKeys = {
    *  color only; deliberately NO server-side friend system). */
   LEADERBOARD_RIVALS: 'karaoke-leaderboard-rivals',
 
+  // --- Legal texts ---
+  /** Version date (LEGAL_TEXT_UPDATED) of the privacy policy the user has
+   *  last seen/acknowledged. When the current date differs, the About tab
+   *  shows a one-time "privacy policy updated" notice until dismissed. */
+  LEGAL_TEXT_SEEN: 'karaoke-legal-text-seen',
+
   // --- Daily Challenge ---
   CHALLENGE_MODE: 'karaoke-challenge-mode',
   DAILY_CHALLENGE_ACTIVE: 'karaoke_daily_challenge_active',

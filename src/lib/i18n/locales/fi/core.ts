@@ -160,6 +160,7 @@ export const coreTranslations = {
     consentText: 'Lataaminen tallentaa nimesi, värisi, valinnaisen maan ja pisteesi (tarkkuus mukaan lukien) tulostaulukon palvelimelle ja näyttää ne rankingissa. Voit poistaa ne milloin tahansa profiilisi kautta kohdasta "Poista online-tiedot".',
     consentAccept: 'Hyväksy ja lataa',
     consentDecline: 'Älä lataa',
+    consentRespect: 'Valitse kunnioittava näyttönimi ja sopiva avatar — loukkaavat merkinnät voidaan poistaa tulostaulukoista.',
   },
   shareSection: {
     title: '📤 Jaa tuloksesi',

@@ -160,6 +160,7 @@ export const coreTranslations = {
     consentText: 'Ao enviar, seu nome, sua cor, seu país opcional e suas pontuações (incluindo a precisão) são armazenados no servidor do ranking e exibidos na classificação. Você pode removê-los a qualquer momento pelo seu perfil em "Excluir dados online".',
     consentAccept: 'Concordar e enviar',
     consentDecline: 'Não enviar',
+    consentRespect: 'Escolha um nome de exibição e uma imagem de perfil respeitáveis — entradas ofensivas podem ser removidas das classificações.',
   },
   shareSection: {
     title: '📤 Compartilhe Sua Pontuação',

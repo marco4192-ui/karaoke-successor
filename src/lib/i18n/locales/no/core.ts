@@ -160,6 +160,7 @@ export const coreTranslations = {
     consentText: 'Ved opplasting lagres navnet ditt, fargen din, valgfritt land og poengene dine (presisjon inkludert) på ledertavlens server og vises i rangeringen. Du kan fjerne dem når som helst via "Slett online-data" i profilen din.',
     consentAccept: 'Godta og last opp',
     consentDecline: 'Ikke last opp',
+    consentRespect: 'Velg et respektfullt visningsnavn og en passende avatar — støtende oppføringer kan fjernes fra ledertavlene.',
   },
   shareSection: {
     title: '📤 Del poengsummen din',

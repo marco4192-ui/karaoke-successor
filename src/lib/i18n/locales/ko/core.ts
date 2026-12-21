@@ -160,6 +160,7 @@ export const coreTranslations = {
     consentText: '업로드하면 이름, 색상, 선택한 국가, 점수(정확도 포함)가 리더보드 서버에 저장되고 랭킹에 표시돼요. 프로필의 "온라인 데이터 삭제"에서 언제든 삭제할 수 있어요.',
     consentAccept: '동의하고 업로드',
     consentDecline: '업로드하지 않기',
+    consentRespect: '존중하는 표시 이름과 적절한 아바타를 선택해 주세요. 불쾌한 항목은 랭킹에서 삭제될 수 있습니다.',
   },
   shareSection: {
     title: '📤 점수 공유하기',

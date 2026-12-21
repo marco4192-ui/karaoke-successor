@@ -160,6 +160,7 @@ export const coreTranslations = {
     consentText: '上传后，你的名字、颜色、可选国家以及得分（含准确度）会保存到排行榜服务器并显示在排名中。你可以随时在个人资料中通过“删除在线数据”移除它们。',
     consentAccept: '同意并上传',
     consentDecline: '不上传',
+    consentRespect: '请选择尊重他人的显示名称和合适的头像——不当条目可能会从排行榜中移除。',
   },
   shareSection: {
     title: '📤 分享你的分数',

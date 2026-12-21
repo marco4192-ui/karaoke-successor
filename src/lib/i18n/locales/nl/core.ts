@@ -160,6 +160,7 @@ export const coreTranslations = {
     consentText: 'Bij het uploaden worden je naam, je kleur, je optionele land en je scores (inclusief nauwkeurigheid) opgeslagen op de leaderboardserver en getoond in de rankings. Je kunt ze altijd verwijderen via "Online gegevens verwijderen" in je profiel.',
     consentAccept: 'Akkoord en uploaden',
     consentDecline: 'Niet uploaden',
+    consentRespect: 'Kies een respectvolle weergavenaam en een gepaste avatar — aanstootgevende items kunnen uit de ranglijsten worden verwijderd.',
   },
   shareSection: {
     title: '📤 Deel je score',
