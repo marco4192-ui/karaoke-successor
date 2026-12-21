@@ -9,6 +9,8 @@ import { SettingsIntroCard } from '@/components/settings/settings-intro-card';
 import { useThemeLogo } from '@/hooks/use-theme-logo';
 import { hexToRgba } from '@/lib/game/themes';
 import { OssLicensesCard } from '@/components/settings/oss-licenses-card';
+import { MediaCreditsCard } from '@/components/settings/media-credits-card';
+import { LegalCards } from '@/components/settings/legal-cards';
 import { Monitor, Cpu, PackageCheck, PackageX, Server } from 'lucide-react';
 
 interface AboutTabProps {
@@ -251,6 +253,16 @@ export function AboutTab({
           Lizenz + vollem Lizenztext (MIT/BSD/Apache verlangen diese Hinweise
           in ausgelieferten Kopien — Web-Bundle wie Tauri-Desktop-Bundle). */}
       <OssLicensesCard />
+
+      {/* Eigene Medien: Herkunft & Lizenzstatus der mitgelieferten Splash-
+          Medien (KI-generiert) — klärt den Urheberrechtsstatus der
+          Audio-/Videodateien, die die App selbst ausliefert. */}
+      <MediaCreditsCard />
+
+      {/* Rechtliches: Impressum (§ 5 DDG) + Datenschutzerklärung (DSGVO).
+          Pflichtangaben für die Auslieferung — Web-Bundle wie Desktop-App;
+          Texte leben in src/lib/legal/legal-texts.ts. */}
+      <LegalCards />
 
       {/* Leaderboard Status */}
       <Card className="bg-white/5 border-white/10">
