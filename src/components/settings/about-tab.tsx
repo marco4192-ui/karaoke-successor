@@ -8,6 +8,7 @@ import { useTranslation } from '@/lib/i18n/translations';
 import { SettingsIntroCard } from '@/components/settings/settings-intro-card';
 import { useThemeLogo } from '@/hooks/use-theme-logo';
 import { hexToRgba } from '@/lib/game/themes';
+import { OssLicensesCard } from '@/components/settings/oss-licenses-card';
 import { Monitor, Cpu, PackageCheck, PackageX, Server } from 'lucide-react';
 
 interface AboutTabProps {
@@ -227,7 +228,7 @@ export function AboutTab({
         <CardContent>
           <div className="grid grid-cols-2 gap-3">
             <div className="bg-white/5 rounded-lg p-3 text-center">
-              <div className="text-cyan-400 font-medium">Next.js 15</div>
+              <div className="text-cyan-400 font-medium">Next.js 16</div>
               <div className="text-xs text-white/40">{tx('settings.framework')}</div>
             </div>
             <div className="bg-white/5 rounded-lg p-3 text-center">
@@ -245,6 +246,11 @@ export function AboutTab({
           </div>
         </CardContent>
       </Card>
+
+      {/* Open-Source-Danksagung: alle mitgelieferten Third-Party-Module mit
+          Lizenz + vollem Lizenztext (MIT/BSD/Apache verlangen diese Hinweise
+          in ausgelieferten Kopien — Web-Bundle wie Tauri-Desktop-Bundle). */}
+      <OssLicensesCard />
 
       {/* Leaderboard Status */}
       <Card className="bg-white/5 border-white/10">

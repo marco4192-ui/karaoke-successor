@@ -550,6 +550,18 @@ export const settingsTranslations = {
     platformReady: '準備完了',
     platformServer: 'ローカルサーバー',
     testingConnection: 'テスト中…',
+    ossTitle: 'オープンソースへの感謝',
+    ossIntro: 'AfterTen Karaokeは、数え切れないオープンソースプロジェクトがあってこそ成り立っています。コードを自由に公開してくださるすべての開発者・メンテナーの皆さんに、心より感謝いたします！',
+    ossHighlights: '主要モジュール',
+    ossShow: 'すべてのライセンスを表示',
+    ossHide: 'ライセンスを隠す',
+    ossSearchPlaceholder: 'パッケージを検索…',
+    ossPackages: 'パッケージ',
+    ossLicenseText: 'ライセンス全文',
+    ossNoLicenseText: 'このパッケージにはライセンス文が含まれていません',
+    ossNoResults: '一致するパッケージが見つかりません',
+    ossLoadError: 'ライセンス一覧を読み込めませんでした',
+    ossNote: 'インストール済みパッケージから自動生成',
   },
   webcamSettings: {
     title: 'ウェブカム背景',
@@ -628,6 +640,8 @@ export const settingsTranslations = {
   about: {
     version: 'バージョン',
     description: '伴奏・スコアリング・パーティーモードを備えたモダンなカラオケ体験。',
+    ossTitle: 'オープンソースへの感謝',
+    ossText: 'AfterTen Karaokeは多くのオープンソースモジュールで成り立っています。開発者の皆さんに感謝します！完全なライセンス一覧は、デスクトップアプリの設定 → 「このアプリについて」にあります。',
   },
   settingsIntros: {
     about: 'AfterTen Karaokeのすべて：バージョン、プラットフォーム、協力プロジェクトとライセンス — プロジェクト説明とサポートリンクもあります。',

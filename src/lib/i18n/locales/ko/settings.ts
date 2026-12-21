@@ -550,6 +550,18 @@ export const settingsTranslations = {
     platformReady: '준비됨',
     platformServer: '로컬 서버',
     testingConnection: '테스트 중…',
+    ossTitle: '오픈소스 감사의 말',
+    ossIntro: 'AfterTen Karaoke는 수많은 오픈소스 프로젝트가 있었기에 가능했습니다. 코드를 자유롭게 공유하는 모든 개발자와 메인테이너에게 진심으로 감사드립니다!',
+    ossHighlights: '핵심 모듈',
+    ossShow: '모든 라이선스 보기',
+    ossHide: '라이선스 숨기기',
+    ossSearchPlaceholder: '패키지 검색…',
+    ossPackages: '패키지',
+    ossLicenseText: '라이선스 전문',
+    ossNoLicenseText: '이 패키지에는 라이선스 전문이 포함되어 있지 않습니다',
+    ossNoResults: '일치하는 패키지가 없습니다',
+    ossLoadError: '라이선스 목록을 불러올 수 없습니다',
+    ossNote: '설치된 패키지에서 자동 생성됨',
   },
   webcamSettings: {
     title: '웹캠 배경',
@@ -628,6 +640,8 @@ export const settingsTranslations = {
   about: {
     version: '버전',
     description: '반주, 점수, 파티 모드를 갖춘 현대적인 카라오케 경험.',
+    ossTitle: '오픈소스 감사의 말',
+    ossText: 'AfterTen Karaoke는 수많은 오픈소스 모듈로 만들어졌습니다. 개발자 여러분께 감사드립니다! 전체 라이선스 목록은 데스크톱 앱의 설정 → "정보"에서 확인할 수 있습니다.',
   },
   settingsIntros: {
     about: 'AfterTen Karaoke에 관한 모든 것: 버전, 플랫폼, 기여 프로젝트와 라이선스 — 프로젝트 소개와 지원 링크도 함께.',

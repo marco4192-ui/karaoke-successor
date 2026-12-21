@@ -550,6 +550,18 @@ export const settingsTranslations = {
     platformReady: 'Valmis',
     platformServer: 'Paikallinen palvelin',
     testingConnection: 'Testataan…',
+    ossTitle: 'Kiitos avoimelle lähdekoodille',
+    ossIntro: 'AfterTen Karaoke ei olisi olemassa ilman lukemattomien avoimen lähdekoodin projektien työtä. Suuri kiitos kaikille kehittäjille ja ylläpitäjille, jotka jakavat koodinsa ilmaiseksi!',
+    ossHighlights: 'Ydinmoduulit',
+    ossShow: 'Näytä kaikki lisenssit',
+    ossHide: 'Piilota lisenssit',
+    ossSearchPlaceholder: 'Etsi paketteja…',
+    ossPackages: 'pakettia',
+    ossLicenseText: 'Lisenssiteksti',
+    ossNoLicenseText: 'Tämä paketti ei sisällä lisenssitekstiä',
+    ossNoResults: 'Vastaavia paketteja ei löytynyt',
+    ossLoadError: 'Lisenssiluetteloa ei voitu ladata',
+    ossNote: 'Luotu automaattisesti asennetuista paketeista',
   },
   webcamSettings: {
     title: 'Webcam-tausta',
@@ -628,6 +640,8 @@ export const settingsTranslations = {
   about: {
     version: 'Versio',
     description: 'Moderni karaokekokemus säestyksellä, pisteytyksellä ja juhlatoiminnoilla.',
+    ossTitle: 'Kiitos avoimelle lähdekoodille',
+    ossText: 'AfterTen Karaoke on rakennettu monilla avoimen lähdekoodin moduuleilla. Suuri kiitos kehittäjille! Täydellinen lisenssiluettelo löytyy työpöytäsovelluksesta: Asetukset → «Tietoja».',
   },
   settingsIntros: {
     about: 'Kaikki AfterTen Karaokesta: versio, alusta, osallistuvat projektit ja lisenssit — plus projektikuvaus ja tukilinkit.',

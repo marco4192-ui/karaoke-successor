@@ -550,6 +550,18 @@ export const settingsTranslations = {
     platformReady: '就绪',
     platformServer: '本地服务器',
     testingConnection: '测试中…',
+    ossTitle: '开源致谢',
+    ossIntro: 'AfterTen Karaoke 的诞生离不开无数开源项目的贡献。衷心感谢所有无偿分享代码的开发者和维护者！',
+    ossHighlights: '核心模块',
+    ossShow: '显示所有许可证',
+    ossHide: '隐藏许可证',
+    ossSearchPlaceholder: '搜索软件包…',
+    ossPackages: '个软件包',
+    ossLicenseText: '许可证全文',
+    ossNoLicenseText: '此软件包不包含许可证文本',
+    ossNoResults: '未找到匹配的软件包',
+    ossLoadError: '无法加载许可证列表',
+    ossNote: '根据已安装的软件包自动生成',
   },
   webcamSettings: {
     title: '摄像头背景',
@@ -628,6 +640,8 @@ export const settingsTranslations = {
   about: {
     version: '版本',
     description: '带伴奏、计分和派对模式的现代卡拉OK体验。',
+    ossTitle: '开源致谢',
+    ossText: 'AfterTen Karaoke 基于众多开源模块构建。衷心感谢它们的开发者！完整的许可证列表位于桌面应用的 设置 → 关于。',
   },
   settingsIntros: {
     about: '关于 AfterTen Karaoke 的一切：版本、平台、贡献项目和许可证——还有项目介绍与支持链接。',

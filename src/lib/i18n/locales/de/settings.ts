@@ -687,6 +687,18 @@ settingsAbout: {
   platformReady: 'Bereit',
   platformMissing: 'Nicht gefunden',
   platformMissingHint: 'Einige native Funktionen sind möglicherweise nicht verfügbar.',
+  ossTitle: 'Open-Source-Danksagung',
+  ossIntro: 'AfterTen Karaoke wäre ohne die Arbeit unzähliger Open-Source-Projekte nicht möglich. Ein herzliches Dankeschön an alle Entwickler und Maintainer, die ihren Code frei zur Verfügung stellen!',
+  ossHighlights: 'Kern-Module',
+  ossShow: 'Alle Lizenzen anzeigen',
+  ossHide: 'Lizenzen ausblenden',
+  ossSearchPlaceholder: 'Paket suchen …',
+  ossPackages: 'Pakete',
+  ossLicenseText: 'Lizenztext',
+  ossNoLicenseText: 'Kein Lizenztext im Paket enthalten',
+  ossNoResults: 'Keine passenden Pakete gefunden',
+  ossLoadError: 'Lizenzliste konnte nicht geladen werden',
+  ossNote: 'Automatisch erzeugt aus den installierten Paketen',
 },
 webcamSettings: {
   title: 'Webcam-Hintergrund',
@@ -768,6 +780,8 @@ graphicSound: {
 about: {
   version: 'Version',
   description: 'Ein modernes Karaoke-Erlebnis mit Begleitung, Scoring und Party-Modi.',
+  ossTitle: 'Open-Source-Danksagung',
+  ossText: 'AfterTen Karaoke basiert auf vielen Open-Source-Modulen. Herzlichen Dank an deren Entwickler! Die vollständige Lizenzliste findest du in der Desktop-App unter Einstellungen → „Über“.',
 },
 
 syncBackup: {

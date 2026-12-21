@@ -550,6 +550,18 @@ export const settingsTranslations = {
     platformReady: 'Klar',
     platformServer: 'Lokal server',
     testingConnection: 'Tester…',
+    ossTitle: 'Takk til åpen kildekode',
+    ossIntro: 'AfterTen Karaoke ville ikke eksistert uten arbeidet til utallige åpen kildekode-prosjekter. En stor takk til alle utviklere og vedlikeholdere som deler koden sin fritt!',
+    ossHighlights: 'Kjernemoduler',
+    ossShow: 'Vis alle lisenser',
+    ossHide: 'Skjul lisenser',
+    ossSearchPlaceholder: 'Søk i pakker…',
+    ossPackages: 'pakker',
+    ossLicenseText: 'Lisenstekst',
+    ossNoLicenseText: 'Ingen lisenstekst er inkludert i denne pakken',
+    ossNoResults: 'Ingen samsvarende pakker funnet',
+    ossLoadError: 'Kunne ikke laste inn lisenslisten',
+    ossNote: 'Generert automatisk fra de installerte pakkene',
   },
   webcamSettings: {
     title: 'Webkamera-bakgrunn',
@@ -628,6 +640,8 @@ export const settingsTranslations = {
   about: {
     version: 'Versjon',
     description: 'En moderne karaokeopplevelse med akkompagnement, poenggivning og festmoduser.',
+    ossTitle: 'Takk til åpen kildekode',
+    ossText: 'AfterTen Karaoke er bygget med mange åpen kildekode-moduler. Stor takk til utviklerne! Den fullstendige lisenslisten finner du i skrivebordsappen under Innstillinger → «Om».',
   },
   settingsIntros: {
     about: 'Alt om AfterTen Karaoke: versjon, plattform, medvirkende prosjekter og lisenser — i tillegg prosjektbeskrivelsen og støttelenker.',

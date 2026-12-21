@@ -75,6 +75,30 @@ if (!existsSync(standaloneDir)) {
 ok('Standalone output found');
 
 // ═══════════════════════════════════════════════════════════
+//  Step 1.5: Open-Source-Lizenzinventur (public/oss-licenses.json)
+// ═══════════════════════════════════════════════════════════
+// Der About-Tab zeigt unter „Open-Source-Danksagung" alle ausgelieferten
+// Third-Party-Module mit Lizenz + vollem Lizenztext (MIT/BSD/Apache
+// verlangen Copyright- + Lizenzhinweis in ausgelieferten Kopien — das
+// Tauri-Desktop-Bundle verteilt genau diese Pakete mit). Die Liste wird
+// hier aus node_modules regeneriert, damit sie immer zum Dependency-Tree
+// passt; Step 2 kopiert public/ dann ins Standalone-Bundle.
+// NICHT fatal: Schlägt die Generierung fehl, läuft der Build mit der
+// zuletzt erzeugten Version weiter (fetch im About-Tab lädt sie lazy).
+log('\n=== Step 1.5/5: Generating OSS license inventory ===\n');
+try {
+  const { generateOssLicenses } = await import('./generate-licenses.mjs');
+  const result = await generateOssLicenses(ROOT);
+  ok(`Generated public/oss-licenses.json (${result.count} packages, ${(result.bytes / 1024).toFixed(1)} KB)`);
+  if (result.missingLicenses?.length) {
+    warn(`Packages without license field (shown as „unknown" in About): ${result.missingLicenses.join(', ')}`);
+  }
+} catch (err) {
+  warn('Could not regenerate public/oss-licenses.json — keeping the previous version.');
+  console.error(err?.message ?? err);
+}
+
+// ═══════════════════════════════════════════════════════════
 //  Step 2: Copy static files into standalone
 // ═══════════════════════════════════════════════════════════
 log('\n=== Step 2/5: Copying static & public files ===\n');

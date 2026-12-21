@@ -550,6 +550,18 @@ export const settingsTranslations = {
     platformReady: 'Listo',
     platformServer: 'Servidor local',
     testingConnection: 'Probando…',
+    ossTitle: 'Agradecimientos al código abierto',
+    ossIntro: 'AfterTen Karaoke no existiría sin el trabajo de innumerables proyectos de código abierto. ¡Muchas gracias a todos los desarrolladores y mantenedores que comparten su código libremente!',
+    ossHighlights: 'Módulos principales',
+    ossShow: 'Mostrar todas las licencias',
+    ossHide: 'Ocultar licencias',
+    ossSearchPlaceholder: 'Buscar paquetes…',
+    ossPackages: 'paquetes',
+    ossLicenseText: 'Texto de la licencia',
+    ossNoLicenseText: 'Este paquete no incluye texto de licencia',
+    ossNoResults: 'No se encontraron paquetes',
+    ossLoadError: 'No se pudo cargar la lista de licencias',
+    ossNote: 'Generada automáticamente a partir de los paquetes instalados',
   },
   webcamSettings: {
     title: 'Fondo de Cámara Web',
@@ -628,6 +640,8 @@ export const settingsTranslations = {
   about: {
     version: 'Versión',
     description: 'Una experiencia de karaoke moderna con acompañamiento, puntuación y modos de fiesta.',
+    ossTitle: 'Agradecimientos al código abierto',
+    ossText: 'AfterTen Karaoke se basa en muchos módulos de código abierto. ¡Muchas gracias a sus desarrolladores! La lista completa de licencias está en la aplicación de escritorio, en Ajustes → «Acerca de».',
   },
   settingsIntros: {
     about: 'Todo sobre AfterTen Karaoke: versión, plataforma, proyectos contribuyentes y licencias — más la descripción del proyecto y enlaces de apoyo.',

@@ -852,6 +852,12 @@ function WebcamSettingsSection({ webcam, webcamKnown, snapshotAvailable, onUpdat
 
 // ===================== Sub-View: About =====================
 
+/** Open-Source-Kern-Module der Companion-App (Namen sind sprachneutral). */
+const OSS_CORE_MODULES = [
+  'React', 'Next.js', 'TypeScript', 'Tailwind CSS', 'Radix UI',
+  'Zustand', 'Socket.IO', 'Tauri', 'Lucide', 'pdf.js', 'sharp', 'esbuild',
+];
+
 function AboutSettings({ t }: { t: (_key: string) => string }) {
   return (
     <div className="flex flex-col gap-3">
@@ -865,8 +871,24 @@ function AboutSettings({ t }: { t: (_key: string) => string }) {
           {t('about.description')}
         </p>
       </div>
-      <div className="rounded-xl bg-white/5 border border-white/10 px-4 py-3">
-        <p className="text-[10px] text-white/20">Built with Next.js + Tauri + Web Audio API</p>
+      {/* Open-Source-Danksagung — die vollständige, durchsuchbare Lizenzliste
+          (alle 180+ ausgelieferten Pakete inkl. vollem Lizenztext) lebt in der
+          Desktop-App unter Einstellungen → Über; hier die kompakte Form. */}
+      <div className="rounded-xl bg-white/5 border border-white/10 px-4 py-3" data-testid="mobile-about-oss">
+        <h4 className="text-xs font-semibold text-white/70 mb-1">{t('about.ossTitle')}</h4>
+        <p className="text-[10px] text-white/40 leading-relaxed">
+          {t('about.ossText')}
+        </p>
+        <div className="flex flex-wrap gap-1 mt-2.5">
+          {OSS_CORE_MODULES.map((name) => (
+            <span
+              key={name}
+              className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-white/50"
+            >
+              {name}
+            </span>
+          ))}
+        </div>
       </div>
     </div>
   );

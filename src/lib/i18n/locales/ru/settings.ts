@@ -550,6 +550,18 @@ export const settingsTranslations = {
     platformReady: 'Готово',
     platformServer: 'Локальный сервер',
     testingConnection: 'Проверка…',
+    ossTitle: 'Благодарность open source',
+    ossIntro: 'AfterTen Karaoke не существовал бы без труда бесчисленных open-source проектов. Огромное спасибо всем разработчикам и мейнтейнерам, которые бесплатно делятся своим кодом!',
+    ossHighlights: 'Ключевые модули',
+    ossShow: 'Показать все лицензии',
+    ossHide: 'Скрыть лицензии',
+    ossSearchPlaceholder: 'Поиск пакетов…',
+    ossPackages: 'пакетов',
+    ossLicenseText: 'Текст лицензии',
+    ossNoLicenseText: 'В этом пакете нет текста лицензии',
+    ossNoResults: 'Подходящие пакеты не найдены',
+    ossLoadError: 'Не удалось загрузить список лицензий',
+    ossNote: 'Автоматически создано по установленным пакетам',
   },
   webcamSettings: {
     title: 'Фон с веб-камеры',
@@ -628,6 +640,8 @@ export const settingsTranslations = {
   about: {
     version: 'Версия',
     description: 'Современный караоке-опыт с аккомпанементом, подсчётом очков и режимами вечеринки.',
+    ossTitle: 'Благодарность open source',
+    ossText: 'AfterTen Karaoke построен на множестве open-source-модулей. Большое спасибо их разработчикам! Полный список лицензий находится в настольном приложении: Настройки → «О программе».',
   },
   settingsIntros: {
     about: 'Всё о AfterTen Karaoke: версия, платформа, проекты-соавторы и лицензии — плюс описание проекта и ссылки на поддержку.',

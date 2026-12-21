@@ -706,7 +706,19 @@ export const settingsTranslations = {
     platformServer: 'Local server',
     platformReady: 'Ready',
     platformMissing: 'Not found',
-    platformMissingHint: 'Some native features may be unavailable.'
+    platformMissingHint: 'Some native features may be unavailable.',
+    ossTitle: 'Open Source Acknowledgements',
+    ossIntro: 'AfterTen Karaoke would not exist without the work of countless open-source projects. A heartfelt thank-you to every developer and maintainer who shares their code freely!',
+    ossHighlights: 'Core modules',
+    ossShow: 'Show all licenses',
+    ossHide: 'Hide licenses',
+    ossSearchPlaceholder: 'Search packages…',
+    ossPackages: 'packages',
+    ossLicenseText: 'License text',
+    ossNoLicenseText: 'No license text included in this package',
+    ossNoResults: 'No matching packages',
+    ossLoadError: 'Could not load the license list',
+    ossNote: 'Generated automatically from the installed packages',
   },
 
   webcamSettings: {
@@ -789,6 +801,8 @@ export const settingsTranslations = {
   about: {
     version: 'Version',
     description: 'A modern karaoke experience with accompaniment, scoring and party modes.',
+    ossTitle: 'Open Source Acknowledgements',
+    ossText: 'AfterTen Karaoke is built on open-source modules. Thank you to all their developers! The full license list can be found in the desktop app under Settings → "About".',
   },
 
   syncBackup: {

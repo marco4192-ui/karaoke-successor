@@ -550,6 +550,18 @@ export const settingsTranslations = {
     platformReady: 'Redo',
     platformServer: 'Lokal server',
     testingConnection: 'Testar…',
+    ossTitle: 'Tack till öppen källkod',
+    ossIntro: 'AfterTen Karaoke skulle inte finnas utan arbetet från otaliga öppen källkod-projekt. Ett stort tack till alla utvecklare och underhållare som delar sin kod fritt!',
+    ossHighlights: 'Kärnmoduler',
+    ossShow: 'Visa alla licenser',
+    ossHide: 'Dölj licenser',
+    ossSearchPlaceholder: 'Sök paket…',
+    ossPackages: 'paket',
+    ossLicenseText: 'Licenstext',
+    ossNoLicenseText: 'Ingen licenstext ingår i detta paket',
+    ossNoResults: 'Inga matchande paket hittades',
+    ossLoadError: 'Kunde inte läsa in licenslistan',
+    ossNote: 'Genererad automatiskt från de installerade paketen',
   },
   webcamSettings: {
     title: 'Webbkamerabakgrund',
@@ -628,6 +640,8 @@ export const settingsTranslations = {
   about: {
     version: 'Version',
     description: 'En modern karaokeupplevelse med komp, poängsättning och partylägen.',
+    ossTitle: 'Tack till öppen källkod',
+    ossText: 'AfterTen Karaoke är byggt med många öppen källkod-moduler. Stort tack till utvecklarna! Den fullständiga licenslistan finns i skrivbordsappen under Inställningar → «Om».',
   },
   settingsIntros: {
     about: 'Allt om AfterTen Karaoke: version, plattform, medverkande projekt och licenser — plus projektbeskrivningen och supportlänkar.',
