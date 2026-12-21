@@ -34,6 +34,9 @@ export const profileTranslations = {
     showPhoto: 'Mostrar foto',
     photoUploaded: 'Foto enviada',
     noPhoto: 'Sem foto',
+    avatarProcessing: 'Otimizando a foto…',
+    avatarUnsupportedFormat: 'Formato de imagem não suportado — escolha uma foto JPEG ou PNG',
+    avatarUploadError: 'Não foi possível processar a foto',
     privacyHint: 'Suas pontuações serão enviadas para o ranking global.',
     privacyHintDesc: 'Você pode desativar a qualquer momento nas Configurações de Perfil.',
     storageMode: {

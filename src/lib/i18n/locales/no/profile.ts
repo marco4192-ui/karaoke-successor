@@ -34,6 +34,9 @@ export const profileTranslations = {
     showPhoto: 'Vis bilde',
     photoUploaded: 'Bilde lastet opp',
     noPhoto: 'Ingen bilde',
+    avatarProcessing: 'Optimaliserer bildet…',
+    avatarUnsupportedFormat: 'Bildeformatet støttes ikke — velg et JPEG- eller PNG-bilde',
+    avatarUploadError: 'Bildet kunne ikke behandles',
     privacyHint: 'Poengene dine lastes opp til den globale ledertavlen.',
     privacyHintDesc: 'Du kan når som helst velge bort dette i profilinnstillingene.',
     storageMode: {

@@ -34,6 +34,9 @@ export const profileTranslations = {
     showPhoto: '显示照片',
     photoUploaded: '照片已上传',
     noPhoto: '无照片',
+    avatarProcessing: '正在优化照片…',
+    avatarUnsupportedFormat: '不支持的图片格式——请选择 JPEG 或 PNG 照片',
+    avatarUploadError: '照片无法处理',
     privacyHint: '你的分数将被上传到全球排行榜。',
     privacyHintDesc: '你可以随时在档案设置中选择退出。',
     storageMode: {

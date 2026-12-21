@@ -34,6 +34,9 @@ export const profileTranslations = {
     showPhoto: 'Показать фото',
     photoUploaded: 'Фото загружено',
     noPhoto: 'Нет фото',
+    avatarProcessing: 'Оптимизация фото…',
+    avatarUnsupportedFormat: 'Формат изображения не поддерживается — выберите фото JPEG или PNG',
+    avatarUploadError: 'Не удалось обработать фото',
     privacyHint: 'Ваши результаты будут загружаться в глобальную таблицу лидеров.',
     privacyHintDesc: 'Вы можете в любой момент отказаться от этого в настройках профиля.',
     storageMode: {

@@ -34,6 +34,9 @@ export const profileTranslations = {
     showPhoto: 'Näytä kuva',
     photoUploaded: 'Kuva ladattu',
     noPhoto: 'Ei kuvaa',
+    avatarProcessing: 'Optimoidaan kuvaa…',
+    avatarUnsupportedFormat: 'Kuvamuotoa ei tueta — valitse JPEG- tai PNG-kuva',
+    avatarUploadError: 'Kuvaa ei voitu käsitellä',
     privacyHint: 'Tuloksesi lähetetään globaaliin tulostaulukkoon.',
     privacyHintDesc: 'Voit kieltäytyä milloin tahansa profiilin asetuksissa.',
     storageMode: {

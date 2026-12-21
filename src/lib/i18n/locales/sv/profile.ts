@@ -34,6 +34,9 @@ export const profileTranslations = {
     showPhoto: 'Visa foto',
     photoUploaded: 'Foto uppladdat',
     noPhoto: 'Inget foto',
+    avatarProcessing: 'Optimerar fotot…',
+    avatarUnsupportedFormat: 'Bildformatet stöds inte — välj ett JPEG- eller PNG-foto',
+    avatarUploadError: 'Fotot kunde inte bearbetas',
     privacyHint: 'Dina poäng laddas upp till den globala topplistan.',
     privacyHintDesc: 'Du kan när som helst välja bort detta i profilinställningarna.',
     storageMode: {

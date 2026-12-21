@@ -34,6 +34,9 @@ export const profileTranslations = {
     showPhoto: 'Foto tonen',
     photoUploaded: 'Foto geüpload',
     noPhoto: 'Geen foto',
+    avatarProcessing: 'Foto optimaliseren…',
+    avatarUnsupportedFormat: 'Niet-ondersteund beeldformaat — kies een JPEG- of PNG-foto',
+    avatarUploadError: 'Foto kon niet verwerkt worden',
     privacyHint: 'Je scores worden geüpload naar het wereldwijde leaderboard.',
     privacyHintDesc: 'Je kunt dit op elk moment uitschakelen in de profielinstellingen.',
     storageMode: {

@@ -34,6 +34,9 @@ export const profileTranslations = {
     showPhoto: 'Pokaż zdjęcie',
     photoUploaded: 'Zdjęcie przesłane',
     noPhoto: 'Brak zdjęcia',
+    avatarProcessing: 'Optymalizacja zdjęcia…',
+    avatarUnsupportedFormat: 'Nieobsługiwany format obrazu — wybierz zdjęcie JPEG lub PNG',
+    avatarUploadError: 'Nie udało się przetworzyć zdjęcia',
     privacyHint: 'Twoje wyniki będą przesyłane do globalnej tabeli wyników.',
     privacyHintDesc: 'Możesz zrezygnować w każdej chwili w ustawieniach profilu.',
     storageMode: {

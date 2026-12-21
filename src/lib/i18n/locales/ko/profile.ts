@@ -34,6 +34,9 @@ export const profileTranslations = {
     showPhoto: '사진 표시',
     photoUploaded: '사진이 업로드되었습니다',
     noPhoto: '사진 없음',
+    avatarProcessing: '사진 최적화 중…',
+    avatarUnsupportedFormat: '지원하지 않는 이미지 형식입니다 — JPEG 또는 PNG 사진을 선택해 주세요',
+    avatarUploadError: '사진을 처리하지 못했습니다',
     privacyHint: '점수가 글로벌 리더보드에 업로드됩니다.',
     privacyHintDesc: '프로필 설정에서 언제든지 옵트아웃할 수 있습니다.',
     storageMode: {

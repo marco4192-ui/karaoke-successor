@@ -34,6 +34,9 @@ export const profileTranslations = {
     showPhoto: '写真を表示',
     photoUploaded: '写真がアップロードされました',
     noPhoto: '写真なし',
+    avatarProcessing: '写真を最適化中…',
+    avatarUnsupportedFormat: 'サポートされていない画像形式です — JPEG または PNG の写真を選んでください',
+    avatarUploadError: '写真を処理できませんでした',
     privacyHint: 'スコアはグローバルリーダーボードにアップロードされます。',
     privacyHintDesc: 'プロファイル設定でいつでもオプトアウトできます。',
     storageMode: {
