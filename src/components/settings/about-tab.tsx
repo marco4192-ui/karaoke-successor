@@ -251,7 +251,7 @@ export function AboutTab({
 
       {/* Open-Source-Danksagung: alle mitgelieferten Third-Party-Module mit
           Lizenz + vollem Lizenztext (MIT/BSD/Apache verlangen diese Hinweise
-          in ausgelieferten Kopien — Web-Bundle wie Tauri-Desktop-Bundle). */}
+          in ausgelieferten Kopien — ausgeliefert im Tauri-Desktop-Bundle). */}
       <OssLicensesCard />
 
       {/* Eigene Medien: Herkunft & Lizenzstatus der mitgelieferten Splash-
@@ -260,8 +260,8 @@ export function AboutTab({
       <MediaCreditsCard />
 
       {/* Rechtliches: Impressum (§ 5 DDG) + Datenschutzerklärung (DSGVO).
-          Pflichtangaben für die Auslieferung — Web-Bundle wie Desktop-App;
-          Texte leben in src/lib/legal/legal-texts.ts. */}
+          Pflichtangaben für die Auslieferung — reiner Tauri-Build, keine
+          Web-Fassung; Texte leben in src/lib/legal/legal-texts.ts. */}
       <LegalCards />
 
       {/* Leaderboard Status */}

@@ -13,6 +13,10 @@
 // │ dass es unvollständig ist (§ 5 DDG verlangt vollständige Angaben).     │
 // └─────────────────────────────────────────────────────────────────────────┘
 //
+// Reiner Tauri-Desktop-Build — eine öffentliche Web-Fassung der App existiert
+// nicht. Online-Anteile bleiben: Leaderboard-Server, eingebettete Videos und
+// Metadaten-Abfragen (daher greifen DDG § 5 und DSGVO auch ohne Website).
+//
 // Die Datenschutzerklärung ist auf die TATSÄCHLICHEN Datenflüsse dieser App
 // zugeschnitten (Stand der Code-Basis):
 //   • lokal: Spielerprofile/Profilbild/Highscores (localStorage bzw.
@@ -122,6 +126,7 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
     paragraphs: [
       'AfterTen Karaoke verarbeitet personenbezogene Daten ausschließlich für den Betrieb der App und der zugehörigen Online-Bestenlisten. Es werden keine Analyse- oder Tracking-Dienste eingesetzt und keine personalisierte Werbung eingeblendet.',
       'Grundsätzlich gilt: Alle Spielerdaten, Highscores, Einstellungen, Replays, Mikrofon- und Webcam-Aufnahmen bleiben auf Ihrem Gerät, solange Sie die Online-Funktionen nicht selbst aktivieren. Eine Übertragung an Dritte erfolgt nur in den unten beschriebenen Fällen.',
+      'Die App richtet sich nicht gezielt an Kinder. Für Minderjährige liegt die Entscheidung über die Nutzung (insbesondere die Online-Funktionen) bei den Erziehungsberechtigten; das gesetzliche Mindestalter für eigene Einwilligungen in Informationsgesellschaftsdienste liegt je nach Mitgliedstaat zwischen 13 und 16 Jahren.',
     ],
   },
   {
@@ -152,10 +157,9 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
     ],
   },
   {
-    heading: '6. Song-Metadaten und Hosting der Web-Version',
+    heading: '6. Song-Metadaten (Apple Music, Deezer)',
     paragraphs: [
-      'Zum Ermitteln von Chart- und Song-Metadaten (Apple Music, Deezer) werden Anfragen an die jeweiligen Server gestellt. Dabei wird Ihre IP-Adresse an die Anbieter übertragen; weitere personenbezogene Daten werden nicht gesendet.',
-      'Wird die Web-Version dieser Anwendung über einen öffentlichen Webserver betrieben, entstehen beim Aufruf Server-Logfiles (IP-Adresse, Zeitpunkt, abgerufene Ressource). Für diese Verarbeitung gilt die Datenschutzerklärung des jeweiligen Hosting-Anbieters.',
+      'Zum Ermitteln von Chart- und Song-Metadaten werden Anfragen an die Server von Apple Music bzw. Deezer gestellt. Dabei wird Ihre IP-Adresse an die Anbieter übertragen; weitere personenbezogene Daten werden nicht gesendet. Rechtsgrundlage: Art. 6 Abs. 1 lit. f DSGVO — berechtigtes Interesse an korrekten Song- und Cover-Informationen.',
     ],
   },
   {
@@ -180,7 +184,7 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
     heading: '10. Ihre Rechte als betroffene Person',
     paragraphs: [
       'Sie haben das Recht auf Auskunft (Art. 15 DSGVO), Berichtigung (Art. 16), Löschung (Art. 17), Einschränkung der Verarbeitung (Art. 18), Datenübertragbarkeit (Art. 20) sowie Widerspruch gegen die Verarbeitung (Art. 21). Erteilte Einwilligungen können Sie jederzeit widerrufen (Art. 7 Abs. 3 DSGVO).',
-      'Zudem steht Ihnen ein Beschwerderecht bei einer Datenschutz-Aufsichtsbehörde zu (Art. 77 DSGVO), z. B. bei der für Ihren Wohnort zuständigen Landesdatenschutzbehörde.',
+      'Zudem steht Ihnen ein Beschwerderecht bei der Datenschutz-Aufsichtsbehörde Ihres Aufenthaltsmitgliedstaats zu (Art. 77 DSGVO) — in Deutschland z. B. die für Sie zuständige Landesdatenschutzbehörde. Nutzer im Vereinigten Königreich und in der Schweiz können sich an das Information Commissioner’s Office (ICO) bzw. den Eidgenössischen Datenschutz- und Öffentlichkeitsbeauftragten (EDÖB) wenden.',
     ],
   },
   {
@@ -192,3 +196,163 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
     ],
   },
 ];
+
+// ─── LÄNDERHINWEISE (Nutzer außerhalb Deutschlands) ───────────────────────────
+// Ergänzende Orientierung je Region. Rechtlich verbindlich bleibt die deutsche
+// Gesamtfassung; da der Anbieter in Deutschland sitzt, gilt die DSGVO für die
+// Verarbeitung aller Nutzer weltweit (Art. 3 Abs. 1 DSGVO) — inhaltlich sind
+// KEINE länderspezifischen Varianten des Volltextes erforderlich.
+
+export interface CountryNote {
+  region: string;
+  lines: string[];
+}
+
+export const LEGAL_COUNTRY_DISCLAIMER =
+  'Diese Hinweise ergänzen die Datenschutzerklärung für Nutzer außerhalb Deutschlands. Sie bieten eine Orientierung und sind keine Rechtsberatung; rechtlich verbindlich bleibt die deutsche Gesamtfassung.';
+
+export const COUNTRY_NOTES: CountryNote[] = [
+  {
+    region: 'Europäische Union / EWR',
+    lines: [
+      'Die DSGVO gilt als EU-Verordnung einheitlich in allen Mitgliedstaaten — es gibt keine länderspezifisch abweichenden Pflichten für diese App. Beschwerden können Sie bei der Datenschutz-Aufsichtsbehörde Ihres Aufenthaltslandes einlegen (Art. 77 DSGVO). Das Mindestalter für eigene Einwilligungen liegt je nach Mitgliedstaat zwischen 13 und 16 Jahren.',
+    ],
+  },
+  {
+    region: 'Vereinigtes Königreich (UK)',
+    lines: [
+      'Für Nutzer im Vereinigten Königreich gilt im Wesentlichen die UK-Ausgabe der DSGVO (UK GDPR) mit denselben Rechten; Beschwerden können an das Information Commissioner’s Office (ICO) gerichtet werden.',
+    ],
+  },
+  {
+    region: 'Schweiz',
+    lines: [
+      'Für Nutzer in der Schweiz gilt das revidierte Bundesgesetz über den Datenschutz (VDSG, in Kraft seit 2023) mit vergleichbaren Rechten; zuständige Aufsichtsbehörde ist der EDÖB.',
+    ],
+  },
+  {
+    region: 'USA',
+    lines: [
+      'Ein allgemeines US-Datenschutzgesetz ist für diese App nicht anwendbar (die Schwellenwerte der Landesgesetze wie der CCPA werden nicht erreicht). Die App ist nicht an Kinder unter 13 Jahren gerichtet (COPPA); Auskunfts- und Löschanfragen werden über die Kontaktadresse im Impressum bearbeitet.',
+    ],
+  },
+  {
+    region: 'Japan (APPI), Südkorea (PIPA), China (PIPL), Russland (152-FZ)',
+    lines: [
+      'Für Nutzer in diesen Ländern werden die Daten beim Anbieter in Deutschland nach DSGVO-Standard verarbeitet. Auskunfts-, Berichtigungs- und Löschanfragen werden über dieselbe Kontaktadresse (Impressum) bearbeitet.',
+    ],
+  },
+];
+
+// ─── KURZFASSUNGEN (Transparenz, Art. 12 DSGVO) ─────────────────────────────────
+// Layered-Modell: Nutzer nicht-deutscher UI-Sprache erhalten die Kernaussagen
+// in ihrer Sprache; die rechtlich verbindliche Gesamtfassung bleibt deutsch.
+// Fehlt eine Sprache, greift die englische Fassung.
+
+export const LEGAL_SUMMARIES: Partial<Record<string, string[]>> = {
+  en: [
+    'All game data — profiles, avatar, highscores, settings, replays, microphone and webcam — is processed only on your device.',
+    'Online features are strictly opt-in: if enabled, your display name, avatar, statistics and scores are sent to the leaderboard server (hosted in Germany); optionally an account with e-mail and password.',
+    'No tracking, no analytics, no advertising.',
+    'You can delete your data at any time in the app. You have rights of access, rectification, erasure and objection (GDPR); contact via the imprint in this app.',
+    'The controller is based in Germany; the German full text is the legally binding version (Settings → About → Privacy Policy).',
+  ],
+  es: [
+    'Todos los datos de juego — perfiles, avatar, récords, ajustes, repeticiones, micrófono y cámara — se procesan únicamente en tu dispositivo.',
+    'Las funciones online son opcionales: si las activas, tu nombre visible, avatar, estadísticas y puntuaciones se envían al servidor de clasificación (alojado en Alemania); opcionalmente una cuenta con correo y contraseña.',
+    'Sin rastreo, sin analíticas, sin publicidad.',
+    'Puedes borrar tus datos en cualquier momento desde la app. Tienes derechos de acceso, rectificación, supresión y oposición (RGPD); contacto: el aviso legal de esta app.',
+    'El responsable está en Alemania; la versión íntegra en alemán es la jurídicamente vinculante (Ajustes → Acerca de → Política de privacidad).',
+  ],
+  fr: [
+    'Toutes les données de jeu — profils, avatar, records, réglages, replays, micro et caméra — sont traitées uniquement sur votre appareil.',
+    'Les fonctions en ligne sont optionnelles : si vous les activez, votre nom d’affichage, votre avatar, vos statistiques et vos scores sont envoyés au serveur de classement (hébergé en Allemagne) ; éventuellement un compte avec e-mail et mot de passe.',
+    'Aucun traçage, aucune analyse, aucune publicité.',
+    'Vous pouvez supprimer vos données à tout moment depuis l’app. Vous disposez de droits d’accès, de rectification, d’effacement et d’opposition (RGPD) ; contact : les mentions légales de cette app.',
+    'Le responsable est établi en Allemagne ; la version intégrale en allemand fait juridiquement foi (Paramètres → À propos → Politique de confidentialité).',
+  ],
+  it: [
+    'Tutti i dati di gioco — profili, avatar, record, impostazioni, replay, microfono e webcam — sono trattati solo sul tuo dispositivo.',
+    'Le funzioni online sono opzionali: se le attivi, nome visibile, avatar, statistiche e punteggi vengono inviati al server della classifica (hosted in Germania); facoltativamente un account con e-mail e password.',
+    'Nessun tracciamento, nessuna analisi, nessuna pubblicità.',
+    'Puoi eliminare i tuoi dati in ogni momento dall’app. Hai diritti di accesso, rettifica, cancellazione e opposizione (GDPR); contatto: le note legali di questa app.',
+    'Il titolare è stabilito in Germania; la versione integrale in tedesco è giuridicamente vincolante (Impostazioni → Informazioni → Informativa sulla privacy).',
+  ],
+  pt: [
+    'Todos os dados de jogo — perfis, avatar, recordes, definições, replays, microfone e câmara — são tratados apenas no seu dispositivo.',
+    'As funções online são opcionais: se as ativar, o seu nome de exibição, avatar, estatísticas e pontuações são enviados para o servidor de classificação (alojado na Alemanha); opcionalmente uma conta com e-mail e palavra-passe.',
+    'Sem rastreio, sem análises, sem publicidade.',
+    'Pode eliminar os seus dados em qualquer momento na app. Tem direitos de acesso, retificação, apagamento e oposição (RGPD); contacto: o aviso legal desta app.',
+    'O responsável está sediado na Alemanha; a versão integral em alemão é a juridicamente vinculativa (Definições → Acerca de → Política de privacidade).',
+  ],
+  nl: [
+    'Alle spelgegevens — profielen, avatar, records, instellingen, replays, microfoon en webcam — worden alleen op uw apparaat verwerkt.',
+    'Onlinefuncties zijn optioneel: als u ze inschakelt, worden uw weergavenaam, avatar, statistieken en scores naar de ranglijstserver gestuurd (gehost in Duitsland); eventueel een account met e-mail en wachtwoord.',
+    'Geen tracking, geen analyses, geen advertenties.',
+    'U kunt uw gegevens op elk moment in de app verwijderen. U heeft rechten op inzage, correctie, verwijdering en bezwaar (AVG); contact: het colofon van deze app.',
+    'De verwerkingsverantwoordelijke zit in Duitsland; de volledige Duitse versie is juridisch bindend (Instellingen → Over → Privacyverklaring).',
+  ],
+  pl: [
+    'Wszystkie dane gry — profile, awatary, rekordy, ustawienia, powtórki, mikrofon i kamerka — są przetwarzane wyłącznie na Twoim urządzeniu.',
+    'Funkcje online są opcjonalne: po włączeniu Twoja nazwa, awatar, statystyki i wyniki trafiają na serwer rankingu (hosting w Niemczech); opcjonalnie konto z e-mailem i hasłem.',
+    'Bez śledzenia, bez analityki, bez reklam.',
+    'Możesz w każdej chwili usunąć dane w aplikacji. Przysługują Ci prawa dostępu, sprostowania, usunięcia i sprzeciwu (RODO); kontakt: informacja prawna w tej aplikacji.',
+    'Administrator działa w Niemczech; wiążąca prawnie jest pełna wersja niemiecka (Ustawienia → O programie → Polityka prywatności).',
+  ],
+  ru: [
+    'Все игровые данные — профили, аватар, рекорды, настройки, повторы, микрофон и камера — обрабатываются только на вашем устройстве.',
+    'Онлайн-функции необязательны: при включении ваше отображаемое имя, аватар, статистика и результаты передаются на сервер рейтингов (хостинг в Германии); при желании — аккаунт с e-mail и паролем.',
+    'Никакого отслеживания, аналитики и рекламы.',
+    'Вы можете удалить данные в приложении в любой момент. У вас есть права доступа, исправления, удаления и возражения (GDPR); контакт — в информации об операторе.',
+    'Оператор находится в Германии; юридически обязательной является полная немецкая версия (Настройки → О приложении → Политика конфиденциальности).',
+  ],
+  sv: [
+    'All speldata — profiler, avatar, rekord, inställningar, repriser, mikrofon och kamera — behandlas endast på din enhet.',
+    'Onlinefunktionerna är valfria: om du aktiverar dem skickas ditt visningsnamn, avatar, statistik och poäng till rankningsservern (hostad i Tyskland); eventuellt ett konto med e-post och lösenord.',
+    'Ingen spårning, ingen analys, ingen reklam.',
+    'Du kan radera dina data när som helst i appen. Du har rätt till insyn, rättning, radering och invändning (GDPR); kontakt via impressum i appen.',
+    'Den personuppgiftsansvarige finns i Tyskland; den fullständiga tyska versionen är juridiskt bindande (Inställningar → Om → Integritetspolicy).',
+  ],
+  no: [
+    'All spilldata — profiler, avatar, rekorder, innstillinger, repetisjoner, mikrofon og kamera — behandles kun på enheten din.',
+    'Nettfunksjonene er valgfrie: hvis du aktiverer dem, sendes visningsnavnet, avataren, statistikken og poengene dine til ledertavletjeneren (hostet i Tyskland); eventuelt en konto med e-post og passord.',
+    'Ingen sporing, ingen analyse, ingen reklame.',
+    'Du kan slette dataene dine når som helst i appen. Du har rett til innsyn, retting, sletting og innsigelse (GDPR); kontakt via impressum i appen.',
+    'Den behandlingsansvarlige befinner seg i Tyskland; den fullstendige tyske versjonen er juridisk bindende (Innstillinger → Om → Personvernerklæring).',
+  ],
+  da: [
+    'Al spilledata — profiler, avatar, rekorder, indstillinger, genafspilninger, mikrofon og kamera — behandles kun på din enhed.',
+    'Onlinefunktionerne er valgfrie: aktiverer du dem, sendes dit visningsnavn, din avatar, din statistik og dine point til ranglisteserveren (hostet i Tyskland); evt. en konto med e-mail og adgangskode.',
+    'Ingen sporing, ingen analyse, ingen reklame.',
+    'Du kan slette dine data når som helst i appen. Du har rett til indsigt, rettelse, sletning og indsigelse (GDPR); kontakt via impressum i appen.',
+    'Den dataansvarlige er placeret i Tyskland; den fulde tyske version er juridisk bindende (Indstillinger → Om → Privatlivspolitik).',
+  ],
+  fi: [
+    'Kaikki pelidata — profiilit, avatar, ennätykset, asetukset, toistot, mikrofoni ja kamera — käsitellään vain laitteellasi.',
+    'Verkkotoiminnot ovat valinnaisia: jos otat ne käyttöön, näyttönimesi, avatarisi, tilastosi ja pisteesi lähetetään ranking-palvelimelle (isännöity Saksassa); haluttaessa tili sähköpostilla ja salasanalla.',
+    'Ei seurantaa, ei analytiikkaa, ei mainontaa.',
+    'Voit poistaa tietosi milloin tahansa sovelluksesta. Sinulla on oikeudet tietojen saantiin, oikaisuun, poistoon ja vastustukseen (GDPR); yhteystiedot löytyvät sovelluksen ylläpitäjätiedoista (impressum).',
+    'Rekisterinpitäjä on Saksassa; oikeudellisesti sitova on täydellinen saksankielinen versio (Asetukset → Tietoja → Tietosuojaseloste).',
+  ],
+  ja: [
+    'すべてのゲームデータ（プロフィール、アバター、ハイスコア、設定、リプレイ、マイク、カメラ）は端末内でのみ処理されます。',
+    'オンライン機能は任意です。有効にすると、表示名・アバター・統計・スコアがランキングサーバー（ドイツでホスト）に送信されます。任意でメールとパスワードによるアカウントも作成できます。',
+    'トラッキングなし、分析なし、広告なし。',
+    'データはいつでもアプリ内から削除できます。開示・訂正・削除・異議申立ての権利（GDPR）があります。連絡先はアプリ内の運営者情報（Impressum）をご覧ください。',
+    '運営者はドイツに所在します。法的拘束力を持つのはドイツ語の完全版です（設定 → このアプリについて → プライバシーポリシー）。',
+  ],
+  ko: [
+    '모든 게임 데이터(프로필, 아바타, 최고 기록, 설정, 리플레이, 마이크, 카메라)는 기기에서만 처리됩니다.',
+    '온라인 기능은 선택 사항입니다. 활성화하면 표시 이름·아바타·통계·점수가 랭킹 서버(독일 호스팅)로 전송되며, 선택적으로 이메일과 비밀번호로 계정을 만들 수 있습니다.',
+    '추적 없음, 분석 없음, 광고 없음.',
+    '데이터는 언제든지 앱에서 삭제할 수 있습니다. 접근·정정·삭제·반대권(GDPR)이 있으며, 연락처는 앱 내 운영자 정보를 참고하세요.',
+    '운영자는 독일에 있으며, 법적 구속력은 독일어 전체 버전에 있습니다(설정 → 정보 → 개인정보 처리방침).',
+  ],
+  zh: [
+    '所有游戏数据（配置文件、头像、最高分、设置、回放、麦克风和摄像头）均仅在您的设备上处理。',
+    '在线功能为可选：启用后，您的显示名称、头像、统计数据和分数会发送到排行榜服务器（托管于德国）；也可选择创建使用邮箱和密码的账户。',
+    '无跟踪、无分析、无广告。',
+    '您可以随时在应用内删除数据。您拥有访问、更正、删除和反对的权利（GDPR）；联系方式见应用内的运营者信息。',
+    '运营者位于德国；具有法律约束力的是完整的德语版本（设置 → 关于 → 隐私政策）。',
+  ],
+};

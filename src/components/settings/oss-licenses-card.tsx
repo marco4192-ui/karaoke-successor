@@ -5,7 +5,8 @@
 //
 // Die App steht auf den Schultern von 180+ npm-Paketen UND 500+ Rust-Crates
 // (Tauri-Desktop-Bundle kompiliert ALLE Cargo.lock-Crates mit ein). MIT/BSD/
-// Apache-Lizenzen verlangen bei Auslieferung (Web-Bundle + Desktop!) Copyright-
+// Apache-Lizenzen verlangen bei Auslieferung (reines Tauri-Desktop-Bundle!)
+// Copyright-
 // + Lizenzhinweise — diese Karte macht daraus eine sichtbare Danksagung:
 // kuratierte Kern-Module als Chips, darunter die vollständige, automatisch
 // generierte Liste (public/oss-licenses.json, erzeugt von

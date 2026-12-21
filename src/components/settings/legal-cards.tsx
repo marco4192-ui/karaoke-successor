@@ -2,15 +2,19 @@
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Rechtliche Karten für den About-Tab: Impressum (§ 5 DDG) und
-// Datenschutzerklärung (DSGVO).
+// Datenschutzerklärung (DSGVO) mit internationalem Layered-Modell.
 //
 // • Die Rechtstexte selbst leben in src/lib/legal/legal-texts.ts (deutsche
 //   Fassung = rechtlich verbindliche Referenz) und werden hier gerendert.
 // • Solange die Anbieterangaben dort noch Platzhalter enthalten, zeigt die
 //   Impressum-Karte einen Warnhinweis (amber) — das Impressum ist bis dahin
 //   unvollständig, § 5 DDG verlangt vollständige Angaben.
-// • Bei nicht-deutscher UI-Sprache erscheint ein Hinweis, dass die deutsche
-//   Fassung verbindlich ist.
+// • Datenschutzerklärung mehrsprachig (Art. 12 DSGVO Transparenz):
+//     1. Kurzfassung in der UI-Sprache (LEGAL_SUMMARIES, en-Fallback)
+//     2. Vollständige deutsche Fassung (rechtlich verbindlich)
+//     3. Länderhinweise für Nutzer außerhalb Deutschlands (COUNTRY_NOTES)
+// • Bei nicht-deutscher UI-Sprache erscheint zusätzlich der Hinweis, dass
+//   die deutsche Fassung verbindlich ist.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { useState, type ReactNode } from 'react';
@@ -28,8 +32,10 @@ import {
   IMPRINT_SECTIONS,
   PRIVACY_SECTIONS,
   LEGAL_TEXT_UPDATED,
+  LEGAL_COUNTRY_DISCLAIMER,
+  COUNTRY_NOTES,
+  LEGAL_SUMMARIES,
   imprintComplete,
-  type LegalSection,
 } from '@/lib/legal/legal-texts';
 
 interface LegalTextCardProps {
@@ -41,7 +47,7 @@ interface LegalTextCardProps {
   toggleClass: string;
   title: string;
   subtitle: string;
-  sections: LegalSection[];
+  sections: typeof IMPRINT_SECTIONS;
   /** Zeigt den Platzhalter-Warnhinweis (Anbieterangaben fehlen noch). */
   warnPlaceholder: boolean;
 }
@@ -133,6 +139,157 @@ function LegalTextCard({
   );
 }
 
+/**
+ * Datenschutzerklärung als eigene Karte — erweitert um das Layered-Modell:
+ * Kurzfassung in der UI-Sprache → verbindliche deutsche Gesamtfassung →
+ * Länderhinweise. Nur diese Karte braucht die zusätzlichen Blöcke, daher
+ * kein generischer Slot in LegalTextCard, sondern eine spezialisierte
+ * Variante (gleiche Optik, gleiche data-testids).
+ */
+function PrivacyLegalCard() {
+  const { t, language } = useTranslation();
+  const [open, setOpen] = useState(false);
+
+  const showTranslated = language !== 'de';
+  const summaryLines =
+    LEGAL_SUMMARIES[language] ?? LEGAL_SUMMARIES.en ?? [];
+
+  return (
+    <Card className="bg-white/5 border-white/10" data-testid="legal-privacy-card">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" aria-hidden />
+          {t('settingsAbout.legalPrivacyTitle')}
+        </CardTitle>
+        <p className="text-xs text-white/40 mt-1">
+          {t('settingsAbout.legalPrivacySubtitle')}
+        </p>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <Button
+          variant="outline"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          data-testid="legal-privacy-card-toggle"
+          className="border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10"
+        >
+          {open ? (
+            <ChevronDown className="w-4 h-4 mr-2" aria-hidden />
+          ) : (
+            <ChevronRight className="w-4 h-4 mr-2" aria-hidden />
+          )}
+          {open ? t('settingsAbout.legalHide') : t('settingsAbout.legalShow')}
+        </Button>
+
+        {open && (
+          <div className="space-y-3">
+            {/* Anbieterangaben noch nicht eingetragen → Hinweis wie im Impressum */}
+            {!imprintComplete && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-300"
+              >
+                <TriangleAlert className="w-4 h-4 shrink-0 mt-0.5" aria-hidden />
+                <span>{t('settingsAbout.legalPlaceholderNote')}</span>
+              </div>
+            )}
+
+            {/* Nicht-deutsche UI: deutsche Fassung ist verbindlich */}
+            {showTranslated && (
+              <div className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-xs leading-relaxed text-white/50">
+                {t('settingsAbout.legalGermanNote')}
+              </div>
+            )}
+
+            {/* 1. Layer: Kurzfassung in der UI-Sprache (Art. 12 Transparenz) */}
+            {showTranslated && summaryLines.length > 0 && (
+              <div data-testid="legal-privacy-summary">
+                <div className="text-[11px] uppercase tracking-wider text-white/40 mb-2">
+                  {t('settingsAbout.legalSummaryHeading')}
+                </div>
+                <ul className="space-y-1.5">
+                  {summaryLines.map((line, i) => (
+                    <li
+                      key={i}
+                      className="flex items-start gap-2 text-xs leading-relaxed text-white/70"
+                    >
+                      <span
+                        className="text-emerald-400 shrink-0 select-none"
+                        aria-hidden
+                      >
+                        •
+                      </span>
+                      <span>{line}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* 2. Layer: vollständige deutsche Fassung + Länderhinweise */}
+            <div
+              className="max-h-[26rem] overflow-y-auto pr-2 space-y-4"
+              data-testid="legal-privacy-card-body"
+            >
+              {showTranslated && (
+                <h4 className="text-sm font-semibold text-white/85 border-t border-white/10 pt-3">
+                  {t('settingsAbout.legalFullHeading')}
+                </h4>
+              )}
+
+              {PRIVACY_SECTIONS.map((section) => (
+                <section key={section.heading} className="space-y-1.5">
+                  <h4 className="text-sm font-semibold text-white/85">
+                    {section.heading}
+                  </h4>
+                  {section.paragraphs.map((p, i) => (
+                    <p key={i} className="text-xs leading-relaxed text-white/60">
+                      {p}
+                    </p>
+                  ))}
+                </section>
+              ))}
+
+              {/* 3. Layer: Länderhinweise (immer sichtbar — auch für
+                  deutschsprachige Nutzer, z. B. in Österreich/Schweiz) */}
+              <div
+                className="border-t border-white/10 pt-3 space-y-3"
+                data-testid="legal-privacy-countries"
+              >
+                <div className="text-[11px] uppercase tracking-wider text-white/40">
+                  {t('settingsAbout.legalCountriesHeading')}
+                </div>
+                <p className="text-xs leading-relaxed text-white/50 italic">
+                  {LEGAL_COUNTRY_DISCLAIMER}
+                </p>
+                {COUNTRY_NOTES.map((note) => (
+                  <div key={note.region} className="space-y-1">
+                    <div className="text-xs font-semibold text-white/80">
+                      {note.region}
+                    </div>
+                    {note.lines.map((line, i) => (
+                      <p
+                        key={i}
+                        className="text-xs leading-relaxed text-white/60"
+                      >
+                        {line}
+                      </p>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <p className="text-[11px] text-white/30">
+              {t('settingsAbout.legalUpdated')} {LEGAL_TEXT_UPDATED}
+            </p>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 /** Impressum + Datenschutzerklärung als Kartenpaar für den About-Tab. */
 export function LegalCards() {
   const { t } = useTranslation();
@@ -150,17 +307,7 @@ export function LegalCards() {
         sections={IMPRINT_SECTIONS}
         warnPlaceholder={!imprintComplete}
       />
-      <LegalTextCard
-        testId="legal-privacy-card"
-        icon={
-          <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" aria-hidden />
-        }
-        toggleClass="border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10"
-        title={t('settingsAbout.legalPrivacyTitle')}
-        subtitle={t('settingsAbout.legalPrivacySubtitle')}
-        sections={PRIVACY_SECTIONS}
-        warnPlaceholder={!imprintComplete}
-      />
+      <PrivacyLegalCard />
     </>
   );
 }
