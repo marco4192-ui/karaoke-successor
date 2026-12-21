@@ -561,7 +561,11 @@ export const settingsTranslations = {
     ossNoLicenseText: 'Nessun testo di licenza incluso nel pacchetto',
     ossNoResults: 'Nessun pacchetto trovato',
     ossLoadError: 'Impossibile caricare l\'elenco delle licenze',
-    ossNote: 'Generato automaticamente dai pacchetti installati',
+    ossNote: 'Generato automaticamente dai pacchetti npm installati e dalle crate Rust in Cargo.lock',
+    ossNpmTab: 'Moduli npm',
+    ossCratesTab: 'Desktop: crate Rust e runtime',
+    ossCratesIntro: 'Questi moduli Rust e runtime inclusi (Node.js, ONNX Runtime) vengono compilati nell\'app desktop — dal motore audio alla finestra Tauri.',
+    ossCrates: 'crate',
   },
   webcamSettings: {
     title: 'Sfondo Webcam',

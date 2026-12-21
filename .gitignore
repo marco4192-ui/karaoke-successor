@@ -116,3 +116,6 @@ ai-provider.json
 /public/qa-*.txt
 /public/qa-*.ass
 /qa-*.png
+
+# Open-Source license inventory caches (crate + runtime license texts, generated)
+scripts/.cache/

@@ -561,7 +561,11 @@ export const settingsTranslations = {
     ossNoLicenseText: 'Tämä paketti ei sisällä lisenssitekstiä',
     ossNoResults: 'Vastaavia paketteja ei löytynyt',
     ossLoadError: 'Lisenssiluetteloa ei voitu ladata',
-    ossNote: 'Luotu automaattisesti asennetuista paketeista',
+    ossNote: 'Luotu automaattisesti asennetuista npm-paketeista ja Cargo.lock-tiedoston Rust-crateista',
+    ossNpmTab: 'npm-moduulit',
+    ossCratesTab: 'Työpöytä: Rust-cratet ja runtimet',
+    ossCratesIntro: 'Nämä Rust-moduulit ja mukana toimitetut runtimet (Node.js, ONNX Runtime) käännetään osaksi työpöytäsovellusta — äänimoottorista Tauri-ikkunaan asti.',
+    ossCrates: 'cratea',
   },
   webcamSettings: {
     title: 'Webcam-tausta',

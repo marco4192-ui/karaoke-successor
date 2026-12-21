@@ -3,16 +3,21 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // Open-Source-Danksagung (About-Tab)
 //
-// Die App steht auf den Schultern von 180+ Open-Source-Paketen. MIT/BSD/
-// Apache-Lizenzen verlangen bei Auslieferung (Web-Bundle + Tauri-Desktop!)
-// Copyright- + Lizenzhinweise — diese Karte macht daraus eine sichtbare
-// Danksagung: kuratierte Kern-Module als Chips, darunter die vollständige,
-// automatisch generierte Paketliste (public/oss-licenses.json, erzeugt von
-// scripts/generate-licenses.mjs) mit Suche + vollem Lizenztext pro Paket.
+// Die App steht auf den Schultern von 180+ npm-Paketen UND 500+ Rust-Crates
+// (Tauri-Desktop-Bundle kompiliert ALLE Cargo.lock-Crates mit ein). MIT/BSD/
+// Apache-Lizenzen verlangen bei Auslieferung (Web-Bundle + Desktop!) Copyright-
+// + Lizenzhinweise — diese Karte macht daraus eine sichtbare Danksagung:
+// kuratierte Kern-Module als Chips, darunter die vollständige, automatisch
+// generierte Liste (public/oss-licenses.json, erzeugt von
+// scripts/generate-licenses.mjs) mit Umschaltung npm-Module ↔ Rust-Crates,
+// Suche + vollem Lizenztext pro Eintrag.
 //
-// Die ~330 KB JSON wird bewusst NICHT gebundelt, sondern erst beim ersten
+// Die JSON (~0,5–1 MB) wird bewusst NICHT gebundelt, sondern erst beim ersten
 // Aufklappen per fetch() geladen (relativer Pfad — läuft in Dev, Standalone
 // und Tauri gleichermaßen, da public/ überall mit ausgeliefert wird).
+// Lizenztexte sind dedupliziert (sharedTexts-Tabelle): der 10-KB-Apache-2.0-
+// Standardtext steht z. B. nur EINMAL in der Datei, hunderte Einträge
+// referenzieren ihn per textKey.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { useCallback, useMemo, useState } from 'react';
@@ -31,23 +36,37 @@ import {
   Search,
 } from 'lucide-react';
 
-/** Eintrag aus public/oss-licenses.json (generiert, nicht handgepflegt). */
-interface OssPackage {
+/**
+ * Eintrag aus public/oss-licenses.json (generiert, nicht handgepflegt).
+ * description: Crate-Beschreibung (crates.io) — npm-Pakete haben meist author.
+ */
+interface OssEntry {
   name: string;
   version: string;
   license: string;
   author: string;
+  description?: string;
   homepage: string;
   repository: string;
-  licenseText: string | null;
+  /** Verweis in die sharedTexts-Tabelle der JSON (deduplizierter Lizenztext). */
+  textKey?: string | null;
+  /** Legacy-Feld alter JSONs ohne sharedTexts — wird falls vorhanden bevorzugt. */
+  licenseText?: string | null;
 }
 
 interface OssInventory {
   generatedAt: string;
   appVersion: string;
   count: number;
-  packages: OssPackage[];
+  packages: OssEntry[];
+  /** Rust-Crates + mitgelieferte Runtimes (Node.js, ONNX Runtime) — Desktop-Bundle. */
+  crateCount?: number;
+  crates?: OssEntry[];
+  /** Dedup-Tabelle der Lizenztexte: textKey → vollständiger Text. */
+  sharedTexts?: Record<string, string>;
 }
+
+type OssSegment = 'npm' | 'crates';
 
 /**
  * Kuratierte Kern-Module für die Danksagungs-Chips — die menschliche
@@ -68,6 +87,12 @@ const HIGHLIGHT_PROJECTS: { name: string; license: string; url: string }[] = [
   { name: 'pdf.js', license: 'Apache-2.0', url: 'https://mozilla.github.io/pdf.js' },
   { name: 'sharp', license: 'Apache-2.0', url: 'https://sharp.pixelplumbing.com' },
   { name: 'esbuild', license: 'MIT', url: 'https://esbuild.github.io' },
+  // Rust-Seite (Desktop-Bundle): Audio-Engine, Pitch-Detection, Runtime
+  { name: 'Symphonia', license: 'MPL-2.0', url: 'https://github.com/pdeljanov/Symphonia' },
+  { name: 'cpal', license: 'Apache-2.0', url: 'https://github.com/RustAudio/cpal' },
+  { name: 'ONNX Runtime', license: 'MIT', url: 'https://onnxruntime.ai' },
+  { name: 'Tokio', license: 'MIT', url: 'https://tokio.rs' },
+  { name: 'SQLite', license: 'Public Domain', url: 'https://sqlite.org' },
 ];
 
 /** Farbkodierung der Lizenz-Badges — passt zur Neon-Palette (kein Blau/Indigo). */
@@ -77,7 +102,7 @@ function licenseBadgeClass(license: string): string {
     return 'bg-amber-500/10 text-amber-300 border-amber-500/30';
   }
   if (l.includes('GPL')) return 'bg-rose-500/10 text-rose-300 border-rose-500/30';
-  if (/^(MIT|ISC|0BSD|ZLIB|UNLICENSE|CC0|CC-BY)/.test(l)) {
+  if (/^(MIT|ISC|0BSD|ZLIB|OFL|UNLICENSE|CC0|CC-BY)/.test(l)) {
     return 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30';
   }
   if (/^(APACHE|BSD|MPL)/.test(l)) return 'bg-cyan-500/10 text-cyan-300 border-cyan-500/30';
@@ -89,6 +114,11 @@ function testIdOf(name: string): string {
   return name.replace(/[^a-zA-Z0-9]+/g, '-');
 }
 
+/** Stabile React-/Accordion-Kennung: gleiche Crate in zwei Versionen ≠ Duplikat-Key. */
+function rowIdOf(entry: OssEntry): string {
+  return `${entry.name}@${entry.version}`;
+}
+
 export function OssLicensesCard() {
   const { t, language } = useTranslation();
 
@@ -97,7 +127,9 @@ export function OssLicensesCard() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  /** Namen des aktuell aufgeklappten Pakets (Accordion: immer max. eines). */
+  /** Aktives Segment: npm-Module oder Rust-Crates (Desktop-Bundle). */
+  const [segment, setSegment] = useState<OssSegment>('npm');
+  /** Kennung des aktuell aufgeklappten Eintrags (Accordion: immer max. eines). */
   const [expanded, setExpanded] = useState<string | null>(null);
 
   // Lazy-Fetch — bewusst im Click-Handler statt in einem Effect gestartet
@@ -124,17 +156,25 @@ export function OssLicensesCard() {
     }
   }, [open, data, loading]);
 
+  const hasCrates = (data?.crates?.length ?? 0) > 0;
+  // useMemo, damit die filtered-Abhängigkeit stabil bleibt (exhaustive-deps).
+  const activeList = useMemo(
+    () => (segment === 'npm' ? (data?.packages ?? []) : (data?.crates ?? [])),
+    [segment, data],
+  );
+  const total = activeList.length;
+
   const filtered = useMemo(() => {
-    if (!data) return [];
     const q = query.trim().toLowerCase();
-    if (!q) return data.packages;
-    return data.packages.filter(
+    if (!q) return activeList;
+    return activeList.filter(
       (p) =>
         p.name.toLowerCase().includes(q) ||
         p.license.toLowerCase().includes(q) ||
-        p.author.toLowerCase().includes(q),
+        (p.author ?? '').toLowerCase().includes(q) ||
+        (p.description ?? '').toLowerCase().includes(q),
     );
-  }, [data, query]);
+  }, [activeList, query]);
 
   const generatedLabel = useMemo(() => {
     if (!data?.generatedAt) return '';
@@ -144,6 +184,19 @@ export function OssLicensesCard() {
       return '';
     }
   }, [data, language]);
+
+  /** Lizenztext auflösen: Legacy-Inline-Text, sonst sharedTexts-Tabelle (Dedup). */
+  const resolveText = (entry: OssEntry): string | null => {
+    if (entry.licenseText) return entry.licenseText;
+    if (entry.textKey && data?.sharedTexts) return data.sharedTexts[entry.textKey] ?? null;
+    return null;
+  };
+
+  const switchSegment = (next: OssSegment) => {
+    if (next === segment) return;
+    setSegment(next);
+    setExpanded(null);
+  };
 
   return (
     <Card className="bg-white/5 border-white/10" data-testid="oss-licenses-card">
@@ -210,6 +263,56 @@ export function OssLicensesCard() {
 
             {data && (
               <>
+                {/* Segment-Umschaltung npm ↔ Crates (nur wenn Crates vorhanden) */}
+                {hasCrates && (
+                  <div
+                    className="flex flex-wrap items-center gap-1.5"
+                    role="group"
+                    aria-label={t('settingsAbout.ossTitle')}
+                  >
+                    <Button
+                      type="button"
+                      variant="outline"
+                      aria-pressed={segment === 'npm'}
+                      data-testid="oss-seg-npm"
+                      onClick={() => switchSegment('npm')}
+                      className={`h-8 px-3 text-xs ${
+                        segment === 'npm'
+                          ? 'border-pink-500/60 bg-pink-500/10 text-pink-300'
+                          : 'border-white/10 text-white/50 hover:text-white/80'
+                      }`}
+                    >
+                      {t('settingsAbout.ossNpmTab')}
+                      <span className="ml-1.5 text-[10px] opacity-60">{data.count}</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      aria-pressed={segment === 'crates'}
+                      data-testid="oss-seg-crates"
+                      onClick={() => switchSegment('crates')}
+                      className={`h-8 px-3 text-xs ${
+                        segment === 'crates'
+                          ? 'border-pink-500/60 bg-pink-500/10 text-pink-300'
+                          : 'border-white/10 text-white/50 hover:text-white/80'
+                      }`}
+                    >
+                      {t('settingsAbout.ossCratesTab')}
+                      <span className="ml-1.5 text-[10px] opacity-60">{data.crateCount}</span>
+                    </Button>
+                  </div>
+                )}
+
+                {/* Kurze Einleitung zum aktiven Segment (nur Crates) */}
+                {segment === 'crates' && hasCrates && (
+                  <p
+                    className="text-xs text-white/50 leading-relaxed"
+                    data-testid="oss-crates-intro"
+                  >
+                    {t('settingsAbout.ossCratesIntro')}
+                  </p>
+                )}
+
                 {/* Suche + Zähler */}
                 <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                   <div className="relative flex-1">
@@ -231,11 +334,12 @@ export function OssLicensesCard() {
                     className="border-white/10 bg-white/5 text-white/50 shrink-0 self-start sm:self-center"
                   >
                     <PackageOpen className="w-3 h-3 mr-1" aria-hidden />
-                    {filtered.length} / {data.count} {t('settingsAbout.ossPackages')}
+                    {filtered.length} / {total}{' '}
+                    {segment === 'npm' ? t('settingsAbout.ossPackages') : t('settingsAbout.ossCrates')}
                   </Badge>
                 </div>
 
-                {/* Paketliste — scrollbar mit globaler Custom-Scrollbar */}
+                {/* Eintragsliste — scrollbar mit globaler Custom-Scrollbar */}
                 {filtered.length === 0 ? (
                   <p className="text-sm text-white/40 italic py-4 text-center">
                     {t('settingsAbout.ossNoResults')}
@@ -247,15 +351,18 @@ export function OssLicensesCard() {
                   >
                     {filtered.map((pkg) => {
                       const link = pkg.homepage || pkg.repository || '';
-                      const isOpen = expanded === pkg.name;
+                      const rowId = rowIdOf(pkg);
+                      const isOpen = expanded === rowId;
+                      const text = resolveText(pkg);
+                      const subtitle = pkg.description || pkg.author || '';
                       return (
                         <div
-                          key={pkg.name}
+                          key={rowId}
                           className="rounded-lg border border-white/10 bg-white/[0.03] overflow-hidden"
                         >
                           <button
                             type="button"
-                            onClick={() => setExpanded(isOpen ? null : pkg.name)}
+                            onClick={() => setExpanded(isOpen ? null : rowId)}
                             aria-expanded={isOpen}
                             data-testid={`oss-row-${testIdOf(pkg.name)}`}
                             className="w-full flex items-start gap-2 px-3 py-2.5 text-left hover:bg-white/5 transition-colors"
@@ -270,18 +377,20 @@ export function OssLicensesCard() {
                                 <span className="font-mono text-sm text-white/90 break-all">
                                   {pkg.name}
                                 </span>
-                                <span className="text-xs text-white/40 shrink-0">
-                                  v{pkg.version}
-                                </span>
+                                {pkg.version && (
+                                  <span className="text-xs text-white/40 shrink-0">
+                                    v{pkg.version}
+                                  </span>
+                                )}
                                 <span
                                   className={`ml-auto text-[10px] px-1.5 py-0.5 rounded border font-medium shrink-0 ${licenseBadgeClass(pkg.license)}`}
                                 >
                                   {pkg.license}
                                 </span>
                               </span>
-                              {pkg.author && (
+                              {subtitle && (
                                 <span className="block text-xs text-white/40 truncate mt-0.5">
-                                  {pkg.author}
+                                  {subtitle}
                                 </span>
                               )}
                             </span>
@@ -300,7 +409,7 @@ export function OssLicensesCard() {
                                   <ExternalLink className="w-3 h-3 shrink-0" aria-hidden />
                                 </a>
                               )}
-                              {pkg.licenseText ? (
+                              {text ? (
                                 <>
                                   <div className="text-[10px] uppercase tracking-wider text-white/30 mb-1">
                                     {t('settingsAbout.ossLicenseText')}
@@ -309,7 +418,7 @@ export function OssLicensesCard() {
                                     data-testid="oss-license-text"
                                     className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words text-[11px] leading-relaxed text-white/60 bg-black/20 rounded-lg p-3 border border-white/5"
                                   >
-                                    {pkg.licenseText}
+                                    {text}
                                   </pre>
                                 </>
                               ) : (

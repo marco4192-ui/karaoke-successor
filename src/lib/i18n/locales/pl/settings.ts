@@ -561,7 +561,11 @@ export const settingsTranslations = {
     ossNoLicenseText: 'Ten pakiet nie zawiera treści licencji',
     ossNoResults: 'Nie znaleziono pasujących pakietów',
     ossLoadError: 'Nie udało się wczytać listy licencji',
-    ossNote: 'Wygenerowano automatycznie na podstawie zainstalowanych pakietów',
+    ossNote: 'Wygenerowano automatycznie na podstawie zainstalowanych pakietów npm i crate\'ów Rust z Cargo.lock',
+    ossNpmTab: 'Moduły npm',
+    ossCratesTab: 'Desktop: crate\'y Rust i runtime\'y',
+    ossCratesIntro: 'Te moduły Rust i dołączone runtime\'y (Node.js, ONNX Runtime) są kompilowane w aplikacji desktopowej — od silnika audio po okno Tauri.',
+    ossCrates: 'crate\'y',
   },
   webcamSettings: {
     title: 'Tło kamery internetowej',

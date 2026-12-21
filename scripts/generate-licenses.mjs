@@ -18,7 +18,11 @@
  *   3. Pro Paket auslesen: Name, Version, Lizenz (SPDX), Autor,
  *      Homepage/Repository-URL und den vollen Lizenztext aus LICENSE-/COPYING-/
  *      NOTICE-Dateien im Paketordner.
- *   4. Sortiert als JSON nach public/ schreiben. Die About-Karte lädt die
+ *   4. Zusätzlich ALLE Rust-Crates aus src-tauri/Cargo.lock inventarisieren
+ *      (crate-licenses.mjs: crates.io-API + echte LICENSE-Files aus den
+ *      .crate-Tarballs von static.crates.io) — plus die mitgelieferten
+ *      Runtimes Node.js und ONNX Runtime (Teil des Desktop-Bundles).
+ *   5. Sortiert als JSON nach public/ schreiben. Die About-Karte lädt die
  *      Datei lazy per fetch() — sie landet damit NICHT im JS-Bundle.
  *
  * Aufruf:
@@ -29,10 +33,28 @@
  */
 
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync, mkdirSync } from 'fs';
+import { createHash } from 'crypto';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+
+/**
+ * Dedup-Tabelle für Lizenztexte: identische Texte (z. B. der 10 KB große
+ * Apache-2.0-Standardtext, der bei ~400 dual-lizenzierten Crates greift)
+ * werden nur EINMAL in der JSON abgelegt; Einträge referenzieren per textKey.
+ * Damit bleibt die Datei bei ~800 Einträgen im Bereich von einigen hundert KB
+ * statt mehrerer MB.
+ */
+const sharedTexts = new Map();
+
+/** Vollständigen Lizenztext in die Dedup-Tabelle legen → textKey (oder null). */
+function textKeyOf(text) {
+  if (!text) return null;
+  const key = `t${createHash('sha256').update(text).digest('hex').slice(0, 16)}`;
+  if (!sharedTexts.has(key)) sharedTexts.set(key, text);
+  return key;
+}
 
 /** Maximale Länge eines einzelnen Lizenztexts (64 KB — kein echtes Lizenzdokument ist länger). */
 const MAX_LICENSE_TEXT_CHARS = 64 * 1024;
@@ -192,7 +214,7 @@ export async function generateOssLicenses(rootDir = resolve(__dirname, '..')) {
       author: authorOf(manifest),
       homepage: typeof manifest.homepage === 'string' ? manifest.homepage : '',
       repository: urlOf(manifest),
-      licenseText: findLicenseText(dir),
+      textKey: textKeyOf(findLicenseText(dir)),
     };
     collected.set(name, entry);
     if (license === 'UNKNOWN') unknownLicense.push(entry.name);
@@ -210,11 +232,155 @@ export async function generateOssLicenses(rootDir = resolve(__dirname, '..')) {
     a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }),
   );
 
+  // ── Rust-Crates: das Tauri-Desktop-Bundle kompiliert ALLE Cargo.lock-Crates
+  //    mit ein — also gehören auch alle in die Inventur (API-Metadaten + echte
+  //    Lizenztexte; Details siehe crate-licenses.mjs).
+  /** @type {object[]} */
+  let crates = [];
+  /** @type {string[]} */
+  const crateWarnings = [];
+  try {
+    const { collectCrateLicenses } = await import('./crate-licenses.mjs');
+    const res = await collectCrateLicenses(rootDir);
+    crates = res.crates.map((c) => ({
+      name: c.name,
+      version: c.version,
+      license: c.license,
+      author: c.author,
+      description: c.description,
+      homepage: c.homepage,
+      repository: c.repository,
+      textKey: textKeyOf(c.licenseText),
+    }));
+    for (const w of res.warnings) crateWarnings.push(w);
+  } catch (err) {
+    crateWarnings.push(`Crate-Inventur fehlgeschlagen: ${err?.message ?? err}`);
+  }
+
+  // ── Mitgelieferte native Runtimes — kein Cargo.lock-Eintrag, aber Teil des
+  //    Desktop-Bundles (scripts/download-node.mjs / download-onnxruntime.mjs).
+  //    Lizenztexte werden einmalig von der offiziellen Quelle gezogen und in
+  //    scripts/.cache/binary-licenses.json gecacht (Build bleibt offline-fähig).
+  const runtimeCachePath = join(rootDir, 'scripts', '.cache', 'binary-licenses.json');
+  /** @type {Record<string, string|null>} */
+  let runtimeTexts = {};
+  try {
+    runtimeTexts = JSON.parse(readFileSync(runtimeCachePath, 'utf8'));
+  } catch { /* noch nicht vorhanden */ }
+  /**
+   * Remote-Text mit Cache. null = versucht & fehlgeschlagen — wird ebenfalls
+   * gecacht, damit ein offline laufender Build nicht bei jedem Lauf erneut
+   * probiert (der Eintrag erscheint dann ohne Lizenztext, nie als Buildfehler).
+   */
+  async function cachedRemoteText(url) {
+    if (url in runtimeTexts) return runtimeTexts[url];
+    try {
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'AfterTenKaraoke-License-Inventory/1.0 (dev@afterten.invalid)' },
+        signal: AbortSignal.timeout(12000),
+      });
+      runtimeTexts[url] = res.ok
+        ? (await res.text()).trim().slice(0, MAX_LICENSE_TEXT_CHARS) || null
+        : null;
+    } catch {
+      runtimeTexts[url] = null;
+    }
+    return runtimeTexts[url];
+  }
+  const RUNTIME_ENTRIES = [
+    {
+      name: 'Node.js (bundled runtime)',
+      version: '22.14.0', // LTS-Default aus scripts/download-node.mjs
+      license: 'MIT',
+      author: 'OpenJS Foundation',
+      description: 'Bundled JavaScript runtime — runs the local Next.js server inside the desktop app.',
+      homepage: 'https://nodejs.org',
+      repository: 'https://github.com/nodejs/node',
+      textUrl: 'https://raw.githubusercontent.com/nodejs/node/main/LICENSE',
+    },
+    {
+      name: 'ONNX Runtime (bundled, CREPE)',
+      version: '1.23.2', // Default aus scripts/download-onnxruntime.mjs
+      license: 'MIT',
+      author: 'Microsoft',
+      description: 'Bundled inference runtime executing the CREPE pitch-detection model.',
+      homepage: 'https://onnxruntime.ai',
+      repository: 'https://github.com/microsoft/onnxruntime',
+      textUrl: 'https://raw.githubusercontent.com/microsoft/onnxruntime/main/LICENSE',
+    },
+  ];
+  for (const r of RUNTIME_ENTRIES) {
+    const text = await cachedRemoteText(r.textUrl);
+    if (!text) crateWarnings.push(`Kein Lizenztext geladen für ${r.name} (${r.textUrl}).`);
+    crates.push({
+      name: r.name,
+      version: r.version,
+      license: r.license,
+      author: r.author,
+      description: r.description,
+      homepage: r.homepage,
+      repository: r.repository,
+      textKey: textKeyOf(text),
+    });
+  }
+  try {
+    mkdirSync(dirname(runtimeCachePath), { recursive: true });
+    writeFileSync(runtimeCachePath, JSON.stringify(runtimeTexts));
+  } catch { /* Cache schreiben ist optional */ }
+
+  // ── Gebündelte Webfonts: next/font lädt Geist/Geist Mono zur Build-Zeit
+  //    selbst-gehostet ins Web-Bundle (Google-Fonts-Kopie → SIL OFL 1.1).
+  //    Lizenztexte aus dem google/fonts-Repo — dieselbe Quelle, aus der
+  //    next/font beim Build zieht; im selben Text-Cache abgelegt.
+  const FONT_ENTRIES = [
+    {
+      name: 'Geist (bundled webfont)',
+      version: '',
+      license: 'OFL-1.1',
+      author: 'Vercel',
+      description: 'Self-hosted UI font (next/font) — the bundled copy comes from Google Fonts.',
+      homepage: 'https://fonts.google.com/specimen/Geist',
+      repository: 'https://github.com/google/fonts',
+      textUrl: 'https://raw.githubusercontent.com/google/fonts/main/ofl/geist/OFL.txt',
+    },
+    {
+      name: 'Geist Mono (bundled webfont)',
+      version: '',
+      license: 'OFL-1.1',
+      author: 'Vercel',
+      description: 'Self-hosted monospace font (next/font) — the bundled copy comes from Google Fonts.',
+      homepage: 'https://fonts.google.com/specimen/Geist+Mono',
+      repository: 'https://github.com/google/fonts',
+      textUrl: 'https://raw.githubusercontent.com/google/fonts/main/ofl/geistmono/OFL.txt',
+    },
+  ];
+  for (const f of FONT_ENTRIES) {
+    const text = await cachedRemoteText(f.textUrl);
+    if (!text) crateWarnings.push(`Kein Lizenztext geladen für ${f.name} (${f.textUrl}).`);
+    packages.push({
+      name: f.name,
+      version: f.version,
+      license: f.license,
+      author: f.author,
+      description: f.description,
+      homepage: f.homepage,
+      repository: f.repository,
+      textKey: textKeyOf(text),
+    });
+  }
+  packages.sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
+
+  crates.sort((a, b) => a.name.localeCompare(b.name, 'en') || a.version.localeCompare(b.version, 'en'));
+
   const inventory = {
     generatedAt: new Date().toISOString(),
     appVersion: rootPkg.version ?? '',
     count: packages.length,
     packages,
+    crateCount: crates.length,
+    crates,
+    // Dedup-Tabelle: textKey → vollständiger Lizenztext.
+    sharedTexts: Object.fromEntries(sharedTexts),
   };
 
   const outFile = join(rootDir, 'public', 'oss-licenses.json');
@@ -224,8 +390,10 @@ export async function generateOssLicenses(rootDir = resolve(__dirname, '..')) {
 
   return {
     count: packages.length,
+    crateCount: crates.length,
     missingLicenses: unknownLicense,
     missingPackages: missing,
+    crateWarnings,
     bytes: Buffer.byteLength(json),
   };
 }
@@ -235,12 +403,15 @@ const invoked = process.argv[1] && import.meta.url === pathToFileURL(process.arg
 if (invoked) {
   try {
     const result = await generateOssLicenses();
-    console.log(`\x1b[36m[licenses]\x1b[0m public/oss-licenses.json erzeugt: ${result.count} Pakete, ${(result.bytes / 1024).toFixed(1)} KB`);
+    console.log(`\x1b[36m[licenses]\x1b[0m public/oss-licenses.json erzeugt: ${result.count} Pakete + ${result.crateCount ?? 0} Crates, ${(result.bytes / 1024).toFixed(1)} KB`);
     if (result.missingPackages.length) {
       console.log(`\x1b[33m[licenses][WARN]\x1b[0m Nicht gefunden (nicht installiert?): ${result.missingPackages.join(', ')}`);
     }
     if (result.missingLicenses.length) {
       console.log(`\x1b[33m[licenses][WARN]\x1b[0m Ohne Lizenzangabe (im About-Tab als „unbekannt" markiert): ${result.missingLicenses.join(', ')}`);
+    }
+    if (result.crateWarnings?.length) {
+      console.log(`\x1b[33m[licenses][WARN]\x1b[0m Crates/Runtimes — ${result.crateWarnings.length} Hinweis(e): ${result.crateWarnings.slice(0, 3).join(' | ')}`);
     }
     console.log('\x1b[36m[licenses]\x1b[0m Fertig.');
   } catch (err) {

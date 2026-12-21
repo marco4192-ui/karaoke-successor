@@ -89,7 +89,10 @@ log('\n=== Step 1.5/5: Generating OSS license inventory ===\n');
 try {
   const { generateOssLicenses } = await import('./generate-licenses.mjs');
   const result = await generateOssLicenses(ROOT);
-  ok(`Generated public/oss-licenses.json (${result.count} packages, ${(result.bytes / 1024).toFixed(1)} KB)`);
+  ok(`Generated public/oss-licenses.json (${result.count} packages + ${result.crateCount ?? 0} crates, ${(result.bytes / 1024).toFixed(1)} KB)`);
+  if (result.crateWarnings?.length) {
+    warn(`Crate/runtime license notes (${result.crateWarnings.length}) — e. g.: ${result.crateWarnings[0]}`);
+  }
   if (result.missingLicenses?.length) {
     warn(`Packages without license field (shown as „unknown" in About): ${result.missingLicenses.join(', ')}`);
   }

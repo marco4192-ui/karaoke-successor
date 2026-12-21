@@ -561,7 +561,11 @@ export const settingsTranslations = {
     ossNoLicenseText: '此软件包不包含许可证文本',
     ossNoResults: '未找到匹配的软件包',
     ossLoadError: '无法加载许可证列表',
-    ossNote: '根据已安装的软件包自动生成',
+    ossNote: '根据已安装的 npm 软件包和 Cargo.lock 中的 Rust crates 自动生成',
+    ossNpmTab: 'npm 模块',
+    ossCratesTab: '桌面版：Rust crates 与运行时',
+    ossCratesIntro: '这些 Rust 模块和内置运行时（Node.js、ONNX Runtime）被编译进桌面应用——从音频引擎到 Tauri 窗口。',
+    ossCrates: '个 crates',
   },
   webcamSettings: {
     title: '摄像头背景',

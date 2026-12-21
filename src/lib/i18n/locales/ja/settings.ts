@@ -561,7 +561,11 @@ export const settingsTranslations = {
     ossNoLicenseText: 'このパッケージにはライセンス文が含まれていません',
     ossNoResults: '一致するパッケージが見つかりません',
     ossLoadError: 'ライセンス一覧を読み込めませんでした',
-    ossNote: 'インストール済みパッケージから自動生成',
+    ossNote: 'インストール済みのnpmパッケージとCargo.lock内のRust cratesから自動生成',
+    ossNpmTab: 'npmモジュール',
+    ossCratesTab: 'デスクトップ：Rust cratesとランタイム',
+    ossCratesIntro: 'これらのRustモジュールと同梱ランタイム（Node.js、ONNX Runtime）は、オーディオエンジンからTauriウィンドウまで、デスクトップアプリにコンパイルされています。',
+    ossCrates: 'crates',
   },
   webcamSettings: {
     title: 'ウェブカム背景',

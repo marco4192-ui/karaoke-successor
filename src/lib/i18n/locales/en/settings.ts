@@ -718,7 +718,11 @@ export const settingsTranslations = {
     ossNoLicenseText: 'No license text included in this package',
     ossNoResults: 'No matching packages',
     ossLoadError: 'Could not load the license list',
-    ossNote: 'Generated automatically from the installed packages',
+    ossNote: 'Generated automatically from the installed npm packages and the Rust crates in Cargo.lock',
+    ossNpmTab: 'npm modules',
+    ossCratesTab: 'Desktop: Rust crates & runtimes',
+    ossCratesIntro: 'These Rust modules and bundled runtimes (Node.js, ONNX Runtime) are compiled into the desktop app — from the audio engine to the Tauri window.',
+    ossCrates: 'crates',
   },
 
   webcamSettings: {

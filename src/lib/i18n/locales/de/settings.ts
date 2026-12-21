@@ -698,7 +698,11 @@ settingsAbout: {
   ossNoLicenseText: 'Kein Lizenztext im Paket enthalten',
   ossNoResults: 'Keine passenden Pakete gefunden',
   ossLoadError: 'Lizenzliste konnte nicht geladen werden',
-  ossNote: 'Automatisch erzeugt aus den installierten Paketen',
+  ossNote: 'Automatisch erzeugt aus den installierten npm-Paketen und den Rust-Crates im Cargo.lock',
+  ossNpmTab: 'npm-Module',
+  ossCratesTab: 'Desktop: Rust-Crates & Runtimes',
+  ossCratesIntro: 'Diese Rust-Module und mitgelieferten Runtimes (Node.js, ONNX Runtime) werden in die Desktop-App kompiliert — von der Audio-Engine bis zum Tauri-Fenster.',
+  ossCrates: 'Crates',
 },
 webcamSettings: {
   title: 'Webcam-Hintergrund',

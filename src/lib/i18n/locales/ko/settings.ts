@@ -561,7 +561,11 @@ export const settingsTranslations = {
     ossNoLicenseText: '이 패키지에는 라이선스 전문이 포함되어 있지 않습니다',
     ossNoResults: '일치하는 패키지가 없습니다',
     ossLoadError: '라이선스 목록을 불러올 수 없습니다',
-    ossNote: '설치된 패키지에서 자동 생성됨',
+    ossNote: '설치된 npm 패키지와 Cargo.lock의 Rust crates에서 자동 생성됨',
+    ossNpmTab: 'npm 모듈',
+    ossCratesTab: '데스크톱: Rust crates 및 런타임',
+    ossCratesIntro: '이 Rust 모듈과 번들 런타임(Node.js, ONNX Runtime)은 오디오 엔진부터 Tauri 창까지 데스크톱 앱에 컴파일되어 있습니다.',
+    ossCrates: 'crates',
   },
   webcamSettings: {
     title: '웹캠 배경',

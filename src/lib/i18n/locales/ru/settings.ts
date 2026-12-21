@@ -561,7 +561,11 @@ export const settingsTranslations = {
     ossNoLicenseText: 'В этом пакете нет текста лицензии',
     ossNoResults: 'Подходящие пакеты не найдены',
     ossLoadError: 'Не удалось загрузить список лицензий',
-    ossNote: 'Автоматически создано по установленным пакетам',
+    ossNote: 'Автоматически создано по установленным npm-пакетам и crates Rust из Cargo.lock',
+    ossNpmTab: 'Модули npm',
+    ossCratesTab: 'Десктоп: crates Rust и рантаймы',
+    ossCratesIntro: 'Эти модули Rust и встроенные рантаймы (Node.js, ONNX Runtime) компилируются в десктоп-приложение — от аудиодвижка до окна Tauri.',
+    ossCrates: 'crates',
   },
   webcamSettings: {
     title: 'Фон с веб-камеры',

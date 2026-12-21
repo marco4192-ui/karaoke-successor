@@ -561,7 +561,11 @@ export const settingsTranslations = {
     ossNoLicenseText: 'Ingen licenstekst er inkluderet i denne pakke',
     ossNoResults: 'Ingen matchende pakker fundet',
     ossLoadError: 'Kunne ikke indlæse licenslisten',
-    ossNote: 'Genereret automatisk ud fra de installerede pakker',
+    ossNote: 'Genereret automatisk ud fra de installerede npm-pakker og Rust-crates i Cargo.lock',
+    ossNpmTab: 'npm-moduler',
+    ossCratesTab: 'Desktop: Rust-crates og runtimes',
+    ossCratesIntro: 'Disse Rust-moduler og medfølgende runtimes (Node.js, ONNX Runtime) kompileres ind i desktopappen — fra lydmotoren til Tauri-vinduet.',
+    ossCrates: 'crates',
   },
   webcamSettings: {
     title: 'Webcam-baggrund',
