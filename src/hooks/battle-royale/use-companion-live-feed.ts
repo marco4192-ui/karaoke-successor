@@ -61,7 +61,11 @@ export function useBattleRoyaleCompanionLiveFeed({
             ? companionPitchCacheRef.current.get(p.id)
             : multiPitchRef.current.getPlayerPitch(p.id);
           const sungNote = pitch && pitch.note != null ? pitch.note : null;
-          const singing = !!pitch && pitch.note != null && pitch.isSinging !== false;
+          // R44: the isSinging/singingConfidence classifier was removed —
+          // "a tone is detected" (note != null, already gated by the
+          // detector's noise gate + volume + clarity) is the single source
+          // of truth for singing activity.
+          const singing = !!pitch && pitch.note != null;
 
           // Target: the active note closest to the sung pitch (or the first).
           let targetNote: number | null = activeNotes[0].pitch;

@@ -254,6 +254,10 @@ export function useMobileScreenSync(opts: MobileScreenSyncOptions) {
               tournamentType: b.settings.tournamentType,
               status: b.status === 'completed' ? 'completed' : 'in_progress',
               championName: b.champion?.name ?? null,
+              // #7 (E2E-Fix, parity with use-companion-screen-sync): gate the
+              // phone champion mirror's exit actions on the desktop actually
+              // SHOWING the results screen (bracket + "View Results" first).
+              resultsVisible: !!partyNow.tournamentResultsVisible,
               votingActive: !!partyNow.tournamentVotingMatch,
               openMatches,
             };

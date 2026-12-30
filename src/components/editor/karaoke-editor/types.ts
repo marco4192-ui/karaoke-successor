@@ -4,9 +4,7 @@
 // Purely type-level — no runtime exports.
 
 import type { RefObject } from 'react';
-import type { Song, Note, LyricLine } from '@/types/game';
-import type { DetectedNote } from '@/hooks/use-audio-analysis';
-import type { EditorHeaderPanel } from '../editor-header';
+import type { Song, Note } from '@/types/game';
 
 /** Props of the editor orchestrator (public surface — unchanged shape). */
 export interface KaraokeEditorProps {
@@ -33,24 +31,6 @@ export interface EditorLeftPanelProps {
   onNoteSelect: (_noteId: string | undefined) => void;
   onTimeChange: (_time: number) => void;
   onNoteJump: (_note: Note) => void;
-}
-
-/**
- * Right sliding sidebar with the header tab panels
- * (metadata / audio analysis / AI assistant).
- */
-export interface EditorHeaderPanelSidebarProps {
-  activePanel: Exclude<EditorHeaderPanel, 'none'>;
-  song: Song;
-  allNotesCount: number;
-  analysisAudioPath: string | null;
-  onClose: () => void;
-  onSongChange: (updater: (_prev: Song) => Song) => void;
-  onMarkDirty: () => void;
-  onApplyNotes: (_notes: DetectedNote[]) => void;
-  onApplyBpm: (_bpm: number) => void;
-  onSongUpdate: (_updates: Partial<Song>) => void;
-  onLyricsUpdate: (_lyrics: LyricLine[]) => void;
 }
 
 /** Cancel confirmation modal (guard against losing unsaved changes). */
