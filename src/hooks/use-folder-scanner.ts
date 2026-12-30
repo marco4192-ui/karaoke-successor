@@ -6,6 +6,7 @@ import { getAllSongs, clearCustomSongs, replaceCustomSongs, acquireScanLock, inv
 import { remapSongIdsInPlaylists, remapPlayCountIds, getAllReferencedSongIds } from '@/lib/playlist-manager';
 import { clearCustomSongsFromDB } from '@/lib/db/custom-songs-db';
 import { Song } from '@/types/game';
+import { TauriScannedSong } from '@/lib/file-storage-types';
 import { isTauri, normalizeFilePath } from '@/lib/tauri-file-storage';
 import { safeAlert, safeConfirm, safePrompt } from '@/lib/safe-dialog';
 import { useTranslation } from '@/lib/i18n/translations';
@@ -16,6 +17,9 @@ interface ScanProgress {
   message: string;
   count: number;
 }
+
+/** Result of adding a folder as an additional library source. */
+export type AddFolderStatus = 'added' | 'duplicate' | 'nested';
 
 interface UseFolderScannerReturn {
   songsFolder: string;
@@ -34,6 +38,224 @@ interface UseFolderScannerReturn {
   executeResetLibrary: () => Promise<void>;
   executeClearAllData: () => Promise<void>;
   initializeFromStorage: () => void;
+  // ── Additional library sources (additive, removable) ──
+  additionalFolders: string[];
+  /** Songs currently in the library per additional source folder. */
+  additionalSongCounts: Record<string, number>;
+  /** Adds a folder as additional source (validates, persists) — no scan. */
+  addAdditionalFolder: (_path: string) => Promise<AddFolderStatus>;
+  /** Removes a source AND its songs from the library. */
+  removeAdditionalFolder: (_folder: string) => Promise<void>;
+  /** Scans ONLY the additional sources (additive, no reset). */
+  handleScanAdditionalSources: () => Promise<void>;
+}
+
+// ── Module-level helpers ─────────────────────────────────────────────────────
+
+/** Read the configured additional library sources from localStorage. */
+function getAdditionalFolders(): string[] {
+  return getJsonOptional<string[]>(StorageKeys.ADDITIONAL_SONG_FOLDERS) ?? [];
+}
+
+/** Songs currently in the library, grouped per additional source folder. */
+function countAdditionalSongsByFolder(songs: Song[], folders: string[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  const folderSet = new Set(folders);
+  for (const song of songs) {
+    if (song.baseFolder && folderSet.has(song.baseFolder)) {
+      counts[song.baseFolder] = (counts[song.baseFolder] ?? 0) + 1;
+    }
+  }
+  return counts;
+}
+
+/** Duration priority: #END tag → last lyric end + buffer → 3 min fallback. */
+function calculateScannedDuration(scanned: TauriScannedSong): number {
+  if (scanned.end && scanned.end > 0) return scanned.end;
+  if (scanned.lyrics && scanned.lyrics.length > 0) {
+    return Math.max(...scanned.lyrics.map(l => l.endTime)) + 5000;
+  }
+  return 180000;
+}
+
+/**
+ * Stable-ID resolver: REUSES a previous scan's ID when the identity matches,
+ * so playlists / play counts / favorites survive a rescan. Built from the
+ * songs that existed BEFORE the scan (snapshot) plus the PERSISTENT identity
+ * map (survives scans in which the song was missing).
+ */
+function makeStableIdResolver(preScanSongs: Song[]) {
+  const preScanIds = new Set(preScanSongs.map(s => s.id));
+  // `${baseFolder}/${relativeTxtPath}` → old song ID (songs WITH file info)
+  const oldIdByPathKey = new Map<string, string>();
+  // `title|artist|Math.round(duration)` → old song ID (fallback: songs WITHOUT file info)
+  const oldIdByMetaKey = new Map<string, string>();
+  for (const s of preScanSongs) {
+    if (s.baseFolder && s.relativeTxtPath) {
+      const key = `${s.baseFolder}/${s.relativeTxtPath}`;
+      if (!oldIdByPathKey.has(key)) oldIdByPathKey.set(key, s.id);
+    } else {
+      const key = `${s.title}|${s.artist}|${Math.round(s.duration || 0)}`;
+      if (!oldIdByMetaKey.has(key)) oldIdByMetaKey.set(key, s.id);
+    }
+  }
+  const persistentIdByPathKey = getJson<Record<string, string>>(StorageKeys.SONG_IDENTITY_MAP, {});
+  // Old IDs already handed out in THIS scan — guarantees uniqueness when
+  // duplicate identities exist (two files with the same title/artist/duration).
+  const reusedOldIds = new Set<string>();
+
+  const resolve = (
+    baseFolder: string,
+    relativeTxtPath: string | undefined,
+    title: string,
+    artist: string,
+    duration: number,
+  ): string => {
+    if (relativeTxtPath) {
+      const pathKey = `${baseFolder}/${relativeTxtPath}`;
+      // 1. Same file in the pre-scan library → keep its ID
+      const oldId = oldIdByPathKey.get(pathKey);
+      if (oldId && !reusedOldIds.has(oldId)) {
+        reusedOldIds.add(oldId);
+        return oldId;
+      }
+      // 2. Song was missing in a previous scan but its file is back →
+      //    restore the ORIGINAL ID so playlist/play-count refs resolve again
+      const persistentId = persistentIdByPathKey[pathKey];
+      if (persistentId && !reusedOldIds.has(persistentId)) {
+        reusedOldIds.add(persistentId);
+        return persistentId;
+      }
+    } else {
+      // No file info — fall back to title/artist/duration identity
+      const oldId = oldIdByMetaKey.get(`${title}|${artist}|${Math.round(duration || 0)}`);
+      if (oldId && !reusedOldIds.has(oldId)) {
+        reusedOldIds.add(oldId);
+        return oldId;
+      }
+    }
+    return `song-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+  };
+
+  return {
+    resolve,
+    reusedOldIds,
+    persistentIdByPathKey,
+    preScanIds,
+    preScanSongs,
+  };
+}
+
+/**
+ * R60: carry the ✓-verified flag across a rescan. A rescan rebuilds the
+ * song objects from the txt headers, so runtime-only fields would be
+ * lost. The flag stays valid when the txt still carries the SAME
+ * genre/language/year the verify run confirmed — any change drops it.
+ */
+function makeCarryVerifiedAt(preScanSongs: Song[]) {
+  const preScanById = new Map(preScanSongs.map(s => [s.id, s] as const));
+  return (
+    songId: string,
+    scanned: { genre?: string; language?: string; year?: number },
+  ): number | undefined => {
+    const prev = preScanById.get(songId);
+    if (!prev?.metadataVerifiedAt) return undefined;
+    return prev.genre === scanned.genre
+      && prev.language === scanned.language
+      && prev.year === scanned.year
+      ? prev.metadataVerifiedAt
+      : undefined;
+  };
+}
+
+/**
+ * Convert a scanned song into the runtime Song format. Shared by the main
+ * folder scan and the additional-sources scan (identical mapping).
+ */
+function buildSongFromScanned(
+  scanned: TauriScannedSong,
+  baseFolder: string,
+  songId: string,
+  opts: { coverImage?: string; storedTxt?: boolean; metadataVerifiedAt?: number },
+): Song {
+  return {
+    id: songId,
+    title: scanned.title,
+    artist: scanned.artist,
+    duration: calculateScannedDuration(scanned),
+    bpm: scanned.bpm,
+    difficulty: 'medium',
+    rating: 3,
+    gap: scanned.gap,
+    baseFolder,
+    folderPath: scanned.folderPath,
+    relativeTxtPath: scanned.relativeTxtPath,
+    relativeAudioPath: scanned.relativeAudioPath,
+    relativeVideoPath: scanned.relativeVideoPath,
+    relativeCoverPath: scanned.relativeCoverPath,
+    relativeBackgroundPath: scanned.relativeBackgroundPath,
+    videoBackground: scanned.videoFile &&
+      (scanned.videoFile.startsWith('http://') || scanned.videoFile.startsWith('https://'))
+      ? scanned.videoFile : undefined,
+    coverImage: opts.coverImage,
+    genre: scanned.genre,
+    language: scanned.language,
+    year: scanned.year,
+    creator: scanned.creator,
+    version: scanned.version,
+    edition: scanned.edition,
+    tags: scanned.tags,
+    start: scanned.start,
+    end: scanned.end,
+    videoGap: scanned.videoGap,
+    videoStart: scanned.videoStart,
+    preview: scanned.previewStart ? {
+      startTime: scanned.previewStart * 1000,
+      duration: (scanned.previewDuration || 15) * 1000,
+    } : undefined,
+    previewStart: scanned.previewStart,
+    previewDuration: scanned.previewDuration,
+    medleyStartBeat: scanned.medleyStartBeat,
+    medleyEndBeat: scanned.medleyEndBeat,
+    isDuet: scanned.isDuet,
+    duetPlayerNames: scanned.duetPlayerNames,
+    lyrics: scanned.lyrics || [],
+    storedTxt: opts.storedTxt ?? false,
+    storedMedia: false,
+    hasEmbeddedAudio: scanned.hasEmbeddedAudio ?? (!scanned.relativeAudioPath && !!scanned.relativeVideoPath),
+    // Raw TXT metadata file references (for editor metadata tab)
+    mp3File: scanned.mp3File,
+    coverFile: scanned.coverFile,
+    backgroundFile: scanned.backgroundFile,
+    videoFile: scanned.videoFile,
+    dateAdded: Date.now(),
+    // R60: keep the verified badge across the rescan when the txt
+    // values are unchanged
+    metadataVerifiedAt: opts.metadataVerifiedAt,
+  };
+}
+
+/**
+ * Persist the song identity map (path → ID). Records the identity of every
+ * scanned song so a song that goes missing and returns in a LATER scan reuses
+ * its ORIGINAL ID. Entries for songs that are gone AND no longer referenced
+ * anywhere are pruned to keep the map bounded.
+ */
+function persistIdentityMap(finalSongs: Song[], persistentIdByPathKey: Record<string, string>): void {
+  const finalIdSet = new Set(finalSongs.map(s => s.id));
+  const referencedIds = getAllReferencedSongIds();
+  for (const s of finalSongs) {
+    if (s.baseFolder && s.relativeTxtPath) {
+      persistentIdByPathKey[`${s.baseFolder}/${s.relativeTxtPath}`] = s.id;
+    }
+  }
+  for (const pathKey of Object.keys(persistentIdByPathKey)) {
+    const id = persistentIdByPathKey[pathKey];
+    if (!finalIdSet.has(id) && !referencedIds.has(id)) {
+      delete persistentIdByPathKey[pathKey];
+    }
+  }
+  setJson(StorageKeys.SONG_IDENTITY_MAP, persistentIdByPathKey);
 }
 
 /**
@@ -48,6 +270,15 @@ export function useFolderScanner(): UseFolderScannerReturn {
   const [folderSaveComplete, setFolderSaveComplete] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
   const [resetComplete, setResetComplete] = useState(false);
+
+  // ── Additional library sources (additive, removable) ──
+  const [additionalFolders, setAdditionalFolders] = useState<string[]>([]);
+  const [additionalSongCounts, setAdditionalSongCounts] = useState<Record<string, number>>({});
+
+  /** Refresh the per-source song counts from the current library. */
+  const refreshAdditionalCounts = useCallback(() => {
+    setAdditionalSongCounts(countAdditionalSongsByFolder(getAllSongs(), getAdditionalFolders()));
+  }, []);
 
   const { t } = useTranslation();
 
@@ -82,10 +313,105 @@ export function useFolderScanner(): UseFolderScannerReturn {
         setItem(StorageKeys.SONGS_FOLDER, songs[0].baseFolder);
         setSongsFolder(songs[0].baseFolder);
       }
+
+      // Additional library sources + per-source song counts.
+      // CRITICAL: only update state when the CONTENT actually changed — this
+      // runs from an effect keyed on the (per-render) hook return object, so
+      // an unconditional fresh-array/-object setState would loop infinitely.
+      const folders = getAdditionalFolders();
+      setAdditionalFolders(prev =>
+        JSON.stringify(prev) === JSON.stringify(folders) ? prev : folders);
+      const counts = countAdditionalSongsByFolder(getAllSongs(), folders);
+      setAdditionalSongCounts(prev =>
+        JSON.stringify(prev) === JSON.stringify(counts) ? prev : counts);
     } catch {
       // Ignore errors
     }
   }, []);
+
+  /**
+   * Scan ALL additional library sources and add their songs to the CURRENT
+   * library (additive — never resets the library). Songs already present
+   * (same file path, same stable ID, or same title/artist/duration) are
+   * skipped, so repeated scans — or a source that overlaps the base folder —
+   * never produce duplicate entries. Returns the number of newly imported songs.
+   */
+  const scanAdditionalSources = useCallback(async (opts: {
+    progressBase: number;
+    idResolver: ReturnType<typeof makeStableIdResolver>;
+    carryVerifiedAt: ReturnType<typeof makeCarryVerifiedAt>;
+  }): Promise<number> => {
+    const additionalFolders = getAdditionalFolders();
+    if (additionalFolders.length === 0) return 0;
+
+    const { scanSongsFolderTauri, getSongMediaUrl } = await import('@/lib/tauri-file-storage');
+
+    // Dedupe basis: everything already in the library (grows per imported batch)
+    const existing = getAllSongs();
+    const existingIds = new Set(existing.map(s => s.id));
+    const existingPathKeys = new Set<string>(
+      existing.filter(s => s.baseFolder && s.relativeTxtPath).map(s => `${s.baseFolder}/${s.relativeTxtPath}`)
+    );
+    const existingMetaKeys = new Set(existing.map(s => `${s.title}|${s.artist}|${Math.round(s.duration || 0)}`));
+
+    let imported = 0;
+    for (const extraFolder of additionalFolders) {
+      try {
+        const sourceName = extraFolder.split(/[/\\]/).pop() || extraFolder;
+        setScanProgress({
+          stage: 'scanning',
+          message: t('library.scanProgress.scanningAdditional').replace('{source}', sourceName),
+          count: opts.progressBase + imported,
+        });
+        const extraResult = await scanSongsFolderTauri(normalizeFilePath(extraFolder));
+        if (extraResult.songs.length === 0) continue;
+        const extraSongs: Song[] = [];
+        for (const scanned of extraResult.songs) {
+          try {
+            const calculatedDuration = calculateScannedDuration(scanned);
+            // REUSE the previous scan's ID when the identity matches
+            // (keeps playlist / play-count references alive).
+            const songId = opts.idResolver.resolve(extraFolder, scanned.relativeTxtPath, scanned.title, scanned.artist, calculatedDuration);
+
+            // Skip songs that are already in the library — a repeated scan
+            // must never duplicate entries.
+            const pathKey = scanned.relativeTxtPath ? `${extraFolder}/${scanned.relativeTxtPath}` : undefined;
+            const metaKey = `${scanned.title}|${scanned.artist}|${Math.round(calculatedDuration || 0)}`;
+            if (pathKey && existingPathKeys.has(pathKey)) continue;
+            if (existingIds.has(songId)) continue;
+            if (existingMetaKeys.has(metaKey)) continue;
+
+            let coverImage: string | undefined = undefined;
+            try {
+              if (scanned.relativeCoverPath) {
+                coverImage = await getSongMediaUrl(scanned.relativeCoverPath, extraFolder) || undefined;
+              }
+            } catch {
+              // Cover loading failed for this song — continue without cover
+            }
+
+            extraSongs.push(buildSongFromScanned(scanned, extraFolder, songId, {
+              coverImage,
+              metadataVerifiedAt: opts.carryVerifiedAt(songId, scanned),
+            }));
+            existingIds.add(songId);
+            if (pathKey) existingPathKeys.add(pathKey);
+            existingMetaKeys.add(metaKey);
+            imported++;
+          } catch {
+            // Skip individual song errors in additional folders
+          }
+        }
+        if (extraSongs.length > 0) {
+          replaceCustomSongs([...getAllSongs(), ...extraSongs]);
+        }
+      } catch (e) {
+        // eslint-disable-next-line no-console
+        console.warn(`[Settings] Failed to scan additional folder: ${extraFolder}`, e);
+      }
+    }
+    return imported;
+  }, [t]);
 
   // Perform folder scan and import songs
   const performFolderScan = useCallback(async (folderPath: string) => {
@@ -105,88 +431,9 @@ export function useFolderScanner(): UseFolderScannerReturn {
     // songs can REUSE their previous ID — keeping playlist / play-count /
     // favorites references alive across a rescan instead of orphaning them.
     const preScanSongs = getAllSongs();
-    const preScanIds = new Set(preScanSongs.map(s => s.id));
-    // R60: old library entries by id — lets a rescan carry the verified
-    // badge (metadataVerifiedAt) over into the freshly scanned song objects.
-    const preScanById = new Map(preScanSongs.map(s => [s.id, s] as const));
-    /**
-     * R60: carry the ✓-verified flag across a rescan. A rescan rebuilds the
-     * song objects from the txt headers, so runtime-only fields would be
-     * lost. The flag stays valid when the txt still carries the SAME
-     * genre/language/year the verify run confirmed — any change drops it.
-     */
-    const carryVerifiedAt = (
-      songId: string,
-      scanned: { genre?: string; language?: string; year?: number },
-    ): number | undefined => {
-      const prev = preScanById.get(songId);
-      if (!prev?.metadataVerifiedAt) return undefined;
-      return prev.genre === scanned.genre
-        && prev.language === scanned.language
-        && prev.year === scanned.year
-        ? prev.metadataVerifiedAt
-        : undefined;
-    };
-    // `${baseFolder}/${relativeTxtPath}` → old song ID (songs WITH file info)
-    const oldIdByPathKey = new Map<string, string>();
-    // `title|artist|Math.round(duration)` → old song ID (fallback: songs WITHOUT file info)
-    const oldIdByMetaKey = new Map<string, string>();
-    for (const s of preScanSongs) {
-      if (s.baseFolder && s.relativeTxtPath) {
-        const key = `${s.baseFolder}/${s.relativeTxtPath}`;
-        if (!oldIdByPathKey.has(key)) oldIdByPathKey.set(key, s.id);
-      } else {
-        const key = `${s.title}|${s.artist}|${Math.round(s.duration || 0)}`;
-        if (!oldIdByMetaKey.has(key)) oldIdByMetaKey.set(key, s.id);
-      }
-    }
-    // PERSISTENT identity map (survives scans in which the song was missing):
-    // path → last known song ID. Consulted when the pre-scan snapshot can't
-    // resolve a scanned song — this is what makes a song that returns in a
-    // LATER scan reuse its ORIGINAL ID, so greyed-out playlist entries and
-    // play counts resolve again automatically.
-    const persistentIdByPathKey = getJson<Record<string, string>>(StorageKeys.SONG_IDENTITY_MAP, {});
-    // Old IDs already handed out in THIS scan — guarantees uniqueness when
-    // duplicate identities exist (two files with the same title/artist/duration).
-    const reusedOldIds = new Set<string>();
-
-    /**
-     * Resolve the ID for a scanned song: REUSE the previous scan's ID when the
-     * identity matches, otherwise generate a fresh one. Reusing IDs is what
-     * keeps playlists, play counts and favorites intact across rescans.
-     */
-    const resolveStableSongId = (
-      baseFolder: string,
-      relativeTxtPath: string | undefined,
-      title: string,
-      artist: string,
-      duration: number,
-    ): string => {
-      if (relativeTxtPath) {
-        const pathKey = `${baseFolder}/${relativeTxtPath}`;
-        // 1. Same file in the current library → keep its ID
-        const oldId = oldIdByPathKey.get(pathKey);
-        if (oldId && !reusedOldIds.has(oldId)) {
-          reusedOldIds.add(oldId);
-          return oldId;
-        }
-        // 2. Song was missing in a previous scan but its file is back →
-        //    restore the ORIGINAL ID so playlist/play-count refs resolve again
-        const persistentId = persistentIdByPathKey[pathKey];
-        if (persistentId && !reusedOldIds.has(persistentId)) {
-          reusedOldIds.add(persistentId);
-          return persistentId;
-        }
-      } else {
-        // No file info — fall back to title/artist/duration identity
-        const oldId = oldIdByMetaKey.get(`${title}|${artist}|${Math.round(duration || 0)}`);
-        if (oldId && !reusedOldIds.has(oldId)) {
-          reusedOldIds.add(oldId);
-          return oldId;
-        }
-      }
-      return `song-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-    };
+    const idResolver = makeStableIdResolver(preScanSongs);
+    const { resolve: resolveStableSongId, reusedOldIds, persistentIdByPathKey, preScanIds } = idResolver;
+    const carryVerifiedAt = makeCarryVerifiedAt(preScanSongs);
 
     try {
       // Import the Tauri scanner
@@ -215,6 +462,7 @@ export function useFolderScanner(): UseFolderScannerReturn {
         count: result.songs.length
       });
 
+      let imported = 0;
       if (result.songs.length > 0) {
         // Clear existing songs first
         clearCustomSongs();
@@ -224,22 +472,13 @@ export function useFolderScanner(): UseFolderScannerReturn {
         const { getSongMediaUrl } = await import('@/lib/tauri-file-storage');
 
         const songsToImport: Song[] = [];
-        let imported = 0;
 
         for (const scanned of result.songs) {
           try {
             // Calculate actual song duration (needed BEFORE the ID resolution —
             // the stable-ID fallback identity uses the rounded duration):
-            // Priority 1: #END tag from TXT (explicit song end time)
-            // Priority 2: Last lyric end time + buffer (realistic display)
-            // Priority 3: Fallback 180000 (3 minutes)
-            let calculatedDuration = 180000;
-            if (scanned.end && scanned.end > 0) {
-              calculatedDuration = scanned.end;
-            } else if (scanned.lyrics && scanned.lyrics.length > 0) {
-              const lastLineEnd = Math.max(...scanned.lyrics.map(l => l.endTime));
-              calculatedDuration = lastLineEnd + 5000;
-            }
+            // #END tag → last lyric end + buffer → 3 min fallback.
+            const calculatedDuration = calculateScannedDuration(scanned);
 
             // Song ID — REUSED from the previous scan when the identity matches,
             // so playlists / play counts / favorites survive a rescan.
@@ -283,63 +522,11 @@ export function useFolderScanner(): UseFolderScannerReturn {
             // Create song object with relative paths and cover blob URL.
             // Audio/video URLs are NOT set here — they are loaded lazily
             // by ensureSongUrls() / restoreSongUrls() when a song is played.
-            const song: Song = {
-              id: songId,
-              title: scanned.title,
-              artist: scanned.artist,
-              duration: calculatedDuration,
-              bpm: scanned.bpm,
-              difficulty: 'medium',
-              rating: 3,
-              gap: scanned.gap,
-              baseFolder: folderPath,
-              folderPath: scanned.folderPath,
-              relativeTxtPath: scanned.relativeTxtPath,
-              relativeAudioPath: scanned.relativeAudioPath,
-              relativeVideoPath: scanned.relativeVideoPath,
-              relativeCoverPath: scanned.relativeCoverPath,
-              relativeBackgroundPath: scanned.relativeBackgroundPath,
-              videoBackground: scanned.videoFile &&
-                (scanned.videoFile.startsWith('http://') || scanned.videoFile.startsWith('https://'))
-                ? scanned.videoFile : undefined,
+            songsToImport.push(buildSongFromScanned(scanned, folderPath, songId, {
               coverImage,
-              genre: scanned.genre,
-              language: scanned.language,
-              year: scanned.year,
-              creator: scanned.creator,
-              version: scanned.version,
-              edition: scanned.edition,
-              tags: scanned.tags,
-              start: scanned.start,
-              end: scanned.end,
-              videoGap: scanned.videoGap,
-              videoStart: scanned.videoStart,
-              preview: scanned.previewStart ? {
-                startTime: scanned.previewStart * 1000,
-                duration: (scanned.previewDuration || 15) * 1000,
-              } : undefined,
-              previewStart: scanned.previewStart,
-              previewDuration: scanned.previewDuration,
-              medleyStartBeat: scanned.medleyStartBeat,
-              medleyEndBeat: scanned.medleyEndBeat,
-              isDuet: scanned.isDuet,
-              duetPlayerNames: scanned.duetPlayerNames,
-              lyrics: scanned.lyrics || [],
               storedTxt,
-              storedMedia: false,
-              hasEmbeddedAudio: scanned.hasEmbeddedAudio ?? (!scanned.relativeAudioPath && !!scanned.relativeVideoPath),
-              // Raw TXT metadata file references (for editor metadata tab)
-              mp3File: scanned.mp3File,
-              coverFile: scanned.coverFile,
-              backgroundFile: scanned.backgroundFile,
-              videoFile: scanned.videoFile,
-              dateAdded: Date.now(),
-              // R60: keep the verified badge across the rescan when the txt
-              // values are unchanged (see carryVerifiedAt above)
               metadataVerifiedAt: carryVerifiedAt(songId, scanned),
-            };
-
-            songsToImport.push(song);
+            }));
             imported++;
 
             setScanProgress({
@@ -357,159 +544,108 @@ export function useFolderScanner(): UseFolderScannerReturn {
         if (songsToImport.length > 0) {
           replaceCustomSongs(songsToImport);
         }
+      }
 
-        // ── Scan additional library sources (additive, no reset) ──
-        const additionalFolders: string[] = getJsonOptional<string[]>(StorageKeys.ADDITIONAL_SONG_FOLDERS) ?? [];
-        let additionalImported = 0;
-        for (const extraFolder of additionalFolders) {
-          try {
-            const sourceName = extraFolder.split(/[/\\]/).pop() || extraFolder;
-            setScanProgress({
-              stage: 'scanning',
-              message: t('library.scanProgress.scanningAdditional').replace('{source}', sourceName),
-              count: imported + additionalImported,
-            });
-            const extraResult = await scanSongsFolderTauri(normalizeFilePath(extraFolder));
-            if (extraResult.songs.length > 0) {
-              const extraSongs: Song[] = [];
-              for (const scanned of extraResult.songs) {
-                try {
-                  let calculatedDuration = 180000;
-                  if (scanned.end && scanned.end > 0) calculatedDuration = scanned.end;
-                  else if (scanned.lyrics && scanned.lyrics.length > 0) {
-                    calculatedDuration = Math.max(...scanned.lyrics.map(l => l.endTime)) + 5000;
-                  }
-                  // REUSE the previous scan's ID when the identity matches
-                  // (keeps playlist / play-count references alive).
-                  const songId = resolveStableSongId(extraFolder, scanned.relativeTxtPath, scanned.title, scanned.artist, calculatedDuration);
-                  let coverImage: string | undefined = undefined;
-                  try {
-                    if (scanned.relativeCoverPath) {
-                      coverImage = await getSongMediaUrl(scanned.relativeCoverPath, extraFolder) || undefined;
-                    }
-                  } catch {
-                    // Cover loading failed for this song — continue without cover
-                  }
+      // ── Scan additional library sources (additive, no reset) ──
+      // ALWAYS runs — also when the base folder yielded nothing, so a library
+      // can be extended by (or consist of) additional sources alone.
+      const additionalImported = await scanAdditionalSources({
+        progressBase: imported,
+        // Reuse the resolver built from the PRE-scan snapshot — additional
+        // songs keep their previous IDs the same way base-folder songs do.
+        idResolver,
+        carryVerifiedAt,
+      });
 
-                  extraSongs.push({
-                    id: songId, title: scanned.title, artist: scanned.artist,
-                    duration: calculatedDuration, bpm: scanned.bpm, difficulty: 'medium', rating: 3,
-                    gap: scanned.gap, baseFolder: extraFolder, folderPath: scanned.folderPath,
-                    relativeTxtPath: scanned.relativeTxtPath, relativeAudioPath: scanned.relativeAudioPath,
-                    relativeVideoPath: scanned.relativeVideoPath, relativeCoverPath: scanned.relativeCoverPath,
-                    relativeBackgroundPath: scanned.relativeBackgroundPath,
-                    videoBackground: scanned.videoFile?.startsWith('http') ? scanned.videoFile : undefined,
-                    coverImage, genre: scanned.genre, language: scanned.language,
-                    year: scanned.year, creator: scanned.creator, version: scanned.version,
-                    edition: scanned.edition, tags: scanned.tags, start: scanned.start, end: scanned.end,
-                    videoGap: scanned.videoGap, videoStart: scanned.videoStart,
-                    preview: scanned.previewStart ? { startTime: scanned.previewStart * 1000, duration: (scanned.previewDuration || 15) * 1000 } : undefined,
-                    previewStart: scanned.previewStart, previewDuration: scanned.previewDuration,
-                    medleyStartBeat: scanned.medleyStartBeat, medleyEndBeat: scanned.medleyEndBeat,
-                    isDuet: scanned.isDuet, duetPlayerNames: scanned.duetPlayerNames,
-                    lyrics: scanned.lyrics || [], storedTxt: false, storedMedia: false,
-                    hasEmbeddedAudio: scanned.hasEmbeddedAudio ?? (!scanned.relativeAudioPath && !!scanned.relativeVideoPath),
-                    mp3File: scanned.mp3File, coverFile: scanned.coverFile,
-                    backgroundFile: scanned.backgroundFile, videoFile: scanned.videoFile,
-                    dateAdded: Date.now(),
-                    // R60: verified-badge carry-over (same rule as the main scan)
-                    metadataVerifiedAt: carryVerifiedAt(songId, scanned),
-                  });
-                  additionalImported++;
-                } catch {
-                  // Skip individual song errors in additional folders
-                }
-              }
-              if (extraSongs.length > 0) {
-                const existing = getAllSongs();
-                replaceCustomSongs([...existing, ...extraSongs]);
-              }
-            }
-          } catch (e) {
-            // eslint-disable-next-line no-console
-            console.warn(`[Settings] Failed to scan additional folder: ${extraFolder}`, e);
-          }
-        }
+      // CRITICAL: Only invalidate songCache, NOT customSongsCache.
+      // replaceCustomSongs already set customSongsCache correctly.
+      // reloadLibrary() would clear it, causing getAllSongs() to return [].
+      // Note: blob URL cache was already cleared by clearCustomSongs() at scan
+      // start (R41: with a 30 s DELAYED revoke — covers currently displayed
+      // survive the rescan). New blob URLs created during scan are valid.
+      // R41: invalidateSongCache no longer revokes media URLs at all — covers
+      // stay alive across rescans; the library snapshot is recomputed lazily.
+      invalidateSongCache();
+      const finalSongs = getAllSongs();
 
-        // CRITICAL: Only invalidate songCache, NOT customSongsCache.
-        // replaceCustomSongs already set customSongsCache correctly.
-        // reloadLibrary() would clear it, causing getAllSongs() to return [].
-        // Note: blob URL cache was already cleared by clearCustomSongs() at scan
-        // start (R41: with a 30 s DELAYED revoke — covers currently displayed
-        // survive the rescan). New blob URLs created during scan are valid.
-        // R41: invalidateSongCache no longer revokes media URLs at all — covers
-        // stay alive across rescans; the library snapshot is recomputed lazily.
-        invalidateSongCache();
-        const finalSongs = getAllSongs();
-
-        // ── Remap references for songs whose ID changed (e.g. file moved) ──
-        // An old song that was NOT re-detected at its old path but matches a
-        // freshly scanned song by title/artist/duration is the same song that
-        // moved: transfer its playlist / play-count references to the new ID.
-        // Nothing is dropped — old IDs without a counterpart stay in playlists
-        // and render there as greyed-out "missing" entries until the song
-        // returns to the library.
-        if (finalSongs.length > 0) {
-          const freshByMetaKey = new Map<string, string>();
-          for (const s of finalSongs) {
-            // Only brand-new IDs can be remap targets (reused IDs — snapshot
-            // or persistent-map — already carry their references with them).
-            if (preScanIds.has(s.id) || reusedOldIds.has(s.id)) continue;
-            const key = `${s.title}|${s.artist}|${Math.round(s.duration || 0)}`;
-            if (!freshByMetaKey.has(key)) freshByMetaKey.set(key, s.id);
-          }
-          if (freshByMetaKey.size > 0) {
-            const idChanges = new Map<string, string>();
-            for (const old of preScanSongs) {
-              if (reusedOldIds.has(old.id)) continue; // identity already preserved directly
-              const key = `${old.title}|${old.artist}|${Math.round(old.duration || 0)}`;
-              const newId = freshByMetaKey.get(key);
-              if (newId !== undefined) {
-                idChanges.set(old.id, newId);
-                freshByMetaKey.delete(key); // one-to-one matching only
-              }
-            }
-            if (idChanges.size > 0) {
-              const remappedPlaylists = remapSongIdsInPlaylists(idChanges);
-              const remappedCounts = remapPlayCountIds(idChanges);
-              // eslint-disable-next-line no-console
-              console.log(`[FolderScanner] Remapped ${idChanges.size} song ID(s) after rescan (${remappedPlaylists} playlist refs, ${remappedCounts} play-count entries)`);
-            }
-          }
-        }
-
-        // ── Persist the song identity map (path → ID) ──
-        // Records the identity of every scanned song so a song that goes
-        // missing and returns in a LATER scan reuses its ORIGINAL ID (its
-        // playlist entries / play counts then resolve again automatically).
-        // Entries for songs that are gone AND no longer referenced anywhere
-        // are pruned to keep the map bounded.
-        const finalIdSet = new Set(finalSongs.map(s => s.id));
-        const referencedIds = getAllReferencedSongIds();
+      // ── Remap references for songs whose ID changed (e.g. file moved) ──
+      // An old song that was NOT re-detected at its old path but matches a
+      // freshly scanned song by title/artist/duration is the same song that
+      // moved: transfer its playlist / play-count references to the new ID.
+      // Nothing is dropped — old IDs without a counterpart stay in playlists
+      // and render there as greyed-out "missing" entries until the song
+      // returns to the library.
+      if (result.songs.length > 0 && finalSongs.length > 0) {
+        const freshByMetaKey = new Map<string, string>();
         for (const s of finalSongs) {
-          if (s.baseFolder && s.relativeTxtPath) {
-            persistentIdByPathKey[`${s.baseFolder}/${s.relativeTxtPath}`] = s.id;
+          // Only brand-new IDs can be remap targets (reused IDs — snapshot
+          // or persistent-map — already carry their references with them).
+          if (preScanIds.has(s.id) || reusedOldIds.has(s.id)) continue;
+          const key = `${s.title}|${s.artist}|${Math.round(s.duration || 0)}`;
+          if (!freshByMetaKey.has(key)) freshByMetaKey.set(key, s.id);
+        }
+        if (freshByMetaKey.size > 0) {
+          const idChanges = new Map<string, string>();
+          for (const old of preScanSongs) {
+            if (reusedOldIds.has(old.id)) continue; // identity already preserved directly
+            const key = `${old.title}|${old.artist}|${Math.round(old.duration || 0)}`;
+            const newId = freshByMetaKey.get(key);
+            if (newId !== undefined) {
+              idChanges.set(old.id, newId);
+              freshByMetaKey.delete(key); // one-to-one matching only
+            }
+          }
+          if (idChanges.size > 0) {
+            const remappedPlaylists = remapSongIdsInPlaylists(idChanges);
+            const remappedCounts = remapPlayCountIds(idChanges);
+            // eslint-disable-next-line no-console
+            console.log(`[FolderScanner] Remapped ${idChanges.size} song ID(s) after rescan (${remappedPlaylists} playlist refs, ${remappedCounts} play-count entries)`);
           }
         }
-        for (const pathKey of Object.keys(persistentIdByPathKey)) {
-          const id = persistentIdByPathKey[pathKey];
-          if (!finalIdSet.has(id) && !referencedIds.has(id)) {
-            delete persistentIdByPathKey[pathKey];
-          }
-        }
-        setJson(StorageKeys.SONG_IDENTITY_MAP, persistentIdByPathKey);
+      }
 
-        const finalCount = finalSongs.length;
-        // eslint-disable-next-line no-console
-        console.log('[FolderScanner] Scan complete. Final song count:', finalCount);
-        setSongCount(finalCount);
-        setFolderSaveComplete(true);
-        const totalImported = imported + additionalImported;
+      // ── Persist the song identity map (path → ID) ──
+      // Records the identity of every scanned song so a song that goes
+      // missing and returns in a LATER scan reuses its ORIGINAL ID (its
+      // playlist entries / play counts then resolve again automatically).
+      // Entries for songs that are gone AND no longer referenced anywhere
+      // are pruned to keep the map bounded.
+      persistIdentityMap(finalSongs, persistentIdByPathKey);
+
+      const finalCount = finalSongs.length;
+      // eslint-disable-next-line no-console
+      console.log('[FolderScanner] Scan complete. Final song count:', finalCount,
+        `(${imported} from base folder, ${additionalImported} from additional sources)`);
+      setSongCount(finalCount);
+      refreshAdditionalCounts();
+      setFolderSaveComplete(true);
+
+      // ── Completion message ──
+      if (imported > 0 && additionalImported > 0) {
         setScanProgress({
           stage: 'complete',
-          message: t('library.scanProgress.importSuccess').replace('{n}', String(totalImported)) +
-            (additionalImported > 0 ? ` (${additionalImported} from additional sources)` : ''),
-          count: totalImported
+          message: t('library.scanProgress.importSuccess').replace('{n}', String(imported)) +
+            t('library.scanProgress.importSuccessAdditional').replace('{n}', String(additionalImported)),
+          count: imported + additionalImported
+        });
+      } else if (imported > 0) {
+        setScanProgress({
+          stage: 'complete',
+          message: t('library.scanProgress.importSuccess').replace('{n}', String(imported)),
+          count: imported
+        });
+      } else if (additionalImported > 0) {
+        setScanProgress({
+          stage: 'complete',
+          message: t('library.scanProgress.additionalScanComplete').replace('{n}', String(additionalImported)),
+          count: additionalImported
+        });
+      } else if (getAdditionalFolders().length > 0) {
+        // Base folder empty AND additional sources yielded nothing new
+        setScanProgress({
+          stage: 'complete',
+          message: t('library.scanProgress.additionalScanNoNew'),
+          count: 0
         });
       } else {
         setScanProgress({
@@ -544,7 +680,117 @@ export function useFolderScanner(): UseFolderScannerReturn {
       setFolderSaveComplete(false);
       setScanProgress(null);
     }, 5000);
-  }, []);
+  }, [t, scanAdditionalSources, refreshAdditionalCounts]);
+
+  /**
+   * Add a folder as an additional library source. Validates against the base
+   * folder and existing sources (exact duplicate or path overlap) and persists
+   * the list — does NOT scan (the caller triggers the scan, mirroring the
+   * base-folder flow where adding a folder immediately loads it).
+   */
+  const addAdditionalFolder = useCallback(async (path: string): Promise<AddFolderStatus> => {
+    const normalized = normalizeFilePath(path.trim());
+    const base = normalizeFilePath(songsFolder);
+    const current = getAdditionalFolders();
+    if (normalized === base || current.includes(normalized)) {
+      return 'duplicate';
+    }
+    // A source that overlaps the base folder (parent or child of it) would
+    // only yield songs the base scan already imports — reject explicitly
+    // instead of silently adding 0 songs.
+    if (base && (normalized.startsWith(`${base}/`) || base.startsWith(`${normalized}/`))) {
+      return 'nested';
+    }
+    const updated = [...current, normalized];
+    setJson(StorageKeys.ADDITIONAL_SONG_FOLDERS, updated);
+    setAdditionalFolders(updated);
+    return 'added';
+  }, [songsFolder]);
+
+  /**
+   * Remove an additional source AND its songs from the library. Sources are
+   * temporary by design (party songs, special selections) — removing the
+   * folder therefore also removes what it contributed. Playlist references
+   * stay intact and render as greyed-out "missing" entries (same behavior
+   * as songs vanishing from the base folder).
+   */
+  const removeAdditionalFolder = useCallback(async (folder: string) => {
+    const remaining = getAdditionalFolders().filter(f => f !== folder);
+    setJson(StorageKeys.ADDITIONAL_SONG_FOLDERS, remaining);
+    setAdditionalFolders(remaining);
+
+    const all = getAllSongs();
+    const kept = all.filter(s => s.baseFolder !== folder);
+    if (kept.length !== all.length) {
+      replaceCustomSongs(kept);
+      invalidateSongCache();
+    }
+    const finalSongs = getAllSongs();
+    setSongCount(finalSongs.length);
+    refreshAdditionalCounts();
+  }, [refreshAdditionalCounts]);
+
+  /**
+   * Scan ONLY the additional library sources (additive, no reset) — the
+   * "Scannen" button in the Additional Library Sources card.
+   */
+  const handleScanAdditionalSources = useCallback(async () => {
+    if (getAdditionalFolders().length === 0) {
+      setScanProgress({ stage: 'complete', message: t('settingsLibrary.noAdditionalSources'), count: 0 });
+      return;
+    }
+    if (!isTauri()) {
+      safeAlert(t('library.scanProgress.folderScanningDesktopOnly'));
+      return;
+    }
+
+    setIsScanning(true);
+    setScanProgress({ stage: 'scanning', message: t('library.scanProgress.scanning'), count: 0 });
+
+    // CRITICAL: Acquire scan lock — same race-condition guard as the main scan
+    const scanLock = acquireScanLock();
+    try {
+      const currentSongs = getAllSongs();
+      const idResolver = makeStableIdResolver(currentSongs);
+      const carryVerifiedAt = makeCarryVerifiedAt(currentSongs);
+
+      const imported = await scanAdditionalSources({ progressBase: 0, idResolver, carryVerifiedAt });
+
+      invalidateSongCache();
+      const finalSongs = getAllSongs();
+      persistIdentityMap(finalSongs, idResolver.persistentIdByPathKey);
+
+      setSongCount(finalSongs.length);
+      refreshAdditionalCounts();
+      setFolderSaveComplete(true);
+      setScanProgress({
+        stage: 'complete',
+        message: imported > 0
+          ? t('library.scanProgress.additionalScanComplete').replace('{n}', String(imported))
+          : t('library.scanProgress.additionalScanNoNew'),
+        count: imported,
+      });
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.error('Additional sources scan failed:', error);
+      const errMsg = error instanceof Error ? error.message : 'Unknown error';
+      setScanProgress({
+        stage: 'error',
+        message: t('library.scanProgress.scanFailed').replace('{error}', errMsg),
+        count: 0,
+      });
+    } finally {
+      // Always release the scan lock
+      scanLock.release();
+    }
+
+    setIsScanning(false);
+    if (scanProgressTimerRef.current) clearTimeout(scanProgressTimerRef.current);
+    scanProgressTimerRef.current = setTimeout(() => {
+      setFolderSaveComplete(false);
+      setScanProgress(null);
+    }, 5000);
+  }, [t, scanAdditionalSources, refreshAdditionalCounts]);
 
   // Save songs folder and reload library
   const handleSaveFolder = useCallback(async () => {
@@ -556,7 +802,7 @@ export function useFolderScanner(): UseFolderScannerReturn {
     const normalized = normalizeFilePath(songsFolder);
     setItem(StorageKeys.SONGS_FOLDER, normalized);
     await performFolderScan(normalized);
-  }, [songsFolder, performFolderScan]);
+  }, [songsFolder, performFolderScan, t]);
 
   // Browse folder using native Tauri command (bypasses ACL restrictions)
   const handleBrowseFolder = useCallback(async () => {
@@ -582,7 +828,7 @@ export function useFolderScanner(): UseFolderScannerReturn {
       const errorMessage = e instanceof Error ? e.message : String(e);
       safeAlert(t('library.scanProgress.couldNotOpenPicker').replace('{error}', errorMessage));
     }
-  }, [performFolderScan]);
+  }, [performFolderScan, t]);
 
   /** Execute the actual library reset — no confirmation dialog. */
   const executeResetLibrary = useCallback(async () => {
@@ -659,7 +905,7 @@ export function useFolderScanner(): UseFolderScannerReturn {
       return;
     }
     await executeResetLibrary();
-  }, [executeResetLibrary]);
+  }, [executeResetLibrary, t]);
 
   // Clear all data including highscores
   const handleClearAllData = useCallback(async () => {
@@ -672,7 +918,7 @@ export function useFolderScanner(): UseFolderScannerReturn {
       return;
     }
     await executeClearAllData();
-  }, [executeClearAllData]);
+  }, [executeClearAllData, t]);
 
   return {
     songsFolder,
@@ -691,5 +937,11 @@ export function useFolderScanner(): UseFolderScannerReturn {
     executeResetLibrary,
     executeClearAllData,
     initializeFromStorage,
+    // ── Additional library sources ──
+    additionalFolders,
+    additionalSongCounts,
+    addAdditionalFolder,
+    removeAdditionalFolder,
+    handleScanAdditionalSources,
   };
 }

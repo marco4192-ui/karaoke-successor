@@ -148,10 +148,14 @@ function SettingsScreen() {
     return typeof result === 'string' ? result : key;
   }, [translations]);
 
-  // Initialize folder from localStorage on mount (persists across restarts)
+  // Initialize folder from localStorage on mount (persists across restarts).
+  // CRITICAL: depend on the STABLE callback, NOT the hook's return object —
+  // that object is recreated every render and would re-run this effect (and
+  // re-setState) after every single render.
+  const initializeFolderScanner = folderScanner.initializeFromStorage;
   useEffect(() => {
-    folderScanner.initializeFromStorage();
-  }, [folderScanner]);
+    initializeFolderScanner();
+  }, [initializeFolderScanner]);
 
   // Load settings once on mount
   // React-Compiler (set-state-in-effect): alle localStorage-Loads laufen im
@@ -363,6 +367,11 @@ function SettingsScreen() {
           resetComplete={folderScanner.resetComplete}
           folderSaveComplete={folderScanner.folderSaveComplete}
           tx={tx}
+          additionalFolders={folderScanner.additionalFolders}
+          additionalSongCounts={folderScanner.additionalSongCounts}
+          addAdditionalFolder={folderScanner.addAdditionalFolder}
+          removeAdditionalFolder={folderScanner.removeAdditionalFolder}
+          handleScanAdditionalSources={folderScanner.handleScanAdditionalSources}
         />
       )}
 

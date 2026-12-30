@@ -7,11 +7,11 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { FolderIcon, TrashIcon } from '@/components/settings/settings-icons';
 import { useTranslation } from '@/lib/i18n/translations';
 import { ViralChartsSettings } from '@/components/settings/viral-charts-tab';
-import { StorageKeys, getJsonOptional, setJson } from '@/lib/storage';
-import { isTauri, normalizeFilePath } from '@/lib/tauri-file-storage';
+import { isTauri } from '@/lib/tauri-file-storage';
 import { nativePickFolder } from '@/lib/native-fs';
 import { safePrompt } from '@/lib/safe-dialog';
 import { SettingsIntroCard } from '@/components/settings/settings-intro-card';
+import type { AddFolderStatus } from '@/hooks/use-folder-scanner';
 
 // ── Inline confirm/prompt dialog (bypasses Tauri's broken window.confirm) ──
 
@@ -40,6 +40,12 @@ interface LibraryTabProps {
   resetComplete: boolean;
   folderSaveComplete: boolean;
   tx: (_key: string) => string;
+  // ── Additional library sources ──
+  additionalFolders: string[];
+  additionalSongCounts: Record<string, number>;
+  addAdditionalFolder: (_path: string) => Promise<AddFolderStatus>;
+  removeAdditionalFolder: (_folder: string) => Promise<void>;
+  handleScanAdditionalSources: () => Promise<void>;
 }
 
 export function LibraryTab({
@@ -55,6 +61,11 @@ export function LibraryTab({
   isResetting,
   resetComplete,
   tx,
+  additionalFolders,
+  additionalSongCounts,
+  addAdditionalFolder,
+  removeAdditionalFolder,
+  handleScanAdditionalSources,
 }: LibraryTabProps) {
   const { t } = useTranslation();
 
@@ -90,31 +101,29 @@ export function LibraryTab({
   }, [dialog]);
 
   // ── Additional library sources ──
-  const [additionalFolders, setAdditionalFolders] = useState<string[]>([]);
+  // State, storage and scanning live in use-folder-scanner (single source of
+  // truth); this component only orchestrates the UI flow:
+  // add (validated) → scan immediately (mirrors the base-folder behavior),
+  // remove (with confirm) → songs of that source leave the library.
 
-  // Load additional folders from localStorage on mount
-  // React-Compiler: Microtask (SSR-safe — nach dem Commit, vor dem Paint).
-  useEffect(() => {
-    const stored = getJsonOptional<string[]>(StorageKeys.ADDITIONAL_SONG_FOLDERS) ?? [];
-    void Promise.resolve().then(() => setAdditionalFolders(stored));
-  }, []);
-
-  const saveAdditionalFolders = useCallback((folders: string[]) => {
-    setAdditionalFolders(folders);
-    setJson(StorageKeys.ADDITIONAL_SONG_FOLDERS, folders);
-  }, []);
+  /** Shared result handling for add attempts via prompt or folder picker. */
+  const handleAddResult = useCallback(async (status: AddFolderStatus) => {
+    if (status === 'added') {
+      // Load the new source right away — same immediacy as the base folder
+      await handleScanAdditionalSources();
+    } else if (status === 'duplicate') {
+      setDialog({ kind: 'confirm', message: t('settingsLibrary.folderAlreadyExists'), onConfirm: () => setDialog({ kind: 'closed' }) });
+    } else {
+      setDialog({ kind: 'confirm', message: t('settingsLibrary.folderOverlapsBase'), onConfirm: () => setDialog({ kind: 'closed' }) });
+    }
+  }, [t, handleScanAdditionalSources]);
 
   const handleAddFolderPath = useCallback(async () => {
     const path = await safePrompt(t('settingsLibrary.enterFolderPath'));
     if (path && path.trim()) {
-      const normalized = normalizeFilePath(path.trim());
-      if (normalized === songsFolder || additionalFolders.includes(normalized)) {
-        setDialog({ kind: 'confirm', message: t('settingsLibrary.folderAlreadyExists'), onConfirm: () => setDialog({ kind: 'closed' }) });
-        return;
-      }
-      saveAdditionalFolders([...additionalFolders, normalized]);
+      await handleAddResult(await addAdditionalFolder(path));
     }
-  }, [additionalFolders, songsFolder, saveAdditionalFolders, t]);
+  }, [addAdditionalFolder, handleAddResult, t]);
 
   const handleBrowseAdditionalFolder = useCallback(async () => {
     if (!isTauri()) {
@@ -124,23 +133,27 @@ export function LibraryTab({
     try {
       const selected = await nativePickFolder(t('settingsLibrary.selectAdditionalFolder'));
       if (selected) {
-        const normalized = normalizeFilePath(selected);
-        if (normalized === songsFolder || additionalFolders.includes(normalized)) {
-          setDialog({ kind: 'confirm', message: t('settingsLibrary.folderAlreadyExists'), onConfirm: () => setDialog({ kind: 'closed' }) });
-          return;
-        }
-        saveAdditionalFolders([...additionalFolders, normalized]);
+        await handleAddResult(await addAdditionalFolder(selected));
       }
     } catch (e) {
       // eslint-disable-next-line no-console
       console.error('[Settings] Error browsing additional folder:', e);
     }
-  }, [additionalFolders, songsFolder, saveAdditionalFolders, t]);
+  }, [addAdditionalFolder, handleAddResult, t]);
 
-  const handleRemoveAdditionalFolder = useCallback((index: number) => {
-    const updated = additionalFolders.filter((_, i) => i !== index);
-    saveAdditionalFolders(updated);
-  }, [additionalFolders, saveAdditionalFolders]);
+  const handleRemoveAdditionalFolder = useCallback((folder: string) => {
+    const count = additionalSongCounts[folder] ?? 0;
+    setDialog({
+      kind: 'confirm',
+      message: t('settingsLibrary.removeFolderConfirm')
+        .replace('{folder}', folder)
+        .replace('{n}', String(count)),
+      onConfirm: () => {
+        setDialog({ kind: 'closed' });
+        void removeAdditionalFolder(folder);
+      },
+    });
+  }, [additionalSongCounts, removeAdditionalFolder, t]);
 
   // ── Custom dialog handlers for danger zone buttons ──
   const onResetLibraryClick = useCallback(() => {
@@ -272,30 +285,39 @@ export function LibraryTab({
           {additionalFolders.length === 0 && (
             <p className="text-sm text-white/40">{t('settingsLibrary.noAdditionalSources')}</p>
           )}
-          {additionalFolders.map((folder, index) => (
-            <div
-              key={`${folder}-${index}`}
-              className="flex items-center gap-2 bg-white/5 rounded-lg px-3 py-2 group"
-            >
-              <FolderIcon className="w-4 h-4 text-purple-400 shrink-0" />
-              <span className="text-sm text-white/80 truncate flex-1 min-w-0" title={folder}>
-                {folder}
-              </span>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => handleRemoveAdditionalFolder(index)}
-                className="text-red-400/60 hover:text-red-400 hover:bg-red-500/10 shrink-0 opacity-50 group-hover:opacity-100 transition-opacity"
-                title={t('settingsLibrary.removeFolder')}
+          {additionalFolders.map((folder) => {
+            const songCountInFolder = additionalSongCounts[folder] ?? 0;
+            return (
+              <div
+                key={folder}
+                className="flex items-center gap-2 bg-white/5 rounded-lg px-3 py-2 group"
               >
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <line x1="18" y1="6" x2="6" y2="18" />
-                  <line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
-              </Button>
-            </div>
-          ))}
-          <div className="flex items-center gap-2 pt-1">
+                <FolderIcon className="w-4 h-4 text-purple-400 shrink-0" />
+                <div className="flex flex-col min-w-0 flex-1" title={folder}>
+                  <span className="text-sm text-white/80 truncate">{folder}</span>
+                  <span className={`text-xs ${songCountInFolder > 0 ? 'text-purple-300/80' : 'text-white/35'}`}>
+                    {songCountInFolder > 0
+                      ? t('settingsLibrary.songsInFolder').replace('{n}', String(songCountInFolder))
+                      : t('settingsLibrary.folderNotLoaded')}
+                  </span>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => handleRemoveAdditionalFolder(folder)}
+                  disabled={isScanning}
+                  className="text-red-400/60 hover:text-red-400 hover:bg-red-500/10 shrink-0 opacity-50 group-hover:opacity-100 transition-opacity"
+                  title={t('settingsLibrary.removeFolder')}
+                >
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <line x1="18" y1="6" x2="6" y2="18" />
+                    <line x1="6" y1="6" x2="18" y2="18" />
+                  </svg>
+                </Button>
+              </div>
+            );
+          })}
+          <div className="flex items-center gap-2 pt-1 flex-wrap">
             <Button
               variant="outline"
               size="sm"
@@ -316,7 +338,21 @@ export function LibraryTab({
                 {t('settingsLibrary.browse')}
               </Button>
             )}
+            <Button
+              onClick={handleScanAdditionalSources}
+              disabled={isScanning || additionalFolders.length === 0}
+              className="bg-green-500 hover:bg-green-400 text-white"
+            >
+              {isScanning ? (
+                <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+              ) : (
+                t('settingsLibrary.scan')
+              )}
+            </Button>
           </div>
+          <p className="text-xs text-white/50">
+            {t('settingsLibrary.additionalSourcesHelp')}
+          </p>
         </CardContent>
       </Card>
 
@@ -326,11 +362,19 @@ export function LibraryTab({
           <CardTitle className="theme-adaptive-text">{tx('settings.libraryStats')}</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-2 gap-4">
+          <div className={`grid ${additionalFolders.length > 0 ? 'grid-cols-2 md:grid-cols-3' : 'grid-cols-2'} gap-4`}>
             <div className="bg-white/5 rounded-lg p-4">
               <div className="text-2xl font-bold text-cyan-400">{songCount}</div>
               <div className="text-sm theme-adaptive-text-secondary">{tx('settings.songsInLibrary')}</div>
             </div>
+            {additionalFolders.length > 0 && (
+              <div className="bg-white/5 rounded-lg p-4">
+                <div className="text-2xl font-bold text-purple-400">
+                  {Object.values(additionalSongCounts).reduce((sum, n) => sum + n, 0)}
+                </div>
+                <div className="text-sm theme-adaptive-text-secondary">{tx('settings.songsFromAdditionalSources')}</div>
+              </div>
+            )}
             <div className="bg-white/5 rounded-lg p-4">
               <div className="text-2xl font-bold text-purple-400">
                 {Object.keys(localStorage).filter(k => k.startsWith('karaoke-highscores')).length}
