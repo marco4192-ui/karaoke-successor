@@ -16,6 +16,8 @@ import { MedleyPlayingUI } from './medley-game-playing';
 import { MedleyRoundResults, MedleyFinalResults } from './medley-game-results';
 import { GameBackground } from '@/components/game/game-background';
 import { GameHudChrome } from '@/components/game/hud/game-hud-chrome';
+import { AdIndicator } from '@/components/game/game-hud';
+import { SongStartGateIndicator } from '@/components/game/game-hud';
 import { usePartyStore } from '@/lib/game/party-store';
 import { useTranslation } from '@/lib/i18n/translations';
 import { useNormalizedMediaVolume } from '@/hooks/use-normalized-media-volume';
@@ -86,6 +88,12 @@ export function MedleyGameScreen(props: MedleyGameScreenProps) {
     notePerformance,
     mediaReady,
     isPreparingNextRound,
+    // Streaming platform (full-stream snippets)
+    isYouTube, youtubeVideoId, useYouTubeAudio, videoPlatform, platformVideoUrl,
+    usePlatformAudio, isAdPlaying, adCountdown, adPlatformLabel,
+    manualStartPending, manualStartConfirmed, confirmManualStart, requestManualGate,
+    onYoutubeTimeUpdate, handlePlatformVideoEnded, handleAdStart, handleAdEnd,
+    effectiveStartMs,
     handleStart, handleNextRound, handleEndEarly, handleRoundComplete, handleShowFinalResults,
   } = state;
 
@@ -139,6 +147,18 @@ export function MedleyGameScreen(props: MedleyGameScreenProps) {
     return t + state.currentTimeMs;
   }, [activeSongs, currentSnippetIdx, state.currentTimeMs]);
 
+  // ── Full-stream snippets: platform song with the snippet start ──
+  // GameBackground seeks platform players to effectiveSong.start (the song's
+  // #START). For a medley snippet the playback window begins at the snippet
+  // start — overriding .start makes the player seek straight into the
+  // snippet, so the platform clock and the snippet window line up (same
+  // convention as the local audio path, which seeks to effectiveStart).
+  const platformSong = useMemo(() => {
+    if (!restoredSong || !usePlatformAudio) return restoredSong;
+    const snippetStart = effectiveStartMs || currentSnippet?.startTime || 0;
+    return snippetStart > 0 ? { ...restoredSong, start: snippetStart } : restoredSong;
+  }, [restoredSong, usePlatformAudio, effectiveStartMs, currentSnippet?.startTime]);
+
   // ===================== INTRO PHASE =====================
   if (phase === 'intro') {
     return (
@@ -155,7 +175,7 @@ export function MedleyGameScreen(props: MedleyGameScreenProps) {
         <video
           key={`medley-fallback-video-${restoredSong?.id ?? currentSnippet?.song.id ?? 'none'}`}
           ref={fallbackVideoRef}
-          src={restoredSong?.videoBackground ?? undefined}
+          src={!usePlatformAudio ? (restoredSong?.videoBackground ?? undefined) : undefined}
           className="hidden"
           muted={false}
           playsInline
@@ -233,11 +253,12 @@ export function MedleyGameScreen(props: MedleyGameScreenProps) {
         onError={() => { /* error handled via state */ }}
       />
 
-      {/* Video Element — audio fallback, NOT shared with GameBackground */}
+      {/* Video Element — audio fallback, NOT shared with GameBackground.
+          Full-stream snippets: no src (the platform player provides audio). */}
       <video
         key={`medley-fallback-video-${restoredSong?.id ?? currentSnippet?.song.id ?? 'none'}`}
         ref={fallbackVideoRef}
-        src={restoredSong?.videoBackground ?? undefined}
+        src={!usePlatformAudio ? (restoredSong?.videoBackground ?? undefined) : undefined}
         className="hidden"
         muted={false}
         playsInline
@@ -246,26 +267,47 @@ export function MedleyGameScreen(props: MedleyGameScreenProps) {
 
       {/* Game Area - Full Screen */}
       <div className="absolute inset-0 overflow-hidden">
-        {/* Background (video / image / animated / music-reactive) */}
+        {/* Background (video / image / animated / music-reactive) —
+            platform-aware: for full-stream snippets the streaming player
+            renders here and provides BOTH video and audio. */}
         <GameBackground
-          effectiveSong={restoredSong}
+          effectiveSong={platformSong}
           showBackgroundVideo={showBackgroundVideo}
           useAnimatedBackground={useAnimatedBackground}
-          isYouTube={false}
-          youtubeVideoId={null}
-          useYouTubeAudio={false}
+          isYouTube={isYouTube}
+          youtubeVideoId={youtubeVideoId}
+          useYouTubeAudio={useYouTubeAudio}
+          videoPlatform={videoPlatform}
+          platformVideoUrl={platformVideoUrl}
+          usePlatformAudio={usePlatformAudio}
+          manualStartConfirmed={manualStartConfirmed}
+          onManualGateRequired={requestManualGate}
           isPlaying={isPlaying}
-          isAdPlaying={false}
+          isAdPlaying={isAdPlaying}
           songEnergy={0.5}
           volume={0.8}
           videoRef={videoRef}
-          onYoutubeTimeUpdate={() => {}}
-          onAdStart={() => {}}
-          onAdEnd={() => {}}
-          onVideoEnded={() => {}}
-           
+          onYoutubeTimeUpdate={onYoutubeTimeUpdate}
+          onAdStart={handleAdStart}
+          onAdEnd={handleAdEnd}
+          onVideoEnded={usePlatformAudio ? handlePlatformVideoEnded : () => {}}
+
           onVideoCanPlay={() => {}}
           onYoutubeError={() => {}}
+        />
+
+        {/* Ad Indicator — platform streams may run ads before/during a
+            snippet; the game is paused meanwhile. Suppressed while the
+            manual song-start gate is pending. */}
+        {!manualStartPending && (
+          <AdIndicator isAdPlaying={isAdPlaying} adCountdown={adCountdown ?? 0} platformLabel={adPlatformLabel} />
+        )}
+
+        {/* Manual song-start gate (Bilibili / Niconico-API-dead) */}
+        <SongStartGateIndicator
+          pending={manualStartPending}
+          platformLabel={adPlatformLabel}
+          onConfirm={confirmManualStart}
         />
 
         {/* Dark overlay for better text/note visibility */}

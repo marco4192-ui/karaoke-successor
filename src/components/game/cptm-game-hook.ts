@@ -20,6 +20,7 @@ import { useCptmScoring } from './cptm-scoring';
 import { useCptmTurnManagement, sendCompanionTurnSignal, buildCptmPlayerInfo } from './cptm-turn-management';
 import { useCptmSeries } from './cptm-series';
 import { usePtmMedley } from './use-ptm-medley';
+import { useYouTubeGame } from '@/hooks/use-youtube-game';
 
 // ===================== CONSTANTS =====================
 
@@ -54,6 +55,35 @@ interface CptmGameHookReturn {
   isMedleyMode: boolean;
   isPlaying: boolean;
   currentTime: number;
+
+  // ── Streaming platform (YouTube/Dailymotion/Vimeo/Rutube/VK/Bilibili/
+  //    Niconico — full-stream songs without local media, same contract as
+  //    ptm-game-hook) ──
+  /** True when the song's video is a YouTube stream. */
+  isYouTube: boolean;
+  /** YouTube video id (null for other platforms / local media). */
+  youtubeVideoId: string | null;
+  /** True when the YouTube player provides the audio. */
+  useYouTubeAudio: boolean;
+  /** Detected streaming platform of the song's video URL. */
+  videoPlatform: import('@/lib/url-utils').VideoPlatform;
+  /** Full platform video URL (non-YouTube players). */
+  platformVideoUrl: string | null;
+  /** True when ANY streaming player provides the audio. */
+  usePlatformAudio: boolean;
+  /** Ad state (platform streams may run ads — the game pauses meanwhile). */
+  isAdPlaying: boolean;
+  adCountdown: number | undefined;
+  adPlatformLabel: string;
+  /** Manual song-start gate (Bilibili / dead Niconico API). */
+  manualStartPending: boolean;
+  manualStartConfirmed: boolean;
+  confirmManualStart: () => void;
+  requestManualGate: () => void;
+  /** Platform player time report in MILLISECONDS. */
+  onYoutubeTimeUpdate: (_time: number) => void;
+  handleAdStart: () => void;
+  handleAdEnd: () => void;
 
   // Game state
   currentPlayerIndex: number;
@@ -168,6 +198,37 @@ export function useCptmGameLogic({
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
 
+  // ═══════════════════════════════════════════════════════
+  // ── SUB-HOOK: Streaming platform (full-stream songs) ──
+  // ═══════════════════════════════════════════════════════
+  // Same wiring as ptm-game-hook: platform detection (also covers a platform
+  // URL that landed in videoBackground via the Tauri import path), ad pause/
+  // resume and the manual start gate. CPTM previously hardcoded isYouTube:
+  // false — a streaming-only song (AllKaraoke concept: #VIDEO YouTube URL,
+  // no local media) had NO audio source at all and the game ran silently.
+  const [youtubeTime, setYoutubeTime] = useState(0);
+  const {
+    youtubeVideoId,
+    isYouTube,
+    useYouTubeAudio,
+    videoPlatform,
+    platformVideoUrl,
+    adPlatformLabel,
+    usePlatformAudio,
+    isAdPlaying,
+    adCountdown,
+    manualStartPending,
+    manualStartConfirmed,
+    confirmManualStart,
+    requestManualGate,
+    handleAdStart,
+    handleAdEnd,
+  } = useYouTubeGame({
+    effectiveSong,
+    isPlaying,
+    setIsPlaying,
+  });
+
   // ── Player state (local, mutable for performance) ──
   const playersRef = useRef<CptmPlayer[]>(
     initialPlayers.map(p => ({ ...p, ...EMPTY_PLAYER_SCORE }))
@@ -248,7 +309,9 @@ export function useCptmGameLogic({
   } = usePtmMedley({
     phase,
     isPlaying,
-    isYouTube: false,
+    // Full-stream songs: the medley sub-hook must not touch media elements
+    // for platform playback (same guard as ptm-game-hook).
+    isYouTube: isYouTube || !!platformVideoUrl,
     effectiveSong,
     currentSegmentIndex,
     segmentCount: initialSegments.length,
@@ -455,6 +518,21 @@ export function useCptmGameLogic({
   // without this the game would hang forever at the current time.
   const fallbackClockRef = useRef<{ base: number; startedAt: number | null }>({ base: 0, startedAt: null });
 
+  // ── Platform clock (full-stream songs) ──
+  // The streaming player reports its position via onYoutubeTimeUpdate in
+  // coarse ~100 ms steps; the refs mirror the latest report for the RAF
+  // loop (same "latest value" pattern as use-ptm-time-tracking.ts).
+  const youtubeTimeRef = useRef(youtubeTime);
+  useEffect(() => {
+    youtubeTimeRef.current = youtubeTime;
+  }, [youtubeTime]);
+  // Wall-clock anchor of the last platform report — extrapolating between
+  // reports keeps the note stream smooth instead of stepping in 100 ms jumps.
+  const platformWallRef = useRef(0);
+  useEffect(() => {
+    platformWallRef.current = performance.now();
+  }, [youtubeTime]);
+
   useEffect(() => {
     if (phase !== 'playing' || !isPlaying) {
       fallbackClockRef.current.startedAt = null;
@@ -467,7 +545,15 @@ export function useCptmGameLogic({
     const timeLoop = () => {
       let elapsedMs: number;
 
-      if (audioRef.current && !audioRef.current.paused && audioRef.current.readyState >= 2) {
+      if (usePlatformAudio && youtubeTimeRef.current > 0) {
+        // Streaming-platform clock (YouTube/Dailymotion/Vimeo/…) — the
+        // platform player provides the audio, its time IS the game clock.
+        // Extrapolated between the coarse reports (lead clamped to 150 ms).
+        const age = performance.now() - platformWallRef.current;
+        const lead = Math.max(0, Math.min(age, 150));
+        elapsedMs = youtubeTimeRef.current + lead;
+        fallbackClockRef.current.startedAt = null;
+      } else if (audioRef.current && !audioRef.current.paused && audioRef.current.readyState >= 2) {
         elapsedMs = audioRef.current.currentTime * 1000;
         fallbackClockRef.current.startedAt = null;
       } else if (videoRef.current && !videoRef.current.paused && videoRef.current.readyState >= 2) {
@@ -499,11 +585,18 @@ export function useCptmGameLogic({
 
     rafId = requestAnimationFrame(timeLoop);
     return () => cancelAnimationFrame(rafId);
-  }, [phase, isPlaying, audioRef, videoRef]);
+    // usePlatformAudio is a per-song constant (its identity gates the
+    // platform-vs-media clock choice); everything per-frame runs off refs.
+  }, [phase, isPlaying, usePlatformAudio, audioRef, videoRef]);
 
   // ── Legacy timeupdate fallback (non-playing phases) ──
   useEffect(() => {
     if (phase === 'playing') return;
+
+    if (usePlatformAudio) {
+      setCurrentTime(youtubeTimeRef.current);
+      return;
+    }
 
     const audio = audioRef.current;
     if (audio) {
@@ -518,7 +611,7 @@ export function useCptmGameLogic({
       video.addEventListener('timeupdate', handleTimeUpdate);
       return () => video.removeEventListener('timeupdate', handleTimeUpdate);
     }
-  }, [audioRef, videoRef, effectiveSong, phase]);
+  }, [audioRef, videoRef, effectiveSong, phase, usePlatformAudio]);
 
   // ── Display duration ──
   const displayDuration = useMemo(() => {
@@ -596,6 +689,11 @@ export function useCptmGameLogic({
     }
 
     requestAnimationFrame(() => {
+      // Full-stream songs: NO media element exists — the platform player
+      // (rendered by GameBackground) starts itself via isPlaying=true and
+      // reports its position through onYoutubeTimeUpdate. Medley snippets
+      // start at the song's #START (same limitation as PTM).
+      if (usePlatformAudio) return;
       // Medley: snippet 0 starts mid-song — seek to its start (the medley
       // sub-hook also seeks on its first effect run; this covers the race
       // where play() starts before that effect fires). Non-medley: 0.
@@ -639,16 +737,18 @@ export function useCptmGameLogic({
   const togglePause = useCallback(() => {
     if (isPlaying) {
       if (audioRef.current && !audioRef.current.paused) audioRef.current.pause();
-      if (videoRef.current && !videoRef.current.paused) videoRef.current.pause();
+      // Platform streams pause via isPlaying=false (the player reacts to the
+      // prop) — the hidden video must not be touched for platform playback.
+      if (videoRef.current && !videoRef.current.paused && !usePlatformAudio) videoRef.current.pause();
       setIsPlaying(false);
       setIsSongPlaying(false);
       lastIsSongPlayingRef.current = false;
     } else if (phase === 'playing') {
       setIsPlaying(true);
       if (audioRef.current && audioRef.current.paused) audioRef.current.play().catch(() => {});
-      if (videoRef.current && videoRef.current.paused) videoRef.current.play().catch(() => {});
+      if (videoRef.current && videoRef.current.paused && !usePlatformAudio) videoRef.current.play().catch(() => {});
     }
-  }, [isPlaying, phase, audioRef, videoRef, setIsSongPlaying]);
+  }, [isPlaying, phase, audioRef, videoRef, usePlatformAudio, setIsSongPlaying]);
 
   // ── Show pause dialog (routes through party store like PTM) ──
   const showPauseDialog = useCallback(() => {
@@ -747,6 +847,24 @@ export function useCptmGameLogic({
     isMedleyMode,
     isPlaying,
     currentTime,
+
+    // Streaming platform (full-stream songs)
+    isYouTube,
+    youtubeVideoId,
+    useYouTubeAudio,
+    videoPlatform,
+    platformVideoUrl,
+    usePlatformAudio,
+    isAdPlaying,
+    adCountdown,
+    adPlatformLabel,
+    manualStartPending,
+    manualStartConfirmed,
+    confirmManualStart,
+    requestManualGate,
+    onYoutubeTimeUpdate: setYoutubeTime,
+    handleAdStart,
+    handleAdEnd,
 
     // Game state
     currentPlayerIndex,

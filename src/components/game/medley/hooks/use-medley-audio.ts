@@ -2,10 +2,25 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from '@/lib/i18n/translations';
 import { calculateScoringMetadata } from '@/lib/game/scoring';
 import { ensureSongUrls } from '@/lib/game/song-url-restore';
+import { detectVideoPlatform } from '@/lib/url-utils';
 import type { Note, LyricLine, Song } from '@/types/game';
 import type { MedleySong, MedleyGamePhase, VoiceModifier } from '../medley-types';
 import { VOICE_MODIFIERS } from '../medley-types';
 import { snapSnippetEndToPhrase, vocalAnchoredStart } from '../medley-snippet-generator';
+
+/** True when the song plays via a STREAMING PLATFORM (YouTube/Dailymotion/
+ *  Vimeo/Rutube/VK/Bilibili/Niconico) — the AllKaraoke full-stream concept:
+ *  no local media at all, the platform player in GameBackground provides
+ *  video AND audio. Also catches a platform URL that landed in
+ *  videoBackground (Tauri import path). Direct video file URLs (MP4/WebM)
+ *  are NOT platform streams — they keep using the video-as-audio fallback. */
+export function hasPlatformStreamUrl(song: Song): boolean {
+  const candidates = [
+    song.youtubeUrl, song.dailymotionUrl, song.vimeoUrl, song.rutubeUrl,
+    song.vkVideoUrl, song.bilibiliUrl, song.nicovideoUrl, song.videoBackground,
+  ];
+  return candidates.some(u => !!u && detectVideoPlatform(u) !== null);
+}
 
 // ===================== PARAMS =====================
 
@@ -247,7 +262,7 @@ export function useMedleyAudio({
       wasPausedByDialogRef.current = false;
       // Only resume if we were the ones who paused (not the play-on-phase effect)
       if (phase !== 'playing') return;
-      if (audioRef.current && mediaReadyRef.current && currentSnippet) {
+      if (audioRef.current && audioRef.current.src && mediaReadyRef.current && currentSnippet) {
         // eslint-disable-next-line no-console
         console.log('[Medley] Resuming playback after user pause');
         audioRef.current.currentTime = (currentSnippet.startTime + currentTimeMs) / 1000;
@@ -422,6 +437,18 @@ export function useMedleyAudio({
               syncBackgroundVideo(snippetStart);
             }
           }
+        } else if (hasPlatformStreamUrl(prepared)) {
+          // Full-stream song (platform URL, no local media): the platform
+          // player rendered by GameBackground provides audio AND video — it
+          // starts via isPlaying and reports its position through
+          // onYoutubeTimeUpdate (wired in medley-game-hook). No media element
+          // to prepare; snippet media is "ready" once the song data is.
+          // Must be checked BEFORE the videoBackground branch: a platform
+          // URL in videoBackground would otherwise be fed to a <video> src.
+          // eslint-disable-next-line no-console
+          console.log('[Medley] Platform stream snippet — no local media to prepare');
+          mediaReadyRef.current = true;
+          setMediaReady(true);
         } else if (prepared.videoBackground) {
           // No separate audio file — use video element as audio source
           // eslint-disable-next-line no-console

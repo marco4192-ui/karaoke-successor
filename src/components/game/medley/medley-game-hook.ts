@@ -42,6 +42,7 @@ import { useMedleyAudio } from './hooks/use-medley-audio';
 import { useMedleyFeatures } from './hooks/use-medley-features';
 import { useMedleyTeamBonuses } from './hooks/use-medley-team-bonuses';
 import { useMedleyElimination } from './hooks/use-medley-elimination';
+import { useYouTubeGame } from '@/hooks/use-youtube-game';
 
 // ===================== PROPS =====================
 
@@ -96,6 +97,25 @@ interface MedleyGameState {
   /** Effective (possibly repositioned) snippet start — absolute-time consumers must use this. */
   effectiveStartMs: number;
   restoredSong: Song | null;
+
+  // ── Streaming platform (full-stream snippets — same contract as PTM) ──
+  isYouTube: boolean;
+  youtubeVideoId: string | null;
+  useYouTubeAudio: boolean;
+  videoPlatform: import('@/lib/url-utils').VideoPlatform;
+  platformVideoUrl: string | null;
+  usePlatformAudio: boolean;
+  isAdPlaying: boolean;
+  adCountdown: number | undefined;
+  adPlatformLabel: string;
+  manualStartPending: boolean;
+  manualStartConfirmed: boolean;
+  confirmManualStart: () => void;
+  requestManualGate: () => void;
+  onYoutubeTimeUpdate: (_time: number) => void;
+  handlePlatformVideoEnded: () => void;
+  handleAdStart: () => void;
+  handleAdEnd: () => void;
 
   // Players (display copy)
   playersDisplay: MedleyPlayer[];
@@ -421,6 +441,35 @@ export function useMedleyGame({
     currentTimeMs,
   });
 
+  // ── Streaming platform (full-stream snippets) ──
+  // Same wiring as ptm-game-hook: platform detection on the CURRENT snippet's
+  // prepared song (restoredSong swaps per snippet → the player remounts),
+  // ad pause/resume and the manual start gate. Full-stream snippets
+  // previously had NO audio source: audioUrl/videoBackground are both
+  // undefined for a platform URL and the game fell into the no-audio error.
+  const [youtubeTime, setYoutubeTime] = useState(0);
+  const {
+    youtubeVideoId,
+    isYouTube,
+    useYouTubeAudio,
+    videoPlatform,
+    platformVideoUrl,
+    adPlatformLabel,
+    usePlatformAudio,
+    isAdPlaying,
+    adCountdown,
+    manualStartPending,
+    manualStartConfirmed,
+    confirmManualStart,
+    requestManualGate,
+    handleAdStart,
+    handleAdEnd,
+  } = useYouTubeGame({
+    effectiveSong: audio.restoredSong,
+    isPlaying,
+    setIsPlaying,
+  });
+
   const teamBonuses = useMedleyTeamBonuses({
     isTeam,
     teamBonusesEnabled: settings.teamBonusesEnabled,
@@ -742,6 +791,32 @@ export function useMedleyGame({
 
   // ── Audio stall fallback timer ──
   // If audio fails to play or stalls, auto-advance after a grace period.
+  // ── Platform clock (full-stream snippets) ──
+  // The streaming player reports its position via onYoutubeTimeUpdate in
+  // coarse ~100 ms steps; the refs mirror the latest report for the game
+  // loop (same "latest value" pattern as cptm-game-hook / PTM).
+  const youtubeTimeRef = useRef(youtubeTime);
+  useEffect(() => {
+    youtubeTimeRef.current = youtubeTime;
+  }, [youtubeTime]);
+  // Wall-clock anchor of the last platform report — extrapolating between
+  // reports keeps the note stream smooth instead of stepping in 100 ms jumps.
+  const platformWallRef = useRef(0);
+  useEffect(() => {
+    platformWallRef.current = performance.now();
+  }, [youtubeTime]);
+  // Set when the platform player fires its 'ended' event (video shorter than
+  // the snippet window) — the game loop then short-circuits to the snippet
+  // end so the transition fires immediately. Reset per snippet.
+  const platformEndedRef = useRef(false);
+  useEffect(() => {
+    platformEndedRef.current = false;
+  }, [currentSnippetIdx]);
+  const handlePlatformVideoEnded = useCallback(() => {
+    platformEndedRef.current = true;
+  }, []);
+
+  // ── Stall detection / wall-clock fallback ──
   // Uses a long grace period (8s) to avoid false positives during loading.
   // Also freezes during pause (isPausedRef).
   // Suppressed while isPreparingRef is true (audio still loading).
@@ -749,6 +824,9 @@ export function useMedleyGame({
     if (phase !== 'playing' || !isPlaying || !currentSnippet || audio.isPausedRef.current) return;
     // Don't start stall detection while audio is still being prepared
     if (audio.isPreparingRef.current) return;
+    // Full-stream snippets: the platform player (no media element here)
+    // provides the clock — the wall-clock fallback must NOT kick in.
+    if (usePlatformAudio) return;
 
     const effective = audio.effectiveSnippetRef.current;
     const effectiveStart = effective?.startTime ?? currentSnippet.startTime;
@@ -859,7 +937,18 @@ export function useMedleyGame({
       const audioEl = audio.audioRef.current;
       const fallbackVideo = audio.fallbackVideoRef.current;
       let songTimeMs: number | null = null;
-      if (audioEl && !audioEl.paused && audioEl.readyState >= 2) {
+      if (usePlatformAudio) {
+        // Full-stream snippet: the platform player's reported position IS
+        // the clock (absolute song ms, matching the snippet window basis).
+        // Extrapolated between the coarse reports (lead clamped to 150 ms).
+        // A platform 'ended' event short-circuits to the snippet end below
+        // so the transition fires even when the video ends early.
+        songTimeMs = platformEndedRef.current
+          ? Number.POSITIVE_INFINITY
+          : (youtubeTimeRef.current > 0
+              ? youtubeTimeRef.current + Math.max(0, Math.min(performance.now() - platformWallRef.current, 150))
+              : null);
+      } else if (audioEl && !audioEl.paused && audioEl.readyState >= 2) {
         songTimeMs = audioEl.currentTime * 1000;
       } else if (fallbackVideo && !fallbackVideo.paused && fallbackVideo.readyState >= 2) {
         songTimeMs = fallbackVideo.currentTime * 1000;
@@ -874,6 +963,9 @@ export function useMedleyGame({
 
       const effectiveStart = audio.effectiveSnippetRef.current?.startTime ?? currentSnippet.startTime;
       const effectiveEnd = audio.effectiveSnippetRef.current?.endTime ?? currentSnippet.endTime;
+      // Platform 'ended' → jump exactly to the snippet end (never past it,
+      // so the progress bar/clock cannot flash beyond 100 %)
+      if (songTimeMs === Number.POSITIVE_INFINITY) songTimeMs = effectiveEnd;
       const snippetTime = songTimeMs - effectiveStart;
 
       // R116: unthrottled frame clock — the medley NoteHighway positions its
@@ -906,6 +998,8 @@ export function useMedleyGame({
         if (audioEl && !audioEl.paused) audioEl.pause();
         if (audio.fallbackVideoRef.current && !audio.fallbackVideoRef.current.paused) audio.fallbackVideoRef.current.pause();
         if (audioEl) audioEl.playbackRate = 1.0; // Reset playback rate
+        // Full-stream snippet: isPlaying=false pauses the platform player
+        platformEndedRef.current = false;
         setIsPlaying(false);
 
         // Count snippet as sung for active players
@@ -1006,7 +1100,7 @@ export function useMedleyGame({
     rafId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafId);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, isPlaying, currentSnippet, currentSnippetIdx, scorePlayer, getActivePlayerIds, forceRender, isEliminationMode, elimination.eliminateLowestScorer, features.buildSnippetHighlight, teamBonuses.checkSynergy, teamBonuses.finalizeComeback, settings.mysteryMode, medleySongs.length, teamBonuses.syncTeamBonusResult, finalizeSnippetScores]);
+  }, [phase, isPlaying, currentSnippet, currentSnippetIdx, scorePlayer, getActivePlayerIds, forceRender, isEliminationMode, elimination.eliminateLowestScorer, features.buildSnippetHighlight, teamBonuses.checkSynergy, teamBonuses.finalizeComeback, settings.mysteryMode, medleySongs.length, teamBonuses.syncTeamBonusResult, finalizeSnippetScores, usePlatformAudio]);
 
   // ── Transition: pulse then next snippet ──
   // Item 7: the countdown effect OWNS the advance. The previous split design
@@ -1363,6 +1457,25 @@ export function useMedleyGame({
     // all absolute-time consumers must use this instead of snippet.startTime.
     effectiveStartMs: audio.effectiveStartMs,
     restoredSong: audio.restoredSong,
+
+    // Streaming platform (full-stream snippets)
+    isYouTube,
+    youtubeVideoId,
+    useYouTubeAudio,
+    videoPlatform,
+    platformVideoUrl,
+    usePlatformAudio,
+    isAdPlaying,
+    adCountdown,
+    adPlatformLabel,
+    manualStartPending,
+    manualStartConfirmed,
+    confirmManualStart,
+    requestManualGate,
+    onYoutubeTimeUpdate: setYoutubeTime,
+    handlePlatformVideoEnded,
+    handleAdStart,
+    handleAdEnd,
     showBackgroundVideo,
     useAnimatedBackground,
     playersDisplay: ___playersDisplay,

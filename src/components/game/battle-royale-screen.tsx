@@ -53,6 +53,25 @@ export function BattleRoyaleGameView({ game, songs, onUpdateGame, onEndGame, onB
     nextEliminationIn,
     midRoundEliminationNotice,
     brNotePerformance,
+    // Streaming platform (full-stream songs)
+    isYouTube,
+    youtubeVideoId,
+    useYouTubeAudio,
+    videoPlatform,
+    platformVideoUrl,
+    usePlatformAudio,
+    platformPlaying,
+    isAdPlaying,
+    adCountdown,
+    adPlatformLabel,
+    manualStartPending,
+    manualStartConfirmed,
+    confirmManualStart,
+    requestManualGate,
+    onYoutubeTimeUpdate,
+    handlePlatformVideoEnded,
+    handleAdStart,
+    handleAdEnd,
   } = useBattleRoyaleGame({ game, songs, onUpdateGame });
 
   // DO-NOT-CHANGE: Clear pause state on round transitions to prevent the pause overlay
@@ -161,6 +180,24 @@ export function BattleRoyaleGameView({ game, songs, onUpdateGame, onEndGame, onB
         nextEliminationIn={nextEliminationIn}
         midRoundEliminationNotice={midRoundEliminationNotice}
         brNotePerformance={brNotePerformance}
+        isYouTube={isYouTube}
+        youtubeVideoId={youtubeVideoId}
+        useYouTubeAudio={useYouTubeAudio}
+        videoPlatform={videoPlatform}
+        platformVideoUrl={platformVideoUrl}
+        usePlatformAudio={usePlatformAudio}
+        platformPlaying={platformPlaying}
+        isAdPlaying={isAdPlaying}
+        adCountdown={adCountdown}
+        adPlatformLabel={adPlatformLabel}
+        manualStartPending={manualStartPending}
+        manualStartConfirmed={manualStartConfirmed}
+        confirmManualStart={confirmManualStart}
+        requestManualGate={requestManualGate}
+        onYoutubeTimeUpdate={onYoutubeTimeUpdate}
+        handlePlatformVideoEnded={handlePlatformVideoEnded}
+        handleAdStart={handleAdStart}
+        handleAdEnd={handleAdEnd}
       />
     );
   }
@@ -206,6 +243,24 @@ export function BattleRoyaleGameView({ game, songs, onUpdateGame, onEndGame, onB
       nextEliminationIn={nextEliminationIn}
       midRoundEliminationNotice={midRoundEliminationNotice}
       brNotePerformance={brNotePerformance}
+      isYouTube={isYouTube}
+      youtubeVideoId={youtubeVideoId}
+      useYouTubeAudio={useYouTubeAudio}
+      videoPlatform={videoPlatform}
+      platformVideoUrl={platformVideoUrl}
+      usePlatformAudio={usePlatformAudio}
+      platformPlaying={platformPlaying}
+      isAdPlaying={isAdPlaying}
+      adCountdown={adCountdown}
+      adPlatformLabel={adPlatformLabel}
+      manualStartPending={manualStartPending}
+      manualStartConfirmed={manualStartConfirmed}
+      confirmManualStart={confirmManualStart}
+      requestManualGate={requestManualGate}
+      onYoutubeTimeUpdate={onYoutubeTimeUpdate}
+      handlePlatformVideoEnded={handlePlatformVideoEnded}
+      handleAdStart={handleAdStart}
+      handleAdEnd={handleAdEnd}
     />
   );
 }

@@ -4,6 +4,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { GameHudChrome } from '@/components/game/hud/game-hud-chrome';
 import { TimeDisplay } from '@/components/game/game-hud';
+import { AdIndicator } from '@/components/game/game-hud';
+import { SongStartGateIndicator } from '@/components/game/game-hud';
 import { NoteHighway } from '@/components/game/note-highway';
 import { GameBackground } from '@/components/game/game-background';
 import { GameCountdown } from '@/components/game/game-countdown';
@@ -108,6 +110,25 @@ interface PlayingViewProps {
   midRoundEliminationNotice?: { id: string; name: string; byCoinFlip?: boolean } | null;
   /** Per-player note performance samples (ghost notes): playerId → noteKey → samples. */
   brNotePerformance?: Map<string, Map<string, Array<{ time: number; accuracy: number; hit: boolean; sungPitch?: number | null }>>>;
+  // ── Streaming platform (full-stream songs — values from useBattleRoyaleGame) ──
+  isYouTube?: boolean;
+  youtubeVideoId?: string | null;
+  useYouTubeAudio?: boolean;
+  videoPlatform?: import('@/lib/url-utils').VideoPlatform;
+  platformVideoUrl?: string | null;
+  usePlatformAudio?: boolean;
+  platformPlaying?: boolean;
+  isAdPlaying?: boolean;
+  adCountdown?: number;
+  adPlatformLabel?: string;
+  manualStartPending?: boolean;
+  manualStartConfirmed?: boolean;
+  confirmManualStart?: () => void;
+  requestManualGate?: () => void;
+  onYoutubeTimeUpdate?: (_time: number) => void;
+  handlePlatformVideoEnded?: () => void;
+  handleAdStart?: () => void;
+  handleAdEnd?: () => void;
 }
 
 /** Stable empty performance map for players without samples yet. */
@@ -138,6 +159,25 @@ export function PlayingView({
   nextEliminationIn,
   midRoundEliminationNotice,
   brNotePerformance,
+  // Streaming platform (full-stream songs)
+  isYouTube = false,
+  youtubeVideoId = null,
+  useYouTubeAudio = false,
+  videoPlatform,
+  platformVideoUrl = null,
+  usePlatformAudio = false,
+  platformPlaying = false,
+  isAdPlaying = false,
+  adCountdown = 0,
+  adPlatformLabel = '',
+  manualStartPending = false,
+  manualStartConfirmed = false,
+  confirmManualStart,
+  requestManualGate,
+  onYoutubeTimeUpdate,
+  handlePlatformVideoEnded,
+  handleAdStart,
+  handleAdEnd,
 }: PlayingViewProps) {
   const { t } = useTranslation();
   const currentRound = game.rounds[game.rounds.length - 1];
@@ -444,26 +484,47 @@ export function PlayingView({
         preload="auto"
       />
 
-      {/* V2: GameBackground (replaces raw <video> and dark overlay) */}
+      {/* V2: GameBackground (replaces raw <video> and dark overlay) —
+          platform-aware: for full-stream songs the streaming player renders
+          here and provides BOTH video and audio. */}
       <div className="absolute inset-0 overflow-hidden" style={{ zIndex: -10 }}>
         <GameBackground
           effectiveSong={currentSong}
           showBackgroundVideo={game.settings.showVideoBackground}
           useAnimatedBackground={false}
-          isYouTube={false}
-          youtubeVideoId={null}
-          useYouTubeAudio={false}
-          isPlaying={game.status === 'playing' && pauseDialogAction === null}
-          isAdPlaying={false}
+          isYouTube={isYouTube}
+          youtubeVideoId={youtubeVideoId}
+          useYouTubeAudio={useYouTubeAudio}
+          videoPlatform={videoPlatform}
+          platformVideoUrl={platformVideoUrl}
+          usePlatformAudio={usePlatformAudio}
+          manualStartConfirmed={manualStartConfirmed}
+          onManualGateRequired={requestManualGate}
+          isPlaying={usePlatformAudio ? platformPlaying : (game.status === 'playing' && pauseDialogAction === null)}
+          isAdPlaying={isAdPlaying}
           songEnergy={0}
           volume={1}
           videoRef={videoRef}
-          onYoutubeTimeUpdate={() => {}}
-          onAdStart={() => {}}
-          onAdEnd={() => {}}
-          onVideoEnded={() => {}}
+          onYoutubeTimeUpdate={onYoutubeTimeUpdate ?? (() => {})}
+          onAdStart={handleAdStart ?? (() => {})}
+          onAdEnd={handleAdEnd ?? (() => {})}
+          onVideoEnded={usePlatformAudio ? (handlePlatformVideoEnded ?? (() => {})) : (() => {})}
           onVideoCanPlay={() => {}}
           onYoutubeError={() => {}}
+        />
+
+        {/* Ad Indicator — platform streams may run ads before/during a
+            round; the game is paused meanwhile. Suppressed while the manual
+            song-start gate is pending. */}
+        {!manualStartPending && (
+          <AdIndicator isAdPlaying={isAdPlaying} adCountdown={adCountdown ?? 0} platformLabel={adPlatformLabel} />
+        )}
+
+        {/* Manual song-start gate (Bilibili / Niconico-API-dead) */}
+        <SongStartGateIndicator
+          pending={manualStartPending}
+          platformLabel={adPlatformLabel}
+          onConfirm={confirmManualStart ?? (() => {})}
         />
       </div>
 

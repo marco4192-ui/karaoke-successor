@@ -17,6 +17,8 @@ import { PtmHudPlayerScore } from '@/components/game/ptm-hud-player-score';
 import { useCptmGameLogic } from '@/components/game/cptm-game-hook';
 import { usePartyStore } from '@/lib/game/party-store';
 import { useNormalizedMediaVolume } from '@/hooks/use-normalized-media-volume';
+import { AdIndicator } from '@/components/game/game-hud';
+import { SongStartGateIndicator } from '@/components/game/game-hud';
 import type { PtmPlayer } from '@/components/game/ptm-types';
 
 // Re-export types for backward compatibility
@@ -336,8 +338,10 @@ export function CptmGameScreen(props: Parameters<typeof useCptmGameLogic>[0]) {
         />
       )}
 
-      {/* ── Hidden Video Element for embedded audio (fallback) ── */}
-      {!g.audioSong?.audioUrl && g.audioSong?.videoBackground && (
+      {/* ── Hidden Video Element for embedded audio (fallback) ──
+          Full-stream songs (platform player provides audio) render NO video
+          element — GameBackground mounts the platform player instead. */}
+      {!g.audioSong?.audioUrl && g.audioSong?.videoBackground && !g.usePlatformAudio && (
         <video
           key={`video-${g.audioSong.id}`}
           ref={videoRef}
@@ -353,25 +357,46 @@ export function CptmGameScreen(props: Parameters<typeof useCptmGameLogic>[0]) {
 
       {/* ── Game Area — Full Screen ── */}
       <div className="absolute inset-0 overflow-hidden">
-        {/* Background */}
+        {/* Background — platform-aware: for full-stream songs the streaming
+            player (YouTube/Dailymotion/Vimeo/Rutube/VK/Bilibili/Niconico)
+            renders here and provides BOTH video and audio. */}
         <GameBackground
           effectiveSong={g.audioSong ?? g.effectiveSong}
           showBackgroundVideo={g.showBackgroundVideo}
           useAnimatedBackground={g.useAnimatedBackground}
-          isYouTube={false}
-          youtubeVideoId={null}
-          useYouTubeAudio={false}
+          isYouTube={g.isYouTube}
+          youtubeVideoId={g.youtubeVideoId}
+          useYouTubeAudio={g.useYouTubeAudio}
+          videoPlatform={g.videoPlatform}
+          platformVideoUrl={g.platformVideoUrl}
+          usePlatformAudio={g.usePlatformAudio}
+          manualStartConfirmed={g.manualStartConfirmed}
+          onManualGateRequired={g.requestManualGate}
           isPlaying={g.isPlaying}
-          isAdPlaying={false}
+          isAdPlaying={g.isAdPlaying}
           songEnergy={0}
           volume={0.8}
           videoRef={videoRef}
-          onYoutubeTimeUpdate={() => {}}
-          onAdStart={() => {}}
-          onAdEnd={() => {}}
+          onYoutubeTimeUpdate={g.onYoutubeTimeUpdate}
+          onAdStart={g.handleAdStart}
+          onAdEnd={g.handleAdEnd}
           onVideoEnded={g.handleBackgroundVideoEnded}
           onVideoCanPlay={() => {}}
           onYoutubeError={() => {}}
+        />
+
+        {/* Ad Indicator — platform streams may run ads before/during the
+            song; the game is paused meanwhile. Suppressed while the manual
+            song-start gate is pending. */}
+        {!g.manualStartPending && (
+          <AdIndicator isAdPlaying={g.isAdPlaying} adCountdown={g.adCountdown ?? 0} platformLabel={g.adPlatformLabel} />
+        )}
+
+        {/* Manual song-start gate (Bilibili / Niconico-API-dead) */}
+        <SongStartGateIndicator
+          pending={g.manualStartPending}
+          platformLabel={g.adPlatformLabel}
+          onConfirm={g.confirmManualStart}
         />
 
         {/* Dark Overlay for visibility */}

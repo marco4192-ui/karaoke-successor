@@ -6,6 +6,7 @@ import { Song } from '@/types/game';
 import { getSongMediaUrls } from '@/lib/db/media-db';
 import { getSongMediaUrl, isTauri } from '@/lib/tauri-file-storage';
 import { isYouTubeUrl, extractYouTubeId } from '@/components/game/youtube-player';
+import { detectVideoPlatform } from '@/lib/url-utils';
 
 interface UseBattleRoyaleSongMediaParams {
   currentRoundSongId: string | undefined;
@@ -164,6 +165,20 @@ export function useBattleRoyaleSongMedia({
 
       if (currentSong.hasEmbeddedAudio && audioUrl && !videoUrl) {
         videoUrl = audioUrl;
+      }
+
+      // Full-stream songs without a local audio file: a DIRECT video file
+      // URL (MP4/WebM — hasEmbeddedAudio, no audioUrl) plays its audio track
+      // through the <audio> element. (Streaming-PLATFORM URLs are NOT fed to
+      // the audio element — those play via the platform player, see
+      // useBattleRoyaleGame's useYouTubeGame wiring.)
+      if (!audioUrl && videoUrl && currentSong.hasEmbeddedAudio && /^https?:\/\//i.test(videoUrl)) {
+        audioUrl = videoUrl;
+      }
+      // Platform URLs must never reach a <video> src (unplayable page URL) —
+      // the platform player in GameBackground renders them instead.
+      if (videoUrl && detectVideoPlatform(videoUrl) !== null) {
+        videoUrl = undefined;
       }
 
       resolvedAudioUrlRef.current = audioUrl || null;

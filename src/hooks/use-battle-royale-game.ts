@@ -37,6 +37,7 @@ import { StorageKeys, getNumber } from '@/lib/storage';
 import { subscribeBrScoreFeed, isPitchFeedConnected } from '@/lib/socketio/socketio-pitch-feed';
 import { setBrRoundTimingSync, clearBrRoundTimingSync, type BrRoundTimingSync } from '@/lib/game/br-round-sync';
 import { DIFFICULTY_SETTINGS } from '@/types/game';
+import { useYouTubeGame } from '@/hooks/use-youtube-game';
 
 function getActiveNotesAtTime(notes: Note[], timeMs: number): Note[] {
   if (notes.length === 0) return [];
@@ -130,6 +131,27 @@ interface UseBattleRoyaleGameReturn {
    *  HUD banner; auto-clears after a few seconds. byCoinFlip = the showdown
    *  ended in a coin flip (R19). */
   midRoundEliminationNotice: { id: string; name: string; byCoinFlip?: boolean } | null;
+
+  // ── Streaming platform (full-stream songs — same contract as PTM) ──
+  isYouTube: boolean;
+  youtubeVideoId: string | null;
+  useYouTubeAudio: boolean;
+  videoPlatform: import('@/lib/url-utils').VideoPlatform;
+  platformVideoUrl: string | null;
+  usePlatformAudio: boolean;
+  /** The platform player's isPlaying flag (game state + ads/manual gate). */
+  platformPlaying: boolean;
+  isAdPlaying: boolean;
+  adCountdown: number | undefined;
+  adPlatformLabel: string;
+  manualStartPending: boolean;
+  manualStartConfirmed: boolean;
+  confirmManualStart: () => void;
+  requestManualGate: () => void;
+  onYoutubeTimeUpdate: (_time: number) => void;
+  handlePlatformVideoEnded: () => void;
+  handleAdStart: () => void;
+  handleAdEnd: () => void;
 }
 
 export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoyaleGameParams): UseBattleRoyaleGameReturn {
@@ -172,6 +194,68 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
     gameCurrentRound: game.currentRound,
     medleySnippetIndex: game.medleySnippetList.length > 0 ? game.currentSnippetIndex : undefined,
   });
+
+  // ── Pause state (read from store — needed early for the platform player) ──
+  const pauseDialogAction = usePartyStore(s => s.pauseDialogAction);
+
+  // ── Streaming platform (full-stream songs) ──
+  // Same wiring as ptm-game-hook: platform detection on the current round's
+  // song, ad pause/resume and the manual start gate. The platform player
+  // (rendered by PlayingView's GameBackground) starts/stops via isPlaying —
+  // BR's own playback flag (game.status + open pause dialog) drives it, with
+  // the ad/manual-gate flows toggling it in between.
+  const [platformPlaying, setPlatformPlaying] = useState(false);
+  const derivedPlatformPlaying = game.status === 'playing' && pauseDialogAction === null;
+  // Adjust-during-render mit Sentinel-Wert (kanonisches Muster, s.
+  // unified-party-setup.hook): feuert wie ein Mount-Effect auch beim ersten
+  // Render, danach nur bei echten Wertänderungen — kein synchrones setState
+  // im Effect-Body (react-hooks/set-state-in-effect). Ad-Start/Ende und der
+  // Manual-Gate-Flow setzen den Wert ZWISCHEN den Ableitungen direkt.
+  const [prevDerivedPlaying, setPrevDerivedPlaying] = useState<boolean | null>(null);
+  if (derivedPlatformPlaying !== prevDerivedPlaying) {
+    setPrevDerivedPlaying(derivedPlatformPlaying);
+    setPlatformPlaying(derivedPlatformPlaying);
+  }
+  const [youtubeTime, setYoutubeTime] = useState(0);
+  const {
+    youtubeVideoId,
+    isYouTube,
+    useYouTubeAudio,
+    videoPlatform,
+    platformVideoUrl,
+    adPlatformLabel,
+    usePlatformAudio,
+    isAdPlaying,
+    adCountdown,
+    manualStartPending,
+    manualStartConfirmed,
+    confirmManualStart,
+    requestManualGate,
+    handleAdStart,
+    handleAdEnd,
+  } = useYouTubeGame({
+    effectiveSong: currentSong,
+    isPlaying: platformPlaying,
+    setIsPlaying: setPlatformPlaying,
+  });
+
+  // Platform clock: the streaming player reports its position via
+  // onYoutubeTimeUpdate in coarse ~100 ms steps; the refs mirror the latest
+  // report for the game loop (extrapolated between reports).
+  const youtubeTimeRef = useRef(youtubeTime);
+  useEffect(() => {
+    youtubeTimeRef.current = youtubeTime;
+  }, [youtubeTime]);
+  const platformWallRef = useRef(0);
+  useEffect(() => {
+    platformWallRef.current = performance.now();
+  }, [youtubeTime]);
+  // Mirror for the (deps-free) game loop — usePlatformAudio is a per-song
+  // constant that the loop must read at event time, not at closure creation.
+  const usePlatformAudioRef = useRef(usePlatformAudio);
+  useEffect(() => {
+    usePlatformAudioRef.current = usePlatformAudio;
+  }, [usePlatformAudio]);
 
   // ── Loudness normalization: base volume for ALL BR audio fades ──
   // BR plays short snippets with imperative fades; every fade-in/out now runs
@@ -537,23 +621,35 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
   }, []);
 
   // ── Random song picker ─────────────────────────────────────────────
+  // Full-stream songs are playable too: a streaming-platform URL
+  // (YouTube/Dailymotion/Vimeo/Rutube/VK/Bilibili/Niconico — the AllKaraoke
+  // concept) plays through the platform player, a DIRECT video file URL
+  // (MP4/WebM, videoBackground) through the <audio> element. Songs with
+  // neither local media nor a remote source stay excluded.
+  const isPlayablePoolSong = useCallback((s: Song): boolean =>
+    !!(
+      s.audioUrl || s.relativeAudioPath || s.storedMedia ||
+      s.youtubeUrl || s.dailymotionUrl || s.vimeoUrl || s.rutubeUrl ||
+      s.vkVideoUrl || s.bilibiliUrl || s.nicovideoUrl ||
+      s.videoBackground
+    ), []);
   const getRandomSong = useCallback((excludeIds?: string[]): Song | null => {
     const playableSongs = songs.filter(s =>
-      (s.audioUrl || s.relativeAudioPath || s.storedMedia) &&
+      isPlayablePoolSong(s) &&
       (!excludeIds || !excludeIds.includes(s.id))
     );
     if (playableSongs.length === 0) return null;
     return playableSongs[Math.floor(Math.random() * playableSongs.length)];
-  }, [songs]);
+  }, [songs, isPlayablePoolSong]);
 
   const getRandomSongs = useCallback((count: number, excludeIds?: string[]): Song[] => {
     const playableSongs = songs.filter(s =>
-      (s.audioUrl || s.relativeAudioPath || s.storedMedia) &&
+      isPlayablePoolSong(s) &&
       (!excludeIds || !excludeIds.includes(s.id))
     );
     const shuffled = shuffleArray(playableSongs);
     return shuffled.slice(0, count);
-  }, [songs]);
+  }, [songs, isPlayablePoolSong]);
 
   // Resolve a song by id (host-voted first-round song from party setup)
   const getSongById = useCallback((id: string): Song | null => {
@@ -622,14 +718,14 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
     gameRefRef.current = gameRef;
   }, [gameRef]);
 
-  // ── Pause state (read from store, used by game loop + round timer) ───
+  // ── Pause state (refs + effects — the store read moved ABOVE, before the
+  // platform-player wiring that needs it) ──────────────────────────────
   // R20-2 (user report "Video läuft bei Abort weiter"): ANY open dialog
   // freezes the game — not just the pause menu. Abort swaps 'song-pause' →
   // 'party-leave' in one batched store write; React never renders the null
   // state in between, so checks for 'song-pause' alone left the round timer,
   // elimination ticker and the background VIDEO running behind the leave
   // dialog while the audio stayed paused → video desynced on Back.
-  const pauseDialogAction = usePartyStore(s => s.pauseDialogAction);
   const pausedRef = useRef(pauseDialogAction !== null);
   // R136: mirror sync after commit (react-hooks/refs) — readers are the
   // video-ad skip + rAF loop, all event-time.
@@ -1067,6 +1163,36 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
           }
         };
 
+        // ── 6.2: stamp the round anchor + push the round notes ──
+        // Fires once per round AND per medley snippet (each loads fresh
+        // audio). startAudioMs/roundStartClock let the phones compute
+        // songPos = startAudioMs + (desktopNow − roundStartClock); the
+        // 1 s timing-sync refresh below re-anchors drift.
+        const stampRoundAnchor = (startAudioMs: number) => {
+          const snippetKey = game.medleySnippetList.length > 0 ? `:${game.currentSnippetIndex}` : '';
+          const mediaKey = `${game.currentRound}:${currentSong?.id ?? ''}${snippetKey}`;
+          if (mediaKey !== lastAnchoredMediaKeyRef.current) {
+            lastAnchoredMediaKeyRef.current = mediaKey;
+            const roundStartClock = Date.now();
+            const roundKey = `${currentSong?.id ?? 'song'}#${game.currentRound}#${roundStartClock}`;
+            currentRoundKeyRef.current = roundKey;
+            brRoundAnchorRef.current = {
+              roundKey,
+              startAudioMs,
+              roundStartClock,
+              currentAudioMs: startAudioMs,
+              currentClock: roundStartClock,
+            };
+            setBrRoundTimingSync(brRoundAnchorRef.current);
+            // Window for the phone's note lookup: snippet duration (medley)
+            // or round duration (full-song rounds) — BR plays from 0.
+            const windowMs = game.medleySnippetList.length > 0
+              ? (game.medleySnippetList[game.currentSnippetIndex]?.duration ?? 30) * 1000
+              : (game.rounds[game.rounds.length - 1]?.duration ?? 0) * 1000;
+            postBrRoundNotes(roundKey, startAudioMs, roundStartClock, windowMs);
+          }
+        };
+
         if (audio && resolvedAudioUrlRef.current) {
           startPlayback(() => {
             if (cancelled || pausedRef.current) return;
@@ -1081,40 +1207,22 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
               audio.volume = baseVolumeRef.current;
             }
 
-            // ── 6.2: stamp the round anchor + push the round notes ──
-            // Fires once per round AND per medley snippet (each loads fresh
-            // audio). startAudioMs/roundStartClock let the phones compute
-            // songPos = startAudioMs + (desktopNow − roundStartClock); the
-            // 1 s timing-sync refresh below re-anchors drift.
-            const snippetKey = game.medleySnippetList.length > 0 ? `:${game.currentSnippetIndex}` : '';
-            const mediaKey = `${game.currentRound}:${currentSong?.id ?? ''}${snippetKey}`;
-            if (mediaKey !== lastAnchoredMediaKeyRef.current) {
-              lastAnchoredMediaKeyRef.current = mediaKey;
-              const startAudioMs = audio.currentTime * 1000;
-              const roundStartClock = Date.now();
-              const roundKey = `${currentSong?.id ?? 'song'}#${game.currentRound}#${roundStartClock}`;
-              currentRoundKeyRef.current = roundKey;
-              brRoundAnchorRef.current = {
-                roundKey,
-                startAudioMs,
-                roundStartClock,
-                currentAudioMs: startAudioMs,
-                currentClock: roundStartClock,
-              };
-              setBrRoundTimingSync(brRoundAnchorRef.current);
-              // Window for the phone's note lookup: snippet duration (medley)
-              // or round duration (full-song rounds) — BR plays from 0.
-              const windowMs = game.medleySnippetList.length > 0
-                ? (game.medleySnippetList[game.currentSnippetIndex]?.duration ?? 30) * 1000
-                : (game.rounds[game.rounds.length - 1]?.duration ?? 0) * 1000;
-              postBrRoundNotes(roundKey, startAudioMs, roundStartClock, windowMs);
-            }
+            stampRoundAnchor(audio.currentTime * 1000);
 
             audio.play()
               .then(() => { audioHasPlayedRef.current = true; })
               // eslint-disable-next-line no-console
               .catch(e => console.error('Audio play error:', e));
           });
+        } else if (usePlatformAudioRef.current) {
+          // Full-stream song: NO audio element — the platform player
+          // (PlayingView's GameBackground) starts via platformPlaying and
+          // reports its position through onYoutubeTimeUpdate. Stamp the
+          // anchor now (startAudioMs 0 — the 1 s timing refresh re-anchors
+          // with the real platform position as soon as the player reports).
+          if (!cancelled && !pausedRef.current) {
+            stampRoundAnchor(youtubeTimeRef.current);
+          }
         } else {
           // eslint-disable-next-line no-console
           console.warn('[BattleRoyale] No audio URL resolved');
@@ -1279,11 +1387,23 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
 
       const deltaTime = timestamp - lastTickTime;
 
+      // Song clock: platform player position for full-stream songs (reported
+      // in ~100 ms steps, extrapolated between reports), else the audio
+      // element's currentTime.
+      const readSongTimeMs = (): number => {
+        if (usePlatformAudioRef.current && youtubeTimeRef.current > 0) {
+          const age = performance.now() - platformWallRef.current;
+          const lead = Math.max(0, Math.min(age, 150));
+          return youtubeTimeRef.current + lead;
+        }
+        return audioRef.current ? audioRef.current.currentTime * 1000 : 0;
+      };
+
       // Update visible notes every frame — but ONLY when the note highway is
       // shown (Fix 15). When hidden, pin a stable empty array so consumers see
       // a constant reference instead of per-frame recomputation.
       const tdForVis = timingDataRef.current;
-      const currentAudioTimeForVis = audioRef.current ? audioRef.current.currentTime * 1000 : 0;
+      const currentAudioTimeForVis = readSongTimeMs();
       if (tdForVis) {
         if (showNoteHighwaySettingRef.current) {
           visibleNotesRef.current = getVisibleNotes(tdForVis.allNotes, currentAudioTimeForVis, NOTE_WINDOW);
@@ -1292,14 +1412,14 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
         }
       }
 
-      if (audioRef.current) {
+      if (usePlatformAudioRef.current || audioRef.current) {
         // R116: unthrottled frame clock — the BR NoteHighway positions its
         // note elements at display refresh rate via direct DOM writes
         // (independent of the 25 ms React state gate below).
-        writeGameClock(audioRef.current.currentTime * 1000);
+        writeGameClock(readSongTimeMs());
         const now = performance.now();
         if (now - lastCurrentTimeUpdateRef.current >= 25) {
-          setCurrentTime(audioRef.current.currentTime * 1000);
+          setCurrentTime(readSongTimeMs());
           lastCurrentTimeUpdateRef.current = now;
         }
         // 6.2: refresh the round-timing sync snapshot ~1×/s — the master
@@ -1311,7 +1431,7 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
           lastTimingSyncRef.current = timestamp;
           setBrRoundTimingSync({
             ...brRoundAnchorRef.current,
-            currentAudioMs: audioRef.current.currentTime * 1000,
+            currentAudioMs: readSongTimeMs(),
             currentClock: Date.now(),
           });
         }
@@ -1322,7 +1442,7 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
         lastTickTime = timestamp;
         tickCount++;
 
-        const currentAudioTime = audioRef.current ? audioRef.current.currentTime * 1000 : currentTime;
+        const currentAudioTime = readSongTimeMs();
         // Fix 15 (6.3): visual sample collection is gated on the highway setting.
         const collectVisualSamples = showNoteHighwaySettingRef.current;
 
@@ -1664,6 +1784,25 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
     audioRef,
     videoRef,
     baseVolumeRef,
+    // Streaming platform (full-stream songs)
+    isYouTube,
+    youtubeVideoId,
+    useYouTubeAudio,
+    videoPlatform,
+    platformVideoUrl,
+    usePlatformAudio,
+    platformPlaying,
+    isAdPlaying,
+    adCountdown,
+    adPlatformLabel,
+    manualStartPending,
+    manualStartConfirmed,
+    confirmManualStart,
+    requestManualGate,
+    onYoutubeTimeUpdate: setYoutubeTime,
+    handlePlatformVideoEnded: () => { /* BR rounds end via timer, not media end */ },
+    handleAdStart,
+    handleAdEnd,
     handleRoundEnd,
     handleStartRound,
     handleVoteSubmit,
