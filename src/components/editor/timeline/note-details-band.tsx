@@ -4,14 +4,14 @@
  * Note details band ("Noten-Details") — the editing band below the lyric
  * track. Extracted verbatim from timeline.tsx (R2 refactor):
  *
- * - DetailChip (compact stat chip — currently unused, kept as in the
- *   original file)
  * - NoteDetailsInputs (the PRIMARY editing surface: Lyric, Pitch, Start,
  *   Duration + note-type DropUp + info chips)
  * - NoteDetailsBand (band container + header row + selection of the inputs
  *   or the hint — previously inline JSX of the Timeline component)
+ *
+ * (The compact stat chip DetailChip lives in note-details.tsx.)
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { Note, NoteType } from '@/types/game';
 import { midiToNoteName, getNoteType, noteTypeFlags, NOTE_TYPE_CHARS } from '@/types/game';
@@ -21,28 +21,6 @@ import { useTranslation } from '@/lib/i18n/translations';
 import { Info, ChevronUp } from 'lucide-react';
 import type { NoteHistoryMode } from './timeline-types';
 import { NOTE_TYPE_OPTIONS } from './timeline-constants';
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Note details band chip — one compact stat (label + value)
-// ─────────────────────────────────────────────────────────────────────────────
-
-function DetailChip({ label, value, testId, title }: {
-  label: string;
-  value: React.ReactNode;
-  testId?: string;
-  title?: string;
-}) {
-  return (
-    <div
-      className="flex flex-col justify-center gap-0.5 px-2.5 py-1 rounded-md bg-slate-800/70 border border-slate-700 shrink-0"
-      title={title}
-      data-testid={testId}
-    >
-      <span className="text-[9px] uppercase tracking-wider text-slate-500 leading-none">{label}</span>
-      <span className="text-xs text-slate-100 font-medium leading-tight whitespace-nowrap">{value}</span>
-    </div>
-  );
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Note details inputs — the PRIMARY editing surface for the selected note.
@@ -84,13 +62,17 @@ function NoteDetailsInputs({
   const [durationDraft, setDurationDraft] = useState(String(Math.round(note.duration)));
 
   // Keep drafts in sync when the note is changed externally (drag, undo, …)
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- sync drafts on external note changes
-  useEffect(() => {
+  // — Render-Phase-Anpassung (offizielles React-Muster „adjust state when a
+  // prop changes") statt synchronem setState im Effekt: keine Kaskade.
+  const noteSyncKey = `${note.id}|${note.lyric}|${note.pitch}|${note.startTime}|${note.duration}`;
+  const [draftSyncKey, setDraftSyncKey] = useState(noteSyncKey);
+  if (draftSyncKey !== noteSyncKey) {
+    setDraftSyncKey(noteSyncKey);
     setLyricDraft(note.lyric);
     setPitchDraft(String(note.pitch));
     setStartDraft(String(Math.round(note.startTime)));
     setDurationDraft(String(Math.round(note.duration)));
-  }, [note.id, note.lyric, note.pitch, note.startTime, note.duration]);
+  }
 
   const noteType = getNoteType(note);
 

@@ -109,15 +109,19 @@ export function TournamentGameScreens({
   const { resetGame, setPlayers, addPlayer, setGameMode, setSong } = useGameStore();
   const party = usePartyStore();
   const { t } = useTranslation();
+  // Render-Zeit-Konstante: der Voting-Match steht im Overlay-Render-Guard
+  // fest — im onPick-Closure damit typsicher (keine Non-Null-Assertion) und
+  // semantisch korrekt (der Match, über den abgestimmt WURDE).
+  const votingMatch = party.tournamentVotingMatch;
 
   return (
     <>
       {/* Tournament Song Voting Overlay (#8) — unified design (VS header, animated cards, keyboard picking) */}
-      {tournamentVotingActive && party.tournamentVotingSongs.length > 0 && party.tournamentVotingMatch && (
+      {tournamentVotingActive && party.tournamentVotingSongs.length > 0 && votingMatch && (
         <TournamentSongVoteOverlay
-          match={party.tournamentVotingMatch}
+          match={votingMatch}
           roundLabel={t('tournament.roundOfOf')
-            .replace('{n}', String(party.tournamentVotingMatch.round))
+            .replace('{n}', String(votingMatch.round))
             .replace('{m}', String(party.tournamentBracket?.totalRounds ?? 1))}
           songs={party.tournamentVotingSongs}
           onPick={(song) => {
@@ -125,7 +129,7 @@ export function TournamentGameScreens({
             party.setTournamentVotingSongs([]);
             party.setTournamentVotedSong(song);
             party.addTournamentUsedSongId(song.id);
-            startMatchWithMicOverlay(party.tournamentVotingMatch!, song);
+            startMatchWithMicOverlay(votingMatch, song);
           }}
           onSkip={() => {
             setTournamentVotingActive(false);

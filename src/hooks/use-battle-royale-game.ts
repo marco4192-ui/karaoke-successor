@@ -302,12 +302,19 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
       .catch(() => {
         // Never throw — analysis failure means gain 0 (base = master volume).
       });
+    // Element-Capture (s. use-base-volume): zurückgesetzt wird das Element
+    // dieser Effect-Instanz, nicht das evtl. bereits gewechselte ref.current.
+    const configuredEl = audioRef.current;
     return () => {
       cancelled = true;
       // Song change: reset any boost left on the shared gain node so the
       // previous song's gain cannot leak into the next one.
-      if (audioRef.current) resetSharedGainNode(audioRef.current);
+      if (configuredEl) resetSharedGainNode(configuredEl);
     };
+  // currentSong bewusst NICHT als Basis-Dep: Das Song-Objekt ändert seine
+  // Identität bei JEEDER Game-Store-Update (~40/s) — die Analyse hängt nur an
+  // der Song-ID (currentSong?.id), nicht an der Objekt-Identität.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentSong?.id, mediaLoaded, audioRef, resolvedAudioUrlRef]);
 
   // ── 6.2: Companion scoring moved to the PHONES ─────────────────────
@@ -447,12 +454,12 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
       if (!mountedRef.current) return;
       const next = countdown - 1;
       if (next <= 0) {
-        onUpdateGame({ ...gameRefRef.current.current, status: 'playing' });
+        onUpdateGameRef.current({ ...gameRefRef.current.current, status: 'playing' });
       }
       setCountdown(next);
     }, 1000);
     return () => clearTimeout(timer);
-  }, [countdown, game.status]);
+  }, [countdown, game.status, mountedRef]);
 
   // ── Scoring window (user rule 6.2: "sehr wenig Punkte") ─────────────
   // The 10,000-point budget used to be spread over the ENTIRE song's notes,
@@ -1663,6 +1670,9 @@ export function useBattleRoyaleGame({ game, songs, onUpdateGame }: UseBattleRoya
     };
 
     gameLoopRef.current = requestAnimationFrame(gameLoop);
+  // Stabiler rAF-Game-Loop: ALLE Live-Werte laufen über Refs (bewusst [] —
+  // sonst würde der Loop bei jedem Render ab- und neu angemeldet).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => { startGameLoopRef.current = startGameLoop; }, [startGameLoop]);

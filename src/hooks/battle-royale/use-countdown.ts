@@ -27,9 +27,22 @@ export function useBattleRoyaleCountdown({ game, onUpdateGame, mountedRef }: Use
   // round transitions before the countdown overlay could cover it.
   const targetCountdown = game.status === 'countdown' ? game.settings.countdownDuration : 0;
   const [countdown, setCountdown] = useState(targetCountdown);
-  useEffect(() => { setCountdown(targetCountdown); }, [targetCountdown]);
+  // Zielwert-Änderung direkt beim Render übernehmen (offizielles Muster statt
+  // Effekt — schließt die Ein-Frame-Lücke zusätzlich komplett).
+  const [syncedTarget, setSyncedTarget] = useState(targetCountdown);
+  if (syncedTarget !== targetCountdown) {
+    setSyncedTarget(targetCountdown);
+    setCountdown(targetCountdown);
+  }
   const gameRefRef = useRef<{ current: BattleRoyaleGame }>({ current: game } as { current: BattleRoyaleGame });
   // gameRef is provided by round handlers below, but we need a placeholder here
+
+  // onUpdateGame als Latest-Ref: der 1-s-Timer soll nicht bei jeder Identitäts-
+  // Änderung des Parent-Callbacks ab- und neu angemeldet werden (Timer-Reset).
+  const onUpdateGameRef = useRef(onUpdateGame);
+  useEffect(() => {
+    onUpdateGameRef.current = onUpdateGame;
+  }, [onUpdateGame]);
 
   useEffect(() => {
     if (countdown <= 0 || game.status !== 'countdown') return;
@@ -37,12 +50,12 @@ export function useBattleRoyaleCountdown({ game, onUpdateGame, mountedRef }: Use
       if (!mountedRef.current) return;
       const next = countdown - 1;
       if (next <= 0) {
-        onUpdateGame({ ...gameRefRef.current.current, status: 'playing' });
+        onUpdateGameRef.current({ ...gameRefRef.current.current, status: 'playing' });
       }
       setCountdown(next);
     }, 1000);
     return () => clearTimeout(timer);
-  }, [countdown, game.status]);
+  }, [countdown, game.status, mountedRef]);
 
   return { countdown, gameRefRef };
 }

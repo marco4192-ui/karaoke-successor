@@ -202,7 +202,7 @@ export function useBattleRoyaleSongMedia({
     loadMedia();
 
     return () => { cancelled = true; };
-  }, [currentSong, gameCurrentRound, medleySnippetIndex]);
+  }, [currentSong, gameCurrentRound, medleySnippetIndex, currentRoundSongId]);
 
   // Determine if song uses YouTube (for video background rendering)
   const youtubeUrl = currentSong?.youtubeUrl;

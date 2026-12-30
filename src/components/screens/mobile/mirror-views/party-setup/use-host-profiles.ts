@@ -24,10 +24,19 @@ export function useHostProfiles(
     const [allHostProfiles, setAllHostProfiles] = useState<PartySetupProfile[]>([]);
     const [profilesLoading, setProfilesLoading] = useState(false);
 
+    // Ladeanzeige als Render-Phase-Anpassung „armen“ (offizielles Muster statt
+    // synchronem setState im Effekt): immer wenn der Party-Modus (command)
+    // wechselt, läuft ein neuer Fetch → Loading an, bis .finally ihn ausstellt.
+    const [armedCommand, setArmedCommand] = useState<string | null | undefined>(undefined);
+    const currentCommand = modeInfo?.command ?? null;
+    if (armedCommand !== currentCommand) {
+      setArmedCommand(currentCommand);
+      setProfilesLoading(currentCommand !== null);
+    }
+
     useEffect(() => {
       if (!modeInfo) return;
       let cancelled = false;
-      setProfilesLoading(true);
       fetch('/api/mobile?action=hostprofiles')
         .then((r) => r.json())
         .then((d) => {

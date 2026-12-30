@@ -103,7 +103,7 @@ export function WeeklyTab({ challengePlayerId, viewProfile, viewProfileLevel, se
     setSelectedWeeklySlot(slot);
     setWeeklySongRefreshKey(k => k + 1); // fresh song choices for the new slot
     scrollToWeeklyPlayArea();
-  }, [scrollToWeeklyPlayArea, t]);
+  }, [scrollToWeeklyPlayArea, t, toast]);
 
   // Handler (weekly tab): play a song toward the weekly challenges
   const handlePlayWeeklySong = useCallback((song: Song) => {

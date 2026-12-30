@@ -172,6 +172,11 @@ export function useGameTimingData({
       scoringMetadata, p1ScoringMetadata, p2ScoringMetadata,
       beatDuration: beatDurationMs,
     };
+  // effectiveSong ist nur der FALLBACK (songForTiming || effectiveSong) und
+  // bewusst nicht im Array: Das Song-Objekt ändert Identität bei jedem
+  // Store-Update (~40/s), das Timing-Memo (alle Noten/Linien) müsste sonst
+  // dauerhaft neu rechnen. songForTiming trägt die tatsächlichen Änderungen.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [songForTiming, isDuetMode, difficulty]);
 
   // ── Refs for direct game-loop access (BR-pattern) ──

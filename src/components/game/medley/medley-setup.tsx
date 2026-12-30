@@ -12,7 +12,7 @@
  * Feature #18: Team-Bonus toggle
  */
 
-import { useState, useMemo, useCallback, useEffect } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -209,12 +209,47 @@ export function MedleySetup({ profiles, onStartGame, onBack }: MedleySetupProps)
   // Feature #6: Toggle player between teams
   const togglePlayerTeam = (id: string) => {
     if (swapMode) {
-      // Swap mode: select first, then second
-      setSwapSelection(prev => {
-        if (prev.includes(id)) return prev.filter(x => x !== id);
-        if (prev.length >= 2) return prev;
-        return [...prev, id];
-      });
+      // Swap mode: select first, then second — der Swap wird DIREKT mit der
+      // zweiten Auswahl im Event-Handler ausgeführt (statt über einen Effekt
+      // auf den State zu reagieren — kein setState-in-effect, keine Kaskade).
+      const next = swapSelection.includes(id)
+        ? swapSelection.filter(x => x !== id)
+        : [...swapSelection, id];
+      if (next.length < 2) {
+        setSwapSelection(next);
+        return;
+      }
+      // Zweiter Spieler gewählt → Swap ausführen
+      const [id1, id2] = next;
+      const id1InA = teamAIds.includes(id1);
+      const id2InA = teamAIds.includes(id2);
+      // If both in same team, move both to the opposite team atomically
+      if (id1InA === id2InA) {
+        const sourceIds = id1InA ? teamAIds : teamBIds;
+        const targetIds = id1InA ? teamBIds : teamAIds;
+        const newSource = sourceIds.filter(x => x !== id1 && x !== id2);
+        const newTarget = [...targetIds, id1, id2];
+        if (id1InA) {
+          setTeamAIds(newSource);
+          setTeamBIds(newTarget);
+        } else {
+          setTeamBIds(newSource);
+          setTeamAIds(newTarget);
+        }
+      } else {
+        if (id1InA) {
+          setTeamAIds(prev => prev.filter(x => x !== id1));
+          setTeamBIds(prev => prev.filter(x => x !== id2));
+          setTeamBIds(prev => [...prev, id1]);
+          setTeamAIds(prev => [...prev, id2]);
+        } else {
+          setTeamBIds(prev => prev.filter(x => x !== id1));
+          setTeamAIds(prev => prev.filter(x => x !== id2));
+          setTeamAIds(prev => [...prev, id1]);
+          setTeamBIds(prev => [...prev, id2]);
+        }
+      }
+      setSwapSelection([]);
       return;
     }
 
@@ -251,42 +286,6 @@ export function MedleySetup({ profiles, onStartGame, onBack }: MedleySetupProps)
     setSwapMode(false);
     setSwapSelection([]);
   }, [teamAIds, teamBIds, teamSize]);
-
-  // Feature #6: Execute swap
-  useEffect(() => {
-    if (swapSelection.length === 2) {
-      const [id1, id2] = swapSelection;
-      const id1InA = teamAIds.includes(id1);
-      const id2InA = teamAIds.includes(id2);
-      // If both in same team, move both to the opposite team atomically
-      if (id1InA === id2InA) {
-        const sourceIds = id1InA ? teamAIds : teamBIds;
-        const targetIds = id1InA ? teamBIds : teamAIds;
-        const newSource = sourceIds.filter(x => x !== id1 && x !== id2);
-        const newTarget = [...targetIds, id1, id2];
-        if (id1InA) {
-          setTeamAIds(newSource);
-          setTeamBIds(newTarget);
-        } else {
-          setTeamBIds(newSource);
-          setTeamAIds(newTarget);
-        }
-      } else {
-        if (id1InA) {
-          setTeamAIds(prev => prev.filter(x => x !== id1));
-          setTeamBIds(prev => prev.filter(x => x !== id2));
-          setTeamBIds(prev => [...prev, id1]);
-          setTeamAIds(prev => [...prev, id2]);
-        } else {
-          setTeamBIds(prev => prev.filter(x => x !== id1));
-          setTeamAIds(prev => prev.filter(x => x !== id2));
-          setTeamAIds(prev => [...prev, id1]);
-          setTeamBIds(prev => [...prev, id2]);
-        }
-      }
-      setSwapSelection([]);
-    }
-  }, [swapSelection.length, teamAIds, teamBIds]);
 
   // ── Start Game ──
   const handleStart = useCallback(() => {

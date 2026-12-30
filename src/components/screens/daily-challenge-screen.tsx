@@ -249,7 +249,7 @@ export function DailyChallengeScreen({ onPlayChallenge }: { onPlayChallenge: (_s
     setSelectedSlot(slot);
     // Scroll the play area into view + brief highlight pulse so the click has a clear effect
     scrollToPlayArea();
-  }, [scrollToPlayArea, t]);
+  }, [scrollToPlayArea, t, toast]);
 
   // Handler: play a specific song for the daily challenge with the selected players
   // react-hooks/preserve-manual-memoization: playSlot als Dep ist compiler-

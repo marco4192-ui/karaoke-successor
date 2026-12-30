@@ -72,8 +72,7 @@ export function BattleRoyaleSetupScreen({ profiles, songs, onStartGame, onBack }
     return () => { cancelled = true; clearInterval(iv); };
   }, []);
 
-  // Auto-registration state (R35: filled LIVE — see effect below)
-  const [autoCompanionIds, setAutoCompanionIds] = useState<Set<string>>(new Set());
+  // Auto-registration (R35): abgeleitet aus dem Live-Merge unten (autoMerge)
 
   // Core settings
   const [roundDuration, setRoundDuration] = useState(DEFAULT_BATTLE_ROYALE_SETTINGS.roundDuration);
@@ -139,23 +138,31 @@ export function BattleRoyaleSetupScreen({ profiles, songs, onStartGame, onBack }
   // Auto-detect companion clients LIVE (R35)
   // Every connected device with a profile matching an active desktop profile
   // becomes a companion player the MOMENT it connects — no hasPitch
-  // requirement, no mount-only snapshot. Guards prevent re-render loops.
-  // (Must live BELOW the activeProfiles declaration — deps are evaluated
-  // during render.)
-  useEffect(() => {
+  // requirement, no mount-only snapshot.
+  // Merge als Render-Phase-Anpassung (offizielles React-Muster „adjust state
+  // when a prop changes" — die Client-Liste ist ein Live-Prop des Socket-
+  // Parents) statt synchronem setState im Effekt. Identity-Bailouts wie zuvor
+  // verhindern zusätzliche Renders; companionPlayers bleibt für manuelle
+  // Add/Remove-Handler gemeinsam nutzbar (funktionale Updates).
+  const [autoMerge, setAutoMerge] = useState<{
+    clients: typeof connectedCompanionClients;
+    profiles: typeof activeProfiles;
+    autoIds: ReadonlySet<string>;
+  }>({ clients: connectedCompanionClients, profiles: activeProfiles, autoIds: new Set<string>() });
+  if (autoMerge.clients !== connectedCompanionClients || autoMerge.profiles !== activeProfiles) {
     const autoIds = connectedCompanionClients.flatMap(c =>
       c.profile && activeProfiles.some(p => p.id === c.profile?.id) ? [c.profile.id] : []
     );
-    if (autoIds.length === 0) return;
-    setAutoCompanionIds(prev => {
-      const merged = new Set([...prev, ...autoIds]);
-      return merged.size === prev.size ? prev : merged;
-    });
-    setCompanionPlayers(prev => {
-      const merged = [...new Set([...prev, ...autoIds])];
-      return merged.length === prev.length ? prev : merged;
-    });
-  }, [connectedCompanionClients, activeProfiles]);
+    const mergedAuto = new Set([...autoMerge.autoIds, ...autoIds]);
+    setAutoMerge({ clients: connectedCompanionClients, profiles: activeProfiles, autoIds: mergedAuto });
+    if (autoIds.length > 0) {
+      setCompanionPlayers(prev => {
+        const merged = [...new Set([...prev, ...autoIds])];
+        return merged.length === prev.length ? prev : merged;
+      });
+    }
+  }
+  const autoCompanionIds = autoMerge.autoIds;
 
   const micAvailableProfiles = useMemo(() =>
     activeProfiles.filter(p => !autoCompanionIds.has(p.id)),

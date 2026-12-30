@@ -104,13 +104,17 @@ export function MobileSongsView({
   const [addedToJukebox, setAddedToJukebox] = useState(false);
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Reset wizard when song options change
-  useEffect(() => {
+  // Reset wizard when a NEW song's options overlay opens — Render-Phase-
+  // Anpassung statt Effekt (offizielles Muster „adjust state when a prop
+  // changes"): Zurücksetzen im selben Render, keine Kaskade.
+  const [wizardOverlaySync, setWizardOverlaySync] = useState(showSongOptions);
+  if (wizardOverlaySync !== showSongOptions) {
+    setWizardOverlaySync(showSongOptions);
     if (showSongOptions) {
       setWizardStep(0);
       setAddedToJukebox(false);
     }
-  }, [showSongOptions]);
+  }
 
   // Auto-dismiss feedback after 2s
   useEffect(() => {
@@ -145,10 +149,13 @@ export function MobileSongsView({
   const [searchInput, setSearchInput] = useState(songSearch);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Sync external songSearch into local state when it changes externally
-  useEffect(() => {
+  // Externe songSearch-Änderungen (z. B. Reset von außen) in den lokalen State
+  // übernehmen — Render-Phase-Anpassung statt Effekt.
+  const [searchSync, setSearchSync] = useState(songSearch);
+  if (searchSync !== songSearch) {
+    setSearchSync(songSearch);
     setSearchInput(songSearch);
-  }, [songSearch]);
+  }
 
   const handleSearchChange = useCallback((value: string) => {
     setSearchInput(value);

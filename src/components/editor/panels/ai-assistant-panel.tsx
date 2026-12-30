@@ -156,7 +156,7 @@ export function AIAssistantPanel({ song, onSongUpdate, onLyricsUpdate }: AIAssis
       setIdentifyStatus('error');
       setError(result.error || t('editor.aiAssistant.recognitionFailed'));
     }
-  }, [song.artist, song.title]);
+  }, [song.artist, song.title, t]);
 
   // Apply identified metadata
   const applyIdentifiedMetadata = useCallback(() => {
@@ -200,7 +200,7 @@ export function AIAssistantPanel({ song, onSongUpdate, onLyricsUpdate }: AIAssis
       setError(result.error || t('editor.aiAssistant.analysisFailed'));
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- song.bpm and song.lyrics excluded; song.title/artist/genre are the stable deps
-  }, [song.title, song.artist, song.genre]);
+  }, [song.title, song.artist, song.genre, t]);
 
   // Accept suggestion
   const acceptSuggestion = useCallback((index: number) => {
@@ -271,7 +271,7 @@ export function AIAssistantPanel({ song, onSongUpdate, onLyricsUpdate }: AIAssis
       setCoverStatus('error');
       setError(result.error || t('editor.aiAssistant.generationFailed'));
     }
-  }, [song.title, song.artist, song.genre]);
+  }, [song.title, song.artist, song.genre, t]);
 
   // Apply generated cover
   const applyGeneratedCover = useCallback(() => {

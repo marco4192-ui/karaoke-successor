@@ -199,7 +199,7 @@ export function useStudioEngine({
         setRunStartedAt(null);
       }
     }
-  }, [runSubset, mode, writeTarget, startLyricsWarmup, filterSuggestions, t, onApplied]);
+  }, [runSubset, mode, writeTarget, startLyricsWarmup, filterSuggestions, t, onApplied, fields]);
 
   /** User-facing Run click: guards an empty selection / nothing to fill or
    *  verify (mode-specific message, R59). */

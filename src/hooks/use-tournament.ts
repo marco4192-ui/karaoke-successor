@@ -151,7 +151,7 @@ export function useTournamentBracket(
       const placements = getPlayerPlacements(bracket);
       addToHallOfFame(bracket, placements);
     }
-  }, [bracket.status, bracket.champion]);
+  }, [bracket, bracket.status, bracket.champion]);
 
   return {
     stats,

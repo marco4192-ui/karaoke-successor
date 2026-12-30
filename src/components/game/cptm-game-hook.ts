@@ -785,7 +785,7 @@ export function useCptmGameLogic({
     recordRound();
     setPhase('song-results');
     sendCompanionTurnSignal(null, null, null, false);
-  }, [recordRound, audioRef, videoRef]);
+  }, [recordRound, audioRef, videoRef, setPhase]);
 
   // ── Shared handler for audio/video end ──
   // MEDLEY-AWARE (user item: check the PTM tasks for CPTM too): in medley
@@ -816,7 +816,7 @@ export function useCptmGameLogic({
       setPhase('song-results');
       sendCompanionTurnSignal(null, null, null, false);
     }
-  }, [phase, recordRound, isMedleyMode, initialSegments, currentSegmentIndex]);
+  }, [phase, recordRound, isMedleyMode, initialSegments, currentSegmentIndex, setPhase]);
 
   // ── Decorative background-video end (GameBackground onVideoEnded) ──
   // Never ends a medley game (segment schedule is authoritative); in a

@@ -39,6 +39,55 @@ const FORMATS: Array<{ id: DetectedFormat; label: string; extensions: string; de
   { id: 'stepmania', label: 'StepMania', extensions: '.sm, .ssc, .txt', descriptionKey: 'importAlternateFormat.formatDescriptions.stepMania' },
 ];
 
+/** Small reusable file-picker row (audio / video / cover / ass file loads).
+ *  Module-level component (not a render helper) so the passed ref is only
+ *  touched inside event handlers — React-Compiler-konform. */
+function FileLoadRow({
+  label, file, setFile, inputRef, accept, hint, icon,
+}: {
+  label: string;
+  file: File | null;
+  setFile: (_f: File | null) => void;
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  accept: string;
+  hint?: string;
+  icon?: string;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="space-y-1.5">
+      <label className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
+        <span aria-hidden="true">{icon}</span>
+        {label}
+      </label>
+      <div className="flex gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => inputRef.current?.click()}
+          className="border-slate-600 text-xs max-w-full truncate"
+        >
+          {file ? file.name : t('importAlternateFormat.selectFile2')}
+        </Button>
+        {file && (
+          <Button variant="ghost" size="sm" onClick={() => setFile(null)} className="text-xs text-red-400">
+            {t('importAlternateFormat.remove')}
+          </Button>
+        )}
+      </div>
+      <input
+        ref={inputRef}
+        type="file"
+        accept={accept}
+        className="hidden"
+        data-testid={`import-file-input-${label.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`}
+        onChange={(e) => setFile(e.target.files?.[0] || null)}
+      />
+      {hint && <p className="text-[10px] text-slate-500">{hint}</p>}
+    </div>
+  );
+}
+
 export function AlternateFormatTab({
   isProcessing,
   setIsProcessing,
@@ -309,48 +358,6 @@ export function AlternateFormatTab({
     }
   }, [previewSong, audioFile, videoFile, coverFile, onImport, setPreviewSong, setError, t]);
 
-  /** Small reusable file-picker row (audio / video / cover / ass file loads). */
-  const renderFileLoad = (
-    label: string,
-    file: File | null,
-    setFile: (_f: File | null) => void,
-    inputRef: React.RefObject<HTMLInputElement | null>,
-    accept: string,
-    hint?: string,
-    icon?: string,
-  ) => (
-    <div className="space-y-1.5">
-      <label className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
-        <span aria-hidden="true">{icon}</span>
-        {label}
-      </label>
-      <div className="flex gap-2">
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => inputRef.current?.click()}
-          className="border-slate-600 text-xs max-w-full truncate"
-        >
-          {file ? file.name : t('importAlternateFormat.selectFile2')}
-        </Button>
-        {file && (
-          <Button variant="ghost" size="sm" onClick={() => setFile(null)} className="text-xs text-red-400">
-            {t('importAlternateFormat.remove')}
-          </Button>
-        )}
-      </div>
-      <input
-        ref={inputRef}
-        type="file"
-        accept={accept}
-        className="hidden"
-        data-testid={`import-file-input-${label.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`}
-        onChange={(e) => setFile(e.target.files?.[0] || null)}
-      />
-      {hint && <p className="text-[10px] text-slate-500">{hint}</p>}
-    </div>
-  );
-
   return (
     <div className="space-y-4">
       {/* Conversion explainer (R10-2.3) */}
@@ -495,41 +502,43 @@ export function AlternateFormatTab({
 
       {/* File loads: audio, video, cover (+ ASS for Mugen) — R10-2.3 */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-lg border border-slate-700/60 bg-slate-800/30 p-3">
-        {renderFileLoad(
-          t('importAlternateFormat.audioFile'),
-          audioFile,
-          setAudioFile,
-          audioInputRef,
-          'audio/*',
-          t('importAlternateFormat.audioRequired'),
-          '🎵',
-        )}
-        {renderFileLoad(
-          t('importAlternateFormat.videoFile'),
-          videoFile,
-          setVideoFile,
-          videoInputRef,
-          'video/*',
-          t('importAlternateFormat.videoOptional'),
-          '🎬',
-        )}
-        {renderFileLoad(
-          t('importAlternateFormat.coverFile'),
-          coverFile,
-          setCoverFile,
-          coverInputRef,
-          'image/*',
-          t('importAlternateFormat.coverOptional'),
-          '🖼️',
-        )}
-        {selectedFormat === 'karaoke-mugen' && renderFileLoad(
-          t('importAlternateFormat.assFile'),
-          assFile,
-          setAssFile,
-          assInputRef,
-          '.ass,.ssa',
-          t('importAlternateFormat.assHint'),
-          '📝',
+        <FileLoadRow
+          label={t('importAlternateFormat.audioFile')}
+          file={audioFile}
+          setFile={setAudioFile}
+          inputRef={audioInputRef}
+          accept="audio/*"
+          hint={t('importAlternateFormat.audioRequired')}
+          icon="🎵"
+        />
+        <FileLoadRow
+          label={t('importAlternateFormat.videoFile')}
+          file={videoFile}
+          setFile={setVideoFile}
+          inputRef={videoInputRef}
+          accept="video/*"
+          hint={t('importAlternateFormat.videoOptional')}
+          icon="🎬"
+        />
+        <FileLoadRow
+          label={t('importAlternateFormat.coverFile')}
+          file={coverFile}
+          setFile={setCoverFile}
+          inputRef={coverInputRef}
+          accept="image/*"
+          hint={t('importAlternateFormat.coverOptional')}
+          icon="🖼️"
+        />
+        {selectedFormat === 'karaoke-mugen' && (
+          <FileLoadRow
+            label={t('importAlternateFormat.assFile')}
+            file={assFile}
+            setFile={setAssFile}
+            inputRef={assInputRef}
+            accept=".ass,.ssa"
+            hint={t('importAlternateFormat.assHint')}
+            icon="📝"
+          />
         )}
       </div>
 

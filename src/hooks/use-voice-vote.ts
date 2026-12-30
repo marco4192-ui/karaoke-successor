@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from '@/lib/i18n/translations';
 
 // ===================== VOICE VOTE (ASR) — wiederverwendbarer Hook =====================
@@ -62,13 +62,17 @@ export function useVoiceVote({ maxOptions, onCast }: UseVoiceVoteOptions) {
   const { t } = useTranslation();
   const [ui, setUi] = useState<VoiceVoteUi>(IDLE);
   const onCastRef = useRef(onCast);
-  onCastRef.current = onCast;
-  /** Busy-Guard außerhalb des React-State (Start-Taps in rascher Folge). */
+  // Latest-Ref: nach dem Render synchronisieren (confirm() liest ihn asynchron).
+  useEffect(() => {
+    onCastRef.current = onCast;
+  }, [onCast]);
+  /** Busy-Guard außerhalb des React-State — SYNCHRON im Handler gesetzt,
+   *  fängt damit auch Doppeltaps ab, die vor dem Re-Render kommen. */
   const busyRef = useRef(false);
-  busyRef.current = ui.phase === 'recording' || ui.phase === 'evaluating';
 
   const start = useCallback(() => {
     if (busyRef.current) return;
+    busyRef.current = true; // synchron — schützt auch vor Pre-Render-Doppeltaps
     haptic();
     setUi({ phase: 'recording', text: '', number: 0, message: '' });
     void (async () => {
@@ -101,8 +105,10 @@ export function useVoiceVote({ maxOptions, onCast }: UseVoiceVoteOptions) {
               if (data.ok && typeof data.number === 'number') {
                 // Confirm-Schritt: die Stimme ist unwiderruflich — erst zeigen,
                 // was gehört wurde, dann abgeben (oder verwerfen).
+                busyRef.current = false;
                 setUi({ phase: 'confirm', text: data.text ?? '', number: data.number, message: '' });
               } else {
+                busyRef.current = false;
                 setUi({
                   phase: 'error',
                   text: '', number: 0,
@@ -112,6 +118,7 @@ export function useVoiceVote({ maxOptions, onCast }: UseVoiceVoteOptions) {
                 });
               }
             } catch {
+              busyRef.current = false;
               setUi({ phase: 'error', text: '', number: 0, message: t('mobile.voiceVoteError') || 'Speech recognition failed' });
             }
           })();
@@ -119,6 +126,7 @@ export function useVoiceVote({ maxOptions, onCast }: UseVoiceVoteOptions) {
         recorder.start();
         setTimeout(() => { if (recorder.state !== 'inactive') recorder.stop(); }, RECORD_MS);
       } catch {
+        busyRef.current = false;
         setUi({ phase: 'error', text: '', number: 0, message: t('mobile.voiceVoteError') || 'Speech recognition failed' });
       }
     })();
@@ -128,6 +136,7 @@ export function useVoiceVote({ maxOptions, onCast }: UseVoiceVoteOptions) {
   const confirm = useCallback(() => {
     const n = ui.number;
     if (ui.phase !== 'confirm' || n < 1) return;
+    busyRef.current = false;
     haptic();
     setUi({ phase: 'ok', text: '', number: n, message: '' });
     onCastRef.current(n);
@@ -135,12 +144,13 @@ export function useVoiceVote({ maxOptions, onCast }: UseVoiceVoteOptions) {
 
   /** Verwerfen / zurück zu idle (auch nach ok/error nach kurzer Zeit nutzbar). */
   const reset = useCallback(() => {
+    busyRef.current = false;
     setUi(IDLE);
   }, []);
 
   return {
     ui,
-    busy: busyRef.current,
+    busy: ui.phase === 'recording' || ui.phase === 'evaluating',
     start,
     confirm,
     reset,

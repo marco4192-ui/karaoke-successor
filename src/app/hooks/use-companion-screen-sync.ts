@@ -12,11 +12,11 @@
 // STAY owned by the component and are passed in as parameters — same
 // pattern as useCompanionStatePush(syncScreenRef).
 //
-// NOTE (verbatim-except-one): the original effect read
-// `viralCharts.viralSongIds` (a stale-by-design closure capture — the value
-// is deliberately NOT in the effect deps); the hook receives the identical
-// Set via the `viralSongIds` parameter each render, so the closure semantics
-// are bit-for-bit the same.
+// NOTE (updated): `viralSongIds` IST inzwischen in den Effect-Deps — die
+// Set-Identität ändert sich nur beim (Neu)Laden der Viral-Charts; der seltene
+// Effekt-Neustart frischt die Companion-Payload und ist harmlos (der
+// Per-Frame-Churn des Party-Stores bleibt bewusst ausgeschlossen, s. NOTE am
+// Effekt).
 
 import { useEffect } from 'react';
 import type { RefObject } from 'react';
@@ -527,7 +527,7 @@ export function useCompanionScreenSync(params: {
     // fresh state via usePartyStore.getState(). Including it re-ran this effect
     // on every per-frame score update (~40/s during competitive games),
     // spamming the mobile sync endpoint and the console log.
-  }, [screen, pauseInitiator, ptmPhase, isPartyActiveDirect, isPartyGameScreen, t]);
+  }, [screen, pauseInitiator, ptmPhase, isPartyActiveDirect, isPartyGameScreen, t, syncConflictRef, syncScreenRef, viralSongIds]);
 
   // R27e: Resume the companion sync immediately when this tab becomes visible
   // again — pairs with the hidden-tab pause at the top of syncScreen so a
@@ -541,5 +541,5 @@ export function useCompanionScreenSync(params: {
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, []);
+  }, [syncScreenRef]);
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
 
 // ===================== TYPES =====================
 export interface DragReorderConfig<T> {
@@ -35,6 +35,9 @@ export function useMobileDragReorder<T>({
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [overIndex, setOverIndex] = useState<number | null>(null);
+  // Spiegel des Drag-Offsets für SYNCHRONE Reads im Touch-Move-Handler — der
+  // State im Closure wäre stale (Exhaustive-Deps-Fix + echter Stale-Bug).
+  const dragOffsetYRef = useRef(0);
 
   // Refs for touch tracking
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -44,7 +47,11 @@ export function useMobileDragReorder<T>({
   const draggedElRef = useRef<HTMLElement | null>(null);
   const itemHeightRef = useRef(0);
   const itemsRef = useRef(items);
-  itemsRef.current = items;
+  // Latest-Ref: nach dem Render synchronisieren — gelesen wird er nur in
+  // Touch-Handlern (Long-Press-Ziel-Liste), nie während des Renders.
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
 
   // Long press activation
   const handleTouchStart = useCallback(
@@ -103,11 +110,15 @@ export function useMobileDragReorder<T>({
 
       // Calculate drag offset
       setDragOffsetY(deltaY);
+      dragOffsetYRef.current = deltaY;
 
       // Calculate which item we're over
       if (draggedElRef.current && itemHeightRef.current > 0) {
         const rect = draggedElRef.current.getBoundingClientRect();
-        const containerTop = rect.top - dragOffsetY;
+        // rect.top enthält bereits die translateY-Transformation — mit dem
+        // synchronen Ref-Offset wird die unverschobene Ursprungsposition
+        // zurückgerechnet (State im Closure wäre hier stale).
+        const containerTop = rect.top - dragOffsetYRef.current;
         const relativeY = touch.clientY - containerTop;
         const newIndex = Math.max(0, Math.min(items.length - 1, Math.floor(relativeY / itemHeightRef.current)));
         setOverIndex(newIndex);
@@ -135,6 +146,7 @@ export function useMobileDragReorder<T>({
     setIsDragging(false);
     setDraggedIndex(null);
     setDragOffsetY(0);
+    dragOffsetYRef.current = 0;
     setOverIndex(null);
     isLongPressed.current = false;
     draggedElRef.current = null;

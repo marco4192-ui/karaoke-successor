@@ -378,6 +378,11 @@ export function useJukebox(refs?: {
       }
     }
     return filtered;
+  // poolChangeCounter ist ein BEWUSSTER Re-Run-Trigger: Der PoolSelector
+  // bump't ihn nach Pool-/Playlist-Änderungen (localStorage ist nicht reaktiv,
+  // die gespeicherte Playlist kann nicht direkt als Dep dienen). Der Wert
+  // wird im Body nicht gelesen — deshalb das dokumentierte Disable.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [songs, filterGenre, filterArtist, filterEra, filterYear, searchQuery, minDuration, maxDuration, recentlyPlayedMinutes, recentNowMs, recentlyPlayed, poolChangeCounter]);
 
   // ==================== DERIVED STATE ====================
@@ -947,6 +952,10 @@ export function useJukebox(refs?: {
     } finally {
       setIsLoading(false);
     }
+  // playlist/currentIndex sind bewusst ÜBER-spezifiziert: Der Body liest nur
+  // die Refs (playlistRef/currentIndexRef), aber ohne die State-Werte im
+  // Array kann der React Compiler die Memoization nicht erhalten.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playlist, currentIndex, repeat, prepareSong, recentlyPlayedMinutes]);
 
   // R136: callback ref sync after commit (react-hooks/refs) — event-time
@@ -988,6 +997,8 @@ export function useJukebox(refs?: {
     } finally {
       setIsLoading(false);
     }
+  // playlist/currentIndex: bewusst über-spezifiziert (s. playNext-Kommentar).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playlist, currentIndex, prepareSong, videoRef, audioRef]);
 
   // ==================== HANDLE MEDIA END ====================
@@ -1013,6 +1024,11 @@ export function useJukebox(refs?: {
     } else {
       playNext();
     }
+  // audioRef/videoRef bewusst NICHT in den Deps: Refs haben stabile Identität
+  // (kein Re-Run-Effekt), aber ihre Nennung im Array lässt den React-Compiler
+  // die Memoization dieses Callbacks nicht mehr erhalten (preserve-manual-
+  // memoization). Gelesen wird .current ohnehin nur zur Event-Zeit.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repeat, playNext]);
 
   // ==================== START / STOP JUKEBOX ====================
@@ -1255,7 +1271,7 @@ export function useJukebox(refs?: {
         // Never throw — analysis failure means gain 0.
       });
     return () => { cancelled = true; };
-  }, [jukeboxSongId, currentSong?.audioUrl, currentSong?.videoBackground, currentSong?.videoUrl]);
+  }, [jukeboxSongId, currentSong, currentSong?.audioUrl, currentSong?.videoBackground, currentSong?.videoUrl]);
 
   useEffect(() => {
     // Audio element: full pipeline (attenuation + Web Audio boost).
@@ -1392,6 +1408,10 @@ export function useJukebox(refs?: {
   useEffect(() => {
     const audioEl = audioRef.current;
     const videoEl = videoRef.current;
+    // Map-Capture: die Identität der Requester-Map ist stabil (nur
+    // set/get/delete/clear, nie ersetzt) — der Cleanup malt damit nicht auf
+    // ref.current herum (react-hooks/exhaustive-deps-Cleanup-Heuristik).
+    const requesterMap = songRequesterRef.current;
     return () => {
       if (audioEl) audioEl.pause();
       if (videoEl) videoEl.pause();
@@ -1402,7 +1422,7 @@ export function useJukebox(refs?: {
       setTimerRemaining(null);
       manualIdsRef.current = new Set();
       processedWishlistRef.current = new Set();
-      songRequesterRef.current.clear();
+      requesterMap.clear();
       // R136: state-held statistics/history reset (same cleanup semantics
       // as the setPlaylist([]) et al. above — relevant for the StrictMode
       // double-mount, whose second effect run must start fresh).

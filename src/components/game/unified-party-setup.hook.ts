@@ -835,7 +835,7 @@ export function usePartySetup({
 
     setError(null);
     onStartGame(result);
-  }, [readyToPlay, selectedPlayers, config.minPlayers, createPlayers, settings, difficulty, songSelection, resolvedSong, filterGenre, filterLanguage, filterCombined, filterReleaseYear, filterEra, filterSearch, onStartGame, derivedInputMode, config.sharedMic, selectedMicId, selectedMicName, songReady, devicesReady, deviceBlockReason, deviceAssignments, deviceMode, tournamentMic1Id, tournamentMic1Name, tournamentMic2Id, tournamentMic2Name, t]);
+  }, [readyToPlay, selectedPlayers, config.minPlayers, createPlayers, settings, difficulty, songSelection, resolvedSong, filterGenre, filterLanguage, filterCombined, filterReleaseYear, filterEra, filterSearch, onStartGame, derivedInputMode, config.sharedMic, selectedMicId, selectedMicName, songReady, devicesReady, deviceBlockReason, deviceAssignments, deviceMode, tournamentMic1Id, tournamentMic1Name, tournamentMic2Id, tournamentMic2Name, gameMode, t]);
 
   // ── Remote companion config apply ──
   const handleSongSelectionRef = useRef(handleSongSelection);
@@ -912,7 +912,7 @@ export function usePartySetup({
     };
     window.addEventListener('remote-party-apply-config', handleRemoteConfig);
     return () => window.removeEventListener('remote-party-apply-config', handleRemoteConfig);
-  }, [config.minPlayers, defaultDeviceFor, persistDeviceAssignments]);
+  }, [config.minPlayers, defaultDeviceFor, persistDeviceAssignments, persistMicAssignments]);
 
   return {
     config,

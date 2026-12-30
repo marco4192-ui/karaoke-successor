@@ -280,7 +280,8 @@ export function useBattleRoyaleMidRoundElimination({
   // holds the final resolver: coin flip on a still-standing tie).
   useEffect(() => {
     if (game.status !== 'playing' || (!isFullSongRound && !hasTieBreak)) {
-      setNextEliminationIn(null);
+      // Kein synchrones setState nötig: der abgeleitete Return unten nullt
+      // den Countdown, solange kein Rhythmus-Round/Showdown läuft.
       return;
     }
     const iv = setInterval(() => {
@@ -360,5 +361,8 @@ export function useBattleRoyaleMidRoundElimination({
   // eslint-disable-next-line react-hooks/exhaustive-deps -- refs + primitives only
   }, [game.status, isFullSongRound, hasTieBreak, pauseDialogAction]);
 
-  return { nextEliminationIn };
+  // Abgeleiteter Return: der Countdown ist nur relevant, während eine Rhythm-
+  // Round / ein Showdown läuft — ein interner Stale-Wert leakt nie in die UI.
+  const tickerActive = game.status === 'playing' && (isFullSongRound || hasTieBreak);
+  return { nextEliminationIn: tickerActive ? nextEliminationIn : null };
 }

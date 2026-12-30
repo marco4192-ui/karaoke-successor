@@ -32,23 +32,30 @@ export function useMobileSongPreview(options: UseMobileSongPreviewOptions = {}):
   const autoStopTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stopPreviewRef = useRef<(() => void) | null>(null);
 
-  // Progress animation loop — updates every animation frame for smooth ring
-  const updateProgressLoop = useCallback(() => {
-    const elapsed = (Date.now() - startTimestampRef.current) / 1000;
-    const progress = Math.min(elapsed / PREVIEW_DURATION_SECONDS, 1);
-    setPreviewProgress(progress);
-
-    if (progress < 1) {
-      progressRAFRef.current = requestAnimationFrame(updateProgressLoop);
-    }
-  }, []);
-
+  // Progress animation loop — updates every animation frame for smooth ring.
+  // Lokale tick-Funktion (selbst-referenzierender Closure) statt selbst-
+  // referenzierendem useCallback: React-Compiler-konform (kein Zugriff auf
+  // eine Variable vor ihrer Deklaration).
   const stopPreviewLoop = useCallback(() => {
     if (progressRAFRef.current !== null) {
       cancelAnimationFrame(progressRAFRef.current);
       progressRAFRef.current = null;
     }
   }, []);
+
+  const startProgressLoop = useCallback(() => {
+    const tick = () => {
+      const elapsed = (Date.now() - startTimestampRef.current) / 1000;
+      const progress = Math.min(elapsed / PREVIEW_DURATION_SECONDS, 1);
+      setPreviewProgress(progress);
+
+      if (progress < 1) {
+        progressRAFRef.current = requestAnimationFrame(tick);
+      }
+    };
+    stopPreviewLoop();
+    progressRAFRef.current = requestAnimationFrame(tick);
+  }, [stopPreviewLoop]);
 
   const stopPreview = useCallback(() => {
     stopPreviewLoop();
@@ -139,8 +146,7 @@ export function useMobileSongPreview(options: UseMobileSongPreviewOptions = {}):
     startTimestampRef.current = Date.now();
 
     // Start progress animation
-    stopPreviewLoop();
-    progressRAFRef.current = requestAnimationFrame(updateProgressLoop);
+    startProgressLoop();
 
     // Auto-stop safety net
     autoStopTimeoutRef.current = setTimeout(() => {
@@ -148,7 +154,7 @@ export function useMobileSongPreview(options: UseMobileSongPreviewOptions = {}):
     }, PREVIEW_DURATION_SECONDS * 1000 + 500);
 
     onPreviewStart?.();
-  }, [stopPreview, stopPreviewLoop, updateProgressLoop, onPreviewStart]);
+  }, [stopPreview, startProgressLoop, onPreviewStart]);
 
   // Cleanup on unmount
   useEffect(() => {

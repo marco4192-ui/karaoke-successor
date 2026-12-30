@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef } from 'react';
+import { useMemo, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useTranslation } from '@/lib/i18n/translations';
 import type { GameState } from './mobile-types';
@@ -40,8 +40,14 @@ export function MobileLeaderboard({ gameState }: MobileLeaderboardProps) {
     return [...gameState.companionScores].sort((a, b) => b.score - a.score);
   }, [gameState.companionScores]);
 
-  // Track previous ranks for trend indicators
-  const prevRankRef = useRef<Map<string, number>>(new Map());
+  // Track previous ranks for trend indicators. Zwei Snapshots in State; das
+  // Verschieben (current → prev) läuft als Render-Phase-Anpassung nach dem
+  // offiziellen React-Muster („adjust state during render") — kein setState
+  // im Effekt, keine Render-Kaskade.
+  const [rankSnapshots, setRankSnapshots] = useState<{
+    prev: ReadonlyMap<string, number>;
+    current: ReadonlyMap<string, number>;
+  }>({ prev: new Map(), current: new Map() });
 
   const ranks = useMemo(() => {
     const current = new Map<string, number>();
@@ -49,11 +55,15 @@ export function MobileLeaderboard({ gameState }: MobileLeaderboardProps) {
     return current;
   }, [sorted]);
 
+  if (rankSnapshots.current !== ranks) {
+    setRankSnapshots(prev => ({ prev: prev.current, current: ranks }));
+  }
+
   // Compute trends: compare current rank to previous rank
   const trends = useMemo(() => {
     const result = new Map<string, 'up' | 'down' | 'same'>();
     sorted.forEach((p) => {
-      const prev = prevRankRef.current.get(p.profileId);
+      const prev = rankSnapshots.prev.get(p.profileId);
       const curr = ranks.get(p.profileId) ?? 0;
       if (prev === undefined || prev === curr) {
         result.set(p.profileId, 'same');
@@ -64,15 +74,7 @@ export function MobileLeaderboard({ gameState }: MobileLeaderboardProps) {
       }
     });
     return result;
-  }, [sorted, ranks]);
-
-  // Update prevRankRef after computing trends (so next render sees these as "previous")
-  // We use a separate effect to avoid re-computing trends within the same render
-  useRef(() => {
-    prevRankRef.current = ranks;
-  });
-  // Manual ref update — use current render's ranks for next comparison
-  prevRankRef.current = ranks;
+  }, [sorted, ranks, rankSnapshots.prev]);
 
   if (!isActive) return null;
 

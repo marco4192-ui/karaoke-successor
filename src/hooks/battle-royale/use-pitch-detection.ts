@@ -49,9 +49,13 @@ export function useBattleRoyalePitchDetection({ game, difficulty }: UseBattleRoy
     autoStart: false,
   });
 
-  // Ref to multiPitch for use in game loop callbacks (avoids stale closure)
+  // Ref to multiPitch for use in game loop callbacks (avoids stale closure).
+  // Latest-Ref: synchronisiert nach dem Render — gelesen wird er nur im
+  // Eliminierungs-Effekt (removePlayer), nie während des Renders.
   const multiPitchRef = useRef(multiPitch);
-  multiPitchRef.current = multiPitch;
+  useEffect(() => {
+    multiPitchRef.current = multiPitch;
+  }, [multiPitch]);
 
   // ── Fix 18: tear down detectors of newly eliminated mic players ─────
   // Eliminated players' microphones must stop recording immediately: their

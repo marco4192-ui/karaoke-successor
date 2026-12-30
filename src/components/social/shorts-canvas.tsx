@@ -525,7 +525,7 @@ export function useCanvasRenderer({
         onProgress?.(progressPercent * 100);
       }
     }
-  }, [song, score, style, styleConfig, cameraPosition, hasCamera, isRecording, duration, recordingStartTime, t, onProgress, rival]);
+  }, [song, score, style, styleConfig, cameraPosition, hasCamera, isRecording, duration, recordingStartTime, t, onProgress, rival, canvasRef, cameraVideoRef]);
 
   // Animation loop — continuous rAF while recording (progress bar) AND
   // while a camera feed is active (R44: live camera preview instead of a

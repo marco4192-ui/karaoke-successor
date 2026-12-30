@@ -124,6 +124,10 @@ export function useAudioAnalysis(): UseAudioAnalysisReturn {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      // Unmount-Neutralisierung: die Channel-Objekte in ref.current werden
+      // bewusst ENTLEERT (späte Tauri-IPC-Callbacks zu No-Ops machen) —
+      // genau das ist der Zweck dieses Cleanups.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
       for (const ch of Object.values(channelsRef.current)) {
         if (ch) ch.onmessage = () => {};
       }

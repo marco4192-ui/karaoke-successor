@@ -625,7 +625,7 @@ export function useMobilePitchDetection({
         );
       }
     }
-  }, [onError, stopMicrophone]);
+  }, [onError, stopMicrophone, flushPitchBatch]);
 
   // R52 — startMicrophone-Ref nach jedem Render synchronisieren (Deklaration
   // oben bei den anderen Refs, damit resumeAudioContext sie lesen kann).

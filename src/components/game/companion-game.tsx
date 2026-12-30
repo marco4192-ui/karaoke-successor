@@ -300,7 +300,7 @@ export function CompanionGameView({
     }, 1000);
 
     return () => clearTimeout(timer);
-  }, [phase, switchCountdown, sendSingalongTurn, forceRender]);
+  }, [phase, switchCountdown, sendSingalongTurn, forceRender, safeSettings]);
 
   // ── Start game (countdown → playing) ──
   const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);

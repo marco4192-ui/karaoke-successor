@@ -65,9 +65,12 @@ export function MobilePitchVisualizer({ pitchHistory, isListening }: MobilePitch
   const pitchHistoryRef = useRef(pitchHistory);
   const isListeningRef = useRef(isListening);
 
-  // Keep refs in sync with props
-  pitchHistoryRef.current = pitchHistory;
-  isListeningRef.current = isListening;
+  // Keep refs in sync with props — AFTER the render (Latest-Ref-Muster); the
+  // RAF loop reads them exclusively outside of render.
+  useEffect(() => {
+    pitchHistoryRef.current = pitchHistory;
+    isListeningRef.current = isListening;
+  }, [pitchHistory, isListening]);
 
   // Set up RAF loop once — reads from refs so it always has latest data
   useEffect(() => {

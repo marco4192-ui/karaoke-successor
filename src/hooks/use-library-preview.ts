@@ -251,7 +251,10 @@ export function useLibraryPreview() {
   // Cleanup on unmount
   useEffect(() => {
     return () => {
-      // Invalidate any in-flight async preview operations
+      // Invalidate any in-flight async preview operations — Cancel-Token
+      // wird BEWUSST im Unmount-Cleanup inkrementiert (Zähler, kein DOM-Ref;
+      // die „copy to a variable"-Empfehlung greift nicht).
+      // eslint-disable-next-line react-hooks/exhaustive-deps
       previewGenerationRef.current++;
       if (previewTimeoutRef.current) {
         clearTimeout(previewTimeoutRef.current);

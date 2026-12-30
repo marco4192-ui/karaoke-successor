@@ -718,6 +718,12 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopResult {
       pausedAtElapsedMsRef.current = null;
       pausedAtCountdownRef.current = null;
     }
+  // countdown/gameMode/scheduleWatchdog bewusst NICHT in den Deps: Ein
+  // countdown-Dep würde den 1-s-Countdown-Interval bei JEDEM Tick ab- und
+  // neu aufziehen (Timer-Reset-Schleife). Die Reads im Interval-Callback
+  // sind per Design akzeptierte Closures (gameMode ist pro Spiel konstant,
+  // scheduleWatchdog stabil).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameStatus, audioRef, videoRef, nativeAudioPause, nativeAudioResume, setIsPlaying, effectiveSong]);
 
   // ── Game loop (requestAnimationFrame) ──

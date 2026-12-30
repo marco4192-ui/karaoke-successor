@@ -58,7 +58,7 @@ export function useMedleyElimination({
     if (result.remainingCount === 2) {
       setFinalFaceOff(true);
     }
-  }, [isEliminationMode, forceRender]);
+  }, [isEliminationMode, forceRender, playersRef]);
 
   const resetFinalFaceOff = useCallback(() => setFinalFaceOff(false), []);
 

@@ -120,5 +120,5 @@ export function useBattleRoyaleCompanionLiveFeed({
       }).catch(() => { /* live monitor is best-effort */ });
     }, 500);
     return () => clearInterval(interval);
-  }, [game.status, audioRef, timingDataRef, companionPitchCacheRef]);
+  }, [game.status, audioRef, timingDataRef, companionPitchCacheRef, activePlayersRef, brNotePerformanceRef, gameRef, multiPitchRef, pausedRef]);
 }

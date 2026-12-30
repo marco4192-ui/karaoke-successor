@@ -28,8 +28,8 @@ export function MobilePreviewButton({
 
     if (isPlaying) {
       onStopPreview();
-    } else {
-      onPlayPreview(songId, audioUrl!);
+    } else if (audioUrl) {
+      onPlayPreview(songId, audioUrl);
     }
   };
 

@@ -130,7 +130,7 @@ export function VirtualizedSongGrid({ songs, songCardProps, renderSongCard, onSo
       observer.disconnect();
       window.removeEventListener('resize', updateHeight);
     };
-  }, []);
+  }, [containerRef]);
 
   // Use effective width (minus horizontal padding) for column count and sizing
   const effectiveWidth = containerWidth - HORIZONTAL_PADDING;

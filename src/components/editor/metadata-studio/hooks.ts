@@ -10,20 +10,20 @@
  *    shared by the rule-mode review list and the manual edit list.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Song } from '@/types/game';
 import { ensureSongUrls } from '@/lib/game/song-url-restore';
 import { RuleHarmonizeJobState, ruleHarmonizer } from '@/lib/editor/rule-harmonizer';
 
-/** Subscribe to the singleton rule-harmonizer background job state. */
+/** Subscribe to the singleton rule-harmonizer background job state.
+ *  useSyncExternalStore: der Harmonizer IST ein externer Store (Singleton,
+ *  lebt über Studio-Unmounts weiter) — kein manueller State-Spiegel nötig. */
 export function useRuleHarmonizerState(): RuleHarmonizeJobState {
-  const [state, setState] = useState<RuleHarmonizeJobState>(() => ruleHarmonizer.getState());
-  useEffect(() => {
-    const unsubscribe = ruleHarmonizer.subscribe(() => setState(ruleHarmonizer.getState()));
-    setState(ruleHarmonizer.getState());
-    return unsubscribe;
-  }, []);
-  return state;
+  return useSyncExternalStore(
+    ruleHarmonizer.subscribe.bind(ruleHarmonizer),
+    () => ruleHarmonizer.getState(),
+    () => ruleHarmonizer.getState(),
+  );
 }
 
 /**

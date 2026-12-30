@@ -361,7 +361,7 @@ export function useCptmTurnManagement(
         });
       }
     }
-  }, [phase, isPlaying, currentTime, currentSegment, currentSegmentIndex, initialSegments, blinkLeadTime, recordRound, setIsPlaying, setPhase]);
+  }, [phase, isPlaying, currentTime, currentSegment, currentSegmentIndex, initialSegments, blinkLeadTime, recordRound, setIsPlaying, setPhase, playersRef]);
 
   return {
     currentPlayerIndex,

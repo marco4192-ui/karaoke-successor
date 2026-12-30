@@ -363,6 +363,9 @@ export function useBattleRoyaleScoringLoop({
     };
 
     gameLoopRef.current = requestAnimationFrame(gameLoop);
+  // Stabiler rAF-Game-Loop: ALLE Live-Werte laufen über Refs (bewusst [] —
+  // sonst würde der Loop bei jedem Render ab- und neu angemeldet).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => { startGameLoopRef.current = startGameLoop; }, [startGameLoop]);

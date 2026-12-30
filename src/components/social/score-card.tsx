@@ -52,6 +52,11 @@ export function ScoreCard({ song, score, playerName, playerAvatar, compact }: Sc
     } catch {
       return null;
     }
+  // avatarReadyTick ist ein bewusster Cache-Buster: Nach dem Laden des
+  // Avatars (onLoad) bump't die Komponente ihn, damit die Canvas-Karte
+  // NEU gerendert wird (der Canvas-Draw liest das <img> außerhalb des
+  // Dep-Graphs).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [score, avatarReadyTick]);
 
   const generateCard = useCallback((): string | null => {
@@ -239,6 +244,8 @@ export function RivalScoreCard({ song, scoreA, scoreB, options, compact }: Rival
     } catch {
       return null;
     }
+  // avatarReadyTick: bewusster Cache-Buster (s. previewUrl oben).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scoreA, scoreB, options, avatarReadyTick]);
 
   const wrapperClass = compact ? 'flex-1 min-h-0 flex items-center justify-center' : 'max-w-2xl mx-auto';

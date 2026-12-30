@@ -903,6 +903,10 @@ export function useMedleyGame({
       clearInterval(checkInterval);
       if (audio.fallbackTimerRef.current) { clearInterval(audio.fallbackTimerRef.current); audio.fallbackTimerRef.current = null; }
     };
+  // audio.*: Per-Render-Sub-Hook-Objekt — der Effect liest/putzt nur dessen
+  // stabile Ref-Slots im Cleanup; das Basis-Objekt als Dep würde das
+  // 500-ms-Interval bei JEDEM Render neu aufziehen.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, isPlaying, currentSnippet, currentSnippetIdx, medleySongs.length, pauseDialogAction, finalizeSnippetScores]);
 
   // ── Game loop ──
@@ -1194,7 +1198,12 @@ export function useMedleyGame({
     setPhase('playing');
     setIsPlaying(true);
     setCurrentTimeMs(0);
-  }, [multiPitch, audio.cancelFallbackTimer, audio.resetSnippetState, elimination.resetFinalFaceOff]);
+  // audio/elimination sind Per-Render-Objekte des Sub-Hooks — in den Deps
+  // stehen die tatsächlich gelesenen STABLEN Member-Aktionen (cancelFallback-
+  // Timer, resetSnippetState, resetFinalFaceOff). Basis-Objekte würden die
+  // Memoization bei jedem Render brechen.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [multiPitch, audio.cancelFallbackTimer, audio.resetSnippetState, elimination.resetFinalFaceOff, medleySongs.length, setPhase]);
 
   // ── Next round (user item 6.2, Fix 7) ──
   // The "Next Round" button on the round-results screen previously called
@@ -1318,6 +1327,9 @@ export function useMedleyGame({
     }
 
     onRoundComplete(roundResult, [...playersRef.current]);
+  // teamBonuses/elimination/features: Per-Render-Sub-Hook-Objekte — gelesen
+  // werden nur die stabilen Member (Aktionen + Refs), die in den Deps stehen.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [medleySongs.length, isTeam, isEliminationMode, onRoundComplete, settings.playMode, settings.teamBonusesEnabled, teamBonuses.computeMVP, teamBonuses.syncTeamBonusResult, teamBonuses.teamBonusResultRef, elimination.eliminationOrderRef, features.highlightsRef]);
 
   // ── End song early ──
@@ -1360,7 +1372,10 @@ export function useMedleyGame({
     } else {
       setPhase('round-results');
     }
-  }, [currentSnippetIdx, medleySongs.length, getActivePlayerIds, finalizeSnippetScores, features.buildSnippetHighlight, teamBonuses.checkSynergy, teamBonuses.finalizeComeback, teamBonuses.syncTeamBonusResult, setIsSongPlaying, forceRender, audio.cancelFallbackTimer, audio.stopMediaAndResetRate]);
+  // audio/features/teamBonuses: Per-Render-Sub-Hook-Objekte — die stabilen
+  // Member-Aktionen stehen in den Deps (s. handleStart-Kommentar).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentSnippetIdx, medleySongs.length, getActivePlayerIds, finalizeSnippetScores, features.buildSnippetHighlight, teamBonuses.checkSynergy, teamBonuses.finalizeComeback, teamBonuses.syncTeamBonusResult, setIsSongPlaying, forceRender, audio.cancelFallbackTimer, audio.stopMediaAndResetRate, setPhase]);
 
   // ── Cleanup on unmount ──
   // DO-NOT-CHANGE: Dependency must be [] (not [multiPitch]).
@@ -1426,7 +1441,7 @@ export function useMedleyGame({
     setIsSongPlaying(false);
     lastIsSongPlayingRef.current = false;
     setPhase('final-results');
-  }, [setIsSongPlaying]);
+  }, [setIsSongPlaying, setPhase]);
 
   // ── Elimination helpers ──
   // R136: derived from the playersDisplay state snapshot (react-hooks/refs

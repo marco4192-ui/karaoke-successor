@@ -100,7 +100,7 @@ export function useMedleyTeamBonuses({
     }
     setSynergyTriggered(true);
     setTimeout(() => setSynergyTriggered(false), 2000);
-  }, [isTeam, teamBonusesEnabled, currentSnippetIdx, matchups]);
+  }, [isTeam, teamBonusesEnabled, currentSnippetIdx, matchups, playersRef]);
 
   // ── Feature #18: Pre-check comeback boost BEFORE the last snippet starts ──
   const preCheckComeback = useCallback((snippetIdx: number) => {
@@ -124,7 +124,7 @@ export function useMedleyTeamBonuses({
     setComebackTriggered(true);
     setComebackTeamId(result.underdogTeam);
     setTimeout(() => { setComebackTriggered(false); setComebackTeamId(null); }, 3000);
-  }, [isTeam, teamBonusesEnabled, totalSnippets]);
+  }, [isTeam, teamBonusesEnabled, totalSnippets, playersRef]);
 
   // ── Feature #18: Calculate comeback bonus AFTER the last snippet ends ──
   const finalizeComeback = useCallback(() => {
@@ -142,14 +142,14 @@ export function useMedleyTeamBonuses({
     }
     comebackActiveTeamIdRef.current = null;
     setComebackActiveTeamIdState(null);
-  }, [isTeam, teamBonusesEnabled, snippetScoreSnapshotsRef]);
+  }, [isTeam, teamBonusesEnabled, snippetScoreSnapshotsRef, playersRef]);
 
   // ── Feature #18: Compute MVP (delegates to pure function) ──
   const computeMVPHook = useCallback(() => {
     if (!isTeam || !teamBonusesEnabled) return;
     const mvpId = computeMVPPure(playersRef.current);
     if (mvpId) teamBonusResultRef.current.mvpPlayerId = mvpId;
-  }, [isTeam, teamBonusesEnabled]);
+  }, [isTeam, teamBonusesEnabled, playersRef]);
 
   // ── Reset für die nächste Runde (Next-Round-Flow) ──
   // Resetiert die Team-Bonus-Buchungen und den Comeback-Merker. Der Aufrufer

@@ -74,7 +74,7 @@ export function usePartyDialogHandlers(params: {
     if (screen === 'game') {
       resumeGame();
     }
-  }, [closeDialog, resumeGame, screen]);
+  }, [closeDialog, resumeGame, screen, setPauseInitiator]);
 
   // ── R51/Bug10: Aktiven Queue-Song abschließen (lokal + Server) ──
   // Wird beim ABBRUCH eines Songs aufgerufen: das 'playing'-Item der lokalen
@@ -253,7 +253,7 @@ export function usePartyDialogHandlers(params: {
     resetGame();
     setGameMode('standard');
     setScreen('party');
-  }, [closeDialog, screen, isTournamentMatch, isPartyActiveDirect, party, party.selectedGameMode, gameState.gameMode, resetGame, setScreen, setGameMode, completeActiveQueueItems]);
+  }, [closeDialog, screen, isTournamentMatch, isPartyActiveDirect, party, gameState.gameMode, resetGame, setScreen, setGameMode, completeActiveQueueItems]);
 
   const handleTournamentRepeat = useCallback(() => {
     closeDialog();
@@ -278,7 +278,7 @@ export function usePartyDialogHandlers(params: {
     closeDialog();
     // Show overlay instead of auto-determining winner
     setShowTournamentWinnerOverlay(true);
-  }, [closeDialog]);
+  }, [closeDialog, setShowTournamentWinnerOverlay]);
 
   const handleTournamentPickWinner = useCallback((winnerId: string) => {
     if (!party.currentTournamentMatch || !party.tournamentBracket) return;
@@ -299,11 +299,11 @@ export function usePartyDialogHandlers(params: {
     setShowTournamentWinnerOverlay(false);
     resetGame();
     setScreen('tournament-game');
-  }, [party, resetGame, setScreen]);
+  }, [party, resetGame, setScreen, setShowTournamentWinnerOverlay]);
 
   const handleTournamentCancelWinner = useCallback(() => {
     setShowTournamentWinnerOverlay(false);
-  }, []);
+  }, [setShowTournamentWinnerOverlay]);
 
   const handlePartyModeEnd = useCallback(() => {
     closeDialog();

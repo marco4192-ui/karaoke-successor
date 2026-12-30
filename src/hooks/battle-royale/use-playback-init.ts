@@ -133,8 +133,14 @@ export function useBattleRoyalePlaybackInit({
       return () => {
         cancelled = true;
         multiPitch.stop();
-        if (gameLoopRef.current) {
-          cancelAnimationFrame(gameLoopRef.current);
+        // LIVE-RAF-Handle: einmalig im Cleanup lesen und canceln. Der Read
+        // ist bewusst (Zähler/Handle, kein DOM-Ref) — die „copy to a
+        // variable"-Empfehlung greift nicht, der Cleanup SOLL den aktuellen
+        // Stand sehen.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        const loopId = gameLoopRef.current;
+        if (loopId) {
+          cancelAnimationFrame(loopId);
         }
       };
     }

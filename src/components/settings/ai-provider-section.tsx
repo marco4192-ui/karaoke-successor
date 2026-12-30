@@ -44,11 +44,14 @@ export function AiProviderSection() {
   const [probe, setProbe] = useState<ProbeResult>(null);
   const [message, setMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      const res = await fetch('/api/ai-provider');
-      const data = await res.json();
-      if (data.success && data.config) {
+  // Load config once on mount. Alle setStates laufen ausschließlich in den
+  // Async-Callbacks (.then/.finally) — kein synchroner setState im Effect-Body.
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/ai-provider')
+      .then(res => res.json())
+      .then(data => {
+        if (cancelled || !data.success || !data.config) return;
         setConfig({
           provider: data.config.provider === 'openai' ? 'openai' : 'zai',
           baseUrl: data.config.baseUrl ?? '',
@@ -57,15 +60,11 @@ export function AiProviderSection() {
           hasApiKey: !!data.config.hasApiKey,
         });
         setProbe(data.probe ?? null);
-      }
-    } catch {
-      /* offline — keep defaults */
-    } finally {
-      setLoading(false);
-    }
+      })
+      .catch(() => { /* offline — keep defaults */ })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, []);
-
-  useEffect(() => { load(); }, [load]);
 
   const handleSave = useCallback(async (test: boolean) => {
     setSaving(true);

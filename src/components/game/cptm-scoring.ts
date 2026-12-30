@@ -256,7 +256,7 @@ export function useCptmScoring(params: CptmScoringParams): { notePerformance: Cp
     if (samples.length > MAX_VISUAL_SAMPLES_PER_NOTE) {
       samples.splice(0, samples.length - MAX_VISUAL_SAMPLES_PER_NOTE);
     }
-  }, [notesSource, difficulty, playersRef, getEffectiveCachedPitch, findActiveNoteFast]);
+  }, [difficulty, playersRef, getEffectiveCachedPitch, findActiveNoteFast]);
 
   // Read currentTime from a ref inside the callback to avoid recreating
   // the RAF loop ~40 times/sec (currentTime changes every frame).
@@ -376,7 +376,7 @@ export function useCptmScoring(params: CptmScoringParams): { notePerformance: Cp
 
     playersRef.current[idx] = { ...p };
     forceRender();
-  }, [notesSource, difficulty, forceRender, playersRef, getEffectiveCachedPitch, findActiveNoteFast]);
+  }, [difficulty, forceRender, playersRef, getEffectiveCachedPitch, findActiveNoteFast]);
 
   useEffect(() => {
     if (phase !== 'playing' || !isPlaying) return;

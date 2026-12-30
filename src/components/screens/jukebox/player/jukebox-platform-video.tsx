@@ -12,7 +12,7 @@ import { MANUAL_START_PLATFORMS, type VideoPlatform } from '@/lib/url-utils';
 import { useTranslation } from '@/lib/i18n/translations';
 import type { Song } from '@/types/game';
 import type { UseJukeboxReturn } from '../jukebox-types';
-import { getSongPlatformVideo, isVideoBreak } from '../video-break';
+import { isVideoBreak } from '../video-break';
 
 // ==================== PLATFORM VIDEO DISPATCH ====================
 
@@ -91,10 +91,19 @@ export function JukeboxPlatformVideo({
   // (Re-)arm the assist/bookkeeping per player instance. Song URL changes
   // remount the whole component (SongDisplay key); restartKey bumps remount
   // only the player element below.
-  useEffect(() => {
+  // State-Resets laufen als Render-Phase-Anpassung (offizielles Muster statt
+  // synchronem setState im Effekt — kein Kaskaden-Render, kein Stale-Flash).
+  const rearmKey = `${platform}|${url}|${restartKey}|${song.id}`;
+  // null-Sentinel: der Arm-Block greift AUCH beim ersten Render (Bilibili-
+  // Assist-Fenster startet ab Mount, wie zuvor im Effekt).
+  const [armedKey, setArmedKey] = useState<string | null>(null);
+  if (armedKey !== rearmKey) {
+    setArmedKey(rearmKey);
     setTicksSeen(false);
     setAssistDue(false);
     setBilibiliAssist(platform === 'bilibili');
+  }
+  useEffect(() => {
     mountedAtRef.current = Date.now();
     activityRef.current = { ready: false, tick: false, ad: false, error: false, duration: false };
     if (platform !== 'bilibili') return;
@@ -124,11 +133,14 @@ export function JukeboxPlatformVideo({
   // Auto-skip broken videos: a jukebox must keep running — after a player
   // error (embed-disabled, deleted, geo-blocked…) advance to the next item.
   // jRef/songIdRef keep the LATEST state so a stale timeout never skips a song
-  // the user selected in the meantime.
+  // the user selected in the meantime. Latest-Ref-Muster: Sync NACH dem Render;
+  // gelesen wird nur im 3,5-s-Timeout des Error-Handlers.
   const jRef = useRef(j);
-  jRef.current = j;
   const songIdRef = useRef(song.id);
-  songIdRef.current = song.id;
+  useEffect(() => {
+    jRef.current = j;
+    songIdRef.current = song.id;
+  }, [j, song.id]);
   const skipScheduledRef = useRef(false);
   const handleError = useCallback(() => {
     if (skipScheduledRef.current) return;

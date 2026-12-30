@@ -61,7 +61,7 @@ export function usePtmSeriesNav({
     lastIsSongPlayingRef.current = false;
     const targetScreen = getTargetScreen(isMedleyMode);
     setTimeout(() => onNavigate?.(targetScreen), 0);
-  }, [ptmSongSelection, isMedleyMode, setPassTheMicPlayers, setPassTheMicSong, setPassTheMicSegments, setGameMode, onNavigate, setIsSongPlaying, stop, lastIsSongPlayingRef, getTargetScreen]);
+  }, [isMedleyMode, setPassTheMicPlayers, setPassTheMicSong, setPassTheMicSegments, setGameMode, onNavigate, setIsSongPlaying, stop, lastIsSongPlayingRef, getTargetScreen, playersRef]);
 
   // ── End series completely: clean up ──
   const handleEndSeriesComplete = useCallback(() => {
@@ -93,7 +93,7 @@ export function usePtmSeriesNav({
     lastIsSongPlayingRef.current = false;
     const targetScreen = getTargetScreen(false);
     setTimeout(() => onNavigate?.(targetScreen), 0);
-  }, [ptmSongSelection, setPassTheMicPlayers, setPassTheMicSeriesHistory, setPassTheMicSegments, setGameMode, onNavigate, setIsSongPlaying, stop, lastIsSongPlayingRef, getTargetScreen]);
+  }, [setPassTheMicPlayers, setPassTheMicSeriesHistory, setPassTheMicSegments, setGameMode, onNavigate, setIsSongPlaying, stop, lastIsSongPlayingRef, getTargetScreen, playersRef]);
 
   return { handleContinue, handleEndSeriesComplete, handleContinueWithPlayers };
 }

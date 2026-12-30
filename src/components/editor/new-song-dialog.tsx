@@ -176,7 +176,7 @@ export function NewSongDialog({ onSave, onCancel }: NewSongDialogProps) {
     };
 
     return song;
-  }, [title, artist, bpm, gap, genre, language, edition, audioPath, videoPath, coverPath, backgroundPath, backgroundUrl, videoUrl, detectedDurationMs, lyricsText]);
+  }, [title, artist, bpm, gap, genre, language, edition, audioPath, videoPath, coverPath, backgroundPath, backgroundUrl, videoUrl, detectedDurationMs, lyricsText, t]);
 
   // Handle save
   const handleSave = useCallback(async () => {
@@ -230,7 +230,7 @@ export function NewSongDialog({ onSave, onCancel }: NewSongDialogProps) {
     } finally {
       setIsSaving(false);
     }
-  }, [generateSong, onSave]);
+  }, [generateSong, onSave, t]);
 
   // Handle BPM detection
   const handleDetectBpm = useCallback(() => {
@@ -277,7 +277,7 @@ export function NewSongDialog({ onSave, onCancel }: NewSongDialogProps) {
       };
       input.click();
     }
-  }, []);
+  }, [t]);
 
   const isValid = title.trim().length > 0 && artist.trim().length > 0;
   const isDetectingBpm = bpmStatus === 'loading' || bpmStatus === 'analyzing';

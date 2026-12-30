@@ -581,7 +581,7 @@ export function usePtmGameLogic({
         setPhase('song-results');
       }
     }
-  }, [phase, isPlaying, currentTime, currentSegment, currentSegmentIndex, initialSegments, showTransitionText, recordRound]);
+  }, [phase, isPlaying, currentTime, currentSegment, currentSegmentIndex, initialSegments, showTransitionText, recordRound, isMedleyMode, medleyClockArmedRef, setPhase]);
 
   // ── Random switch (rare mid-segment, no phase change) ──
   useEffect(() => {
@@ -663,7 +663,7 @@ export function usePtmGameLogic({
   // ── End series ──
   const handleEndSeries = useCallback(() => {
     setPhase('series-results');
-  }, []);
+  }, [setPhase]);
 
   // ── Start game (countdown → playing) ──
   const startGame = async () => {
@@ -850,7 +850,7 @@ export function usePtmGameLogic({
     setIsPlaying(false);
     recordRound();
     setPhase('song-results');
-  }, [recordRound, audioRef, videoRef]);
+  }, [recordRound, audioRef, videoRef, setPhase]);
 
   // ── Shared handler for audio/video end ──
   // MEDLEY-AWARE (user report: only 2-3 of 10 snippets played, only 3 of 6
@@ -891,6 +891,10 @@ export function usePtmGameLogic({
     setIsPlaying(false);
     recordRound();
     setPhase('song-results');
+  // setPhase ist ein stabiler useCallback-Wrapper (identitätskonstant) und
+  // bewusst NICHT im Array: Seine Nennung lässt den React Compiler die
+  // Memoization dieses Callbacks nicht erhalten (preserve-manual-memoization).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, recordRound, isMedleyMode, currentSegmentIndex, initialSegments.length, setCurrentPlayerIndex, forceRender]);
 
   // ── Decorative background-video end (GameBackground onVideoEnded) ──

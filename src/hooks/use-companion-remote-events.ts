@@ -89,12 +89,12 @@ export function useCompanionRemoteEvents({
         setScreen('online');
         return;
       }
-      party.setSelectedGameMode(mode);
+      usePartyStore.getState().setSelectedGameMode(mode);
       setScreen('party-setup');
     };
     window.addEventListener('remote-party-mode', handleRemotePartyMode);
     return () => window.removeEventListener('remote-party-mode', handleRemotePartyMode);
-  }, [party, setScreen]);
+  }, [setScreen]);
 
   // ── Handle remote party-difficulty events from companion ──
   useEffect(() => {
@@ -148,7 +148,7 @@ export function useCompanionRemoteEvents({
       const { fromName } = (e as CustomEvent).detail || {};
       pauseGame();
       setPauseInitiator(fromName || 'Companion');
-      party.setPauseDialogAction('song-pause');
+      usePartyStore.getState().setPauseDialogAction('song-pause');
       // Notify Socket.IO to push pause state to companions
       window.dispatchEvent(new CustomEvent('pause-state-change', {
         detail: { isPaused: true, pauseInitiator: fromName || 'Companion' },
@@ -159,14 +159,14 @@ export function useCompanionRemoteEvents({
     };
     window.addEventListener('remote-companion-pause', handleCompanionPause);
     return () => window.removeEventListener('remote-companion-pause', handleCompanionPause);
-  }, [pauseGame, party.setPauseDialogAction]);
+  }, [pauseGame, setPauseInitiator]);
 
   // ── Handle companion resume: dismiss desktop pause dialog and resume game ──
   useEffect(() => {
     const handleCompanionResume = () => {
       resumeGame();
       setPauseInitiator(null);
-      party.setPauseDialogAction(null);
+      usePartyStore.getState().setPauseDialogAction(null);
       // Notify Socket.IO to push resume state to companions
       window.dispatchEvent(new CustomEvent('pause-state-change', {
         detail: { isPaused: false, pauseInitiator: null },
@@ -177,7 +177,7 @@ export function useCompanionRemoteEvents({
     };
     window.addEventListener('remote-companion-resume', handleCompanionResume);
     return () => window.removeEventListener('remote-companion-resume', handleCompanionResume);
-  }, [resumeGame, party.setPauseDialogAction]);
+  }, [resumeGame, setPauseInitiator]);
 
   // ── Handle companion-triggered leave dialog (sync with desktop) ──
   useEffect(() => {
@@ -187,7 +187,7 @@ export function useCompanionRemoteEvents({
       // Bug 12: DIRECT party-active check — the navigation flag can be
       // latched false while a party game still runs.
       if (!isPartyActiveDirect) return;
-      party.setPauseDialogAction('party-leave');
+      usePartyStore.getState().setPauseDialogAction('party-leave');
       // Notify Socket.IO to push party-leave to companions
       window.dispatchEvent(new CustomEvent('party-leave-change', {
         detail: { show: true },
@@ -198,7 +198,7 @@ export function useCompanionRemoteEvents({
     };
     window.addEventListener('remote-party-show-leave', handleShowLeave);
     return () => window.removeEventListener('remote-party-show-leave', handleShowLeave);
-  }, [party.setPauseDialogAction, isPartyActiveDirect]);
+  }, [isPartyActiveDirect]);
 
   useEffect(() => {
     const handleLeaveConfirm = () => {
@@ -206,10 +206,10 @@ export function useCompanionRemoteEvents({
       // closeDialog() before resetPartyState(). Without this, if
       // resetPartyState() is blocked by the safety net (medley/CPTM),
       // the desktop overlay would stay open forever.
-      party.setPauseDialogAction(null);
+      usePartyStore.getState().setPauseDialogAction(null);
       // Item 14: force — explicit companion leave confirmation must fully
       // reset the party even when the medley/CPTM safety net would block.
-      party.resetPartyState(true);
+      usePartyStore.getState().resetPartyState(true);
       resetGame();
       setGameMode('standard');
       // User request (exit-prevention overlay): same destination as the
@@ -219,15 +219,15 @@ export function useCompanionRemoteEvents({
     };
     window.addEventListener('remote-party-leave-confirm', handleLeaveConfirm);
     return () => window.removeEventListener('remote-party-leave-confirm', handleLeaveConfirm);
-  }, [party.setPauseDialogAction, party.resetPartyState, resetGame, setScreen, setGameMode]);
+  }, [resetGame, setScreen, setGameMode]);
 
   useEffect(() => {
     const handleLeaveCancel = () => {
-      party.setPauseDialogAction(null);
+      usePartyStore.getState().setPauseDialogAction(null);
     };
     window.addEventListener('remote-party-leave-cancel', handleLeaveCancel);
     return () => window.removeEventListener('remote-party-leave-cancel', handleLeaveCancel);
-  }, [party.setPauseDialogAction]);
+  }, []);
 
   // ── Handle companion "Song beenden" (R37) ──
   // companion_end_early now means EXACTLY what its label says: end the
@@ -246,12 +246,12 @@ export function useCompanionRemoteEvents({
       // lives inside the pause overlay) so the following phase change does
       // not leave a stale 'song-pause' on screen. The mode hooks' latch
       // guards (wasPausedRef) ensure no auto-resume fires for the ended song.
-      party.setPauseDialogAction(null);
+      usePartyStore.getState().setPauseDialogAction(null);
       window.dispatchEvent(new CustomEvent('karaoke-end-song', { detail: {} }));
     };
     window.addEventListener('remote-companion-end-early', handleCompanionEndEarly);
     return () => window.removeEventListener('remote-companion-end-early', handleCompanionEndEarly);
-  }, [isPartyActiveDirect, party.setPauseDialogAction]);
+  }, [isPartyActiveDirect]);
 
   // ── Handle toggle-fullscreen event from remote control ──
   useEffect(() => {
@@ -279,6 +279,9 @@ export function useCompanionRemoteEvents({
     const handleRemotePartySelectSong = async (e: Event) => {
       const { songId } = (e as CustomEvent).detail || {};
       if (!songId) return;
+      // Frischer Store-Snapshot pro Event (zustand getState) — kein Stale
+      // Closure, keine Deps-Churn, identisch zum Pattern im Vote-Handler.
+      const party = usePartyStore.getState();
       const allSongs = getAllSongs();
       const song = allSongs.find(s => s.id === songId);
       if (!song) {
@@ -358,6 +361,10 @@ export function useCompanionRemoteEvents({
     const handleRemotePartyVote = async (e: Event) => {
       const { songId } = (e as CustomEvent).detail || {};
       if (!songId) return;
+      // Frischer Store-Snapshot pro Event (zustand getState) — kein Stale
+      // Closure, keine Deps-Churn (davor: `party` in den Deps = Re-Registrierung
+      // bei JEDER Store-Änderung, ~40/s während Spielen).
+      const party = usePartyStore.getState();
       // Find the song in the voting songs list
       const selectedSong = party.votingSongs.find(s => s.id === songId);
       if (!selectedSong) return;
@@ -444,7 +451,7 @@ export function useCompanionRemoteEvents({
     };
     window.addEventListener('remote-party-vote', handleRemotePartyVote);
     return () => window.removeEventListener('remote-party-vote', handleRemotePartyVote);
-  }, [resetGame, setGameMode, setSong, setScreen, party, t]);
+  }, [resetGame, setGameMode, setSong, setScreen, setDifficulty, t]);
 
   // ── R51/Bug13: CPTM Starting-Screen — Teilnehmer-Bestätigungen sammeln ──
   // Jeder Companion-Spieler bestätigt per Start-Button
@@ -518,7 +525,7 @@ export function useCompanionRemoteEvents({
     };
     window.addEventListener('remote-play-queue', handleRemotePlayQueue);
     return () => window.removeEventListener('remote-play-queue', handleRemotePlayQueue);
-  }, [navigateWithGuard]);
+  }, [navigateWithGuard, setAutoPlayNext]);
 
 }
 

@@ -93,7 +93,7 @@ export function TournamentBracketView({ bracket, currentMatch, onPlayMatch, onMa
       const placements = getPlayerPlacements(bracket);
       addToHallOfFame(bracket, placements);
     }
-  }, [bracket.status, bracket.champion]);
+  }, [bracket, bracket.status, bracket.champion]);
 
   return (
     <div className="max-w-full mx-auto px-4 h-[calc(100vh-5rem)] overflow-hidden flex flex-col">
@@ -288,7 +288,7 @@ function DoubleEliminationBracketView({
       if (isInLosersBracket(p, bracket)) ids.add(p.id);
     }
     return ids;
-  }, [bracket.players, bracket.settings.tournamentType]);
+  }, [bracket]);
 
   const wbRounds = bracket.totalRounds;
   const lbTotalRounds = bracket.losersTotalRounds;

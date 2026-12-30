@@ -39,6 +39,10 @@ export function Top3Box({ slotIndex, slotType, typeDef, selectedDifficulty, top3
   // Local: today's best attempts for this stage + difficulty (synchronous).
   const localTop3Rows = useMemo(
     () => getDailySlotTopScores(slotIndex, slotType, selectedDifficulty, 3),
+    // top3ReloadKey ist ein bewusster Cache-Buster: Die Eltern-Komponente
+    // bump't ihn nach einem neuen Tages-Score, damit der localStorage-Read
+    // frisch läuft (localStorage ist nicht reaktiv).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [slotIndex, slotType, selectedDifficulty, top3ReloadKey],
   );
   // Online: today's cached board filtered to this stage + difficulty

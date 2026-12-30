@@ -217,11 +217,15 @@ export function useMicVoiceVote({ maxOptions, onCast, shouldSkip }: UseMicVoiceV
   const [results, setResults] = useState<MicVoiceVoteResult[]>([]);
 
   const onCastRef = useRef(onCast);
-  onCastRef.current = onCast;
   const shouldSkipRef = useRef(shouldSkip);
-  shouldSkipRef.current = shouldSkip;
   const tRef = useRef(t);
-  tRef.current = t;
+  // Latest-Value-Refs: nach dem Render synchronisieren — die laufende Session
+  // liest sie asynchron (an jeder await-Grenze), ohne den Callback neu zu bauen.
+  useEffect(() => {
+    onCastRef.current = onCast;
+    shouldSkipRef.current = shouldSkip;
+    tRef.current = t;
+  }, [onCast, shouldSkip, t]);
 
   /** Session token — every await boundary re-checks it (cancel = token++). */
   const sessionRef = useRef(0);
@@ -240,6 +244,10 @@ export function useMicVoiceVote({ maxOptions, onCast, shouldSkip }: UseMicVoiceV
   // Unmount → kill any running session (recorders + captures).
   useEffect(() => {
     return () => {
+      // Cancel-Token wird hier BEWUSST im Cleanup inkrementiert: jede laufende
+      // Session soll durch den Token-Wechsel sterben. sessionRef ist ein
+      // Zähler, kein DOM-Ref — die Warnung („copy to a variable“) greift nicht.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
       sessionRef.current++;
       abortHard();
     };

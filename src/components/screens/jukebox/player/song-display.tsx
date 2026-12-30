@@ -14,7 +14,11 @@ import { VideoOverlay } from './video-overlay';
 /** #6 FIX: Extracted IIFE into proper component */
 export function SongDisplay({ j, videoRef, audioRef }: { j: UseJukeboxReturn; videoRef: React.RefObject<HTMLVideoElement | null>; audioRef: React.RefObject<HTMLAudioElement | null> }) {
   const { t } = useTranslation();
-  const song = j.currentSong!;
+  // Wird ausschließlich aus der Nicht-Null-Branch gerendert
+  // ({!j.currentSong ? … : <SongDisplay/>}, jukebox-player-view) — der Guard
+  // hier hält den Typ ohne Non-Null-Assertion kompakt.
+  const song = j.currentSong;
+  if (!song) return null;
 
   // Unified platform dispatch: ANY streaming-platform video URL (video break
   // OR karaoke song with #VIDEO) renders the matching platform player.

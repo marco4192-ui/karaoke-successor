@@ -189,7 +189,7 @@ export function usePtmScoring({
       clarity: 0.5,
       volume: pitch?.volume ?? 0,
     };
-  }, [difficulty]);
+  }, [difficulty, pitchSourceRef]);
 
   // R136: mirror sync after commit (react-hooks/refs) — reader is
   // getEffectivePitch (event-time). Keeps the R44 stable-callback design
@@ -375,7 +375,7 @@ export function usePtmScoring({
     if (samples.length > MAX_VISUAL_SAMPLES_PER_NOTE) {
       samples.splice(0, samples.length - MAX_VISUAL_SAMPLES_PER_NOTE);
     }
-  }, [notesSource, difficulty, playersRef, getEffectivePitch, findActiveNoteFast]);
+  }, [difficulty, playersRef, getEffectivePitch, findActiveNoteFast]);
 
   const scoreCurrentPlayer = useCallback(() => {
     const time = currentTimeRef.current;
@@ -426,7 +426,7 @@ export function usePtmScoring({
 
     playersRef.current[idx] = scored;
     forceRender();
-  }, [notesSource, difficulty, forceRender, playersRef, getEffectivePitch, findActiveNoteFast]);
+  }, [difficulty, forceRender, playersRef, getEffectivePitch, findActiveNoteFast]);
 
   // ── Game loop: score during playing (visual sampling every frame) ──
   useEffect(() => {

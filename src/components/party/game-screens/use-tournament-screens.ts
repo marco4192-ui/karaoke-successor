@@ -110,8 +110,8 @@ export function useTournamentScreens(
     }
 
     // Store the match and pre-selected song in party store
-    party.setCurrentTournamentMatch(match);
-    if (preSelectedSong) party.setTournamentVotedSong(preSelectedSong);
+    usePartyStore.getState().setCurrentTournamentMatch(match);
+    if (preSelectedSong) usePartyStore.getState().setTournamentVotedSong(preSelectedSong);
 
     // Show the tournament starting screen (players, mic assignment, song)
     setMicOverlay({
@@ -121,7 +121,7 @@ export function useTournamentScreens(
       p2Mic,
       votedSong: preSelectedSong ?? null,
     });
-  }, [party.setCurrentTournamentMatch, party.setTournamentVotedSong, t]);
+  }, [t]);
 
   // ── Start (or vote-for) a tournament duel ──
   // Shared by the desktop bracket view (card click / next-match button) and

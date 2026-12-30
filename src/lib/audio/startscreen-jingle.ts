@@ -57,7 +57,6 @@ const SPB = 60 / BPM;          // Sekunden pro Beat ≈ 0.5085
 const BAR = 4 * SPB;           // ein Takt ≈ 2.034 s
 const INTRO_BARS = 3;          // T1 Pad+Run · T2 Fanfare · T3 Riser+Countdown
 const LOOP_BARS = 8;           // 2 × (F · Dm · Bb · C)
-const LOOP_BEATS = LOOP_BARS * 4;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Event-Typen des Sequencers
@@ -241,7 +240,8 @@ class StartscreenJingle {
     if (typeof window === 'undefined') return false;
 
     if (!this.ctx) this.buildGraph();
-    const ctx = this.ctx!;
+    const ctx = this.ctx;
+    if (!ctx) return false;
     if (ctx.state !== 'running') {
       // Autoplay blockt (noch) — resume anstoßen. Löst die Gesture das
       // Promise (z. B. der erste Klick), startet play() automatisch erneut;
@@ -258,7 +258,9 @@ class StartscreenJingle {
     this.loopOrigin = now + INTRO_BARS * BAR;
 
     // Sanfter Fade-In, damit der Drop bei Beat 12 umso mehr trägt
-    const g = this.master!.gain;
+    const master = this.master;
+    if (!master) return false;
+    const g = master.gain;
     g.cancelScheduledValues(ctx.currentTime);
     g.setValueAtTime(0.0001, ctx.currentTime);
     g.exponentialRampToValueAtTime(0.92, ctx.currentTime + 0.5);
@@ -381,9 +383,21 @@ class StartscreenJingle {
     try { node.start(at); node.stop(stopAt); } catch { /* noop */ }
   }
 
+  // ── Graph-Zugriff für die Voice-Methoden: baut bei Bedarf und liefert das
+  // Knoten-Bundle — oder null, wenn kein AudioContext verfügbar ist (die
+  // Stimme fällt dann einfach aus; render() guardet ohnehin). Ersetzt die
+  // früheren Non-Null-Assertions (this.ctx! / this.master!). ──
+  private voiceGraph(): { ctx: AudioContext; master: GainNode; reverbWet: GainNode } | null {
+    if (!this.ctx) this.buildGraph();
+    const { ctx, master, reverbWet } = this;
+    return ctx && master && reverbWet ? { ctx, master, reverbWet } : null;
+  }
+
   // Kick: Sine 160→45 Hz + Click
   private vKick(at: number, vel: number): void {
-    const ctx = this.ctx!;
+    const graph = this.voiceGraph();
+    if (!graph) return;
+    const { ctx, master } = graph;
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = 'sine';
@@ -392,13 +406,15 @@ class StartscreenJingle {
     g.gain.setValueAtTime(0, at);
     g.gain.linearRampToValueAtTime(vel, at + 0.004);
     g.gain.exponentialRampToValueAtTime(0.001, at + 0.22);
-    osc.connect(g).connect(this.master!);
+    osc.connect(g).connect(master);
     this.track(osc, at, at + 0.25);
   }
 
   // Clap: 3 Bandpass-Noise-Bursts (Flam) + Body
   private vClap(at: number, vel: number): void {
-    const ctx = this.ctx!;
+    const graph = this.voiceGraph();
+    if (!graph) return;
+    const { ctx, master, reverbWet } = graph;
     const dur = 0.3;
     const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * dur), ctx.sampleRate);
     const data = buf.getChannelData(0);
@@ -417,14 +433,16 @@ class StartscreenJingle {
     // Rest ausklingen
     g.gain.setValueAtTime(vel * 0.35, at + 0.05);
     g.gain.exponentialRampToValueAtTime(0.001, at + 0.18);
-    src.connect(bp).connect(g).connect(this.master!);
-    g.connect(this.reverbWet!);
+    src.connect(bp).connect(g).connect(master);
+    g.connect(reverbWet);
     this.track(src, at, at + dur);
   }
 
   // HiHat: Hochpass-Noise, closed kurz / open mit Decay
   private vHat(at: number, open: boolean, vel: number): void {
-    const ctx = this.ctx!;
+    const graph = this.voiceGraph();
+    if (!graph) return;
+    const { ctx, master } = graph;
     const dur = open ? 0.4 : 0.06;
     const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * dur), ctx.sampleRate);
     const data = buf.getChannelData(0);
@@ -437,13 +455,15 @@ class StartscreenJingle {
     g.gain.setValueAtTime(0, at);
     g.gain.linearRampToValueAtTime(vel, at + 0.002);
     g.gain.exponentialRampToValueAtTime(0.001, at + (open ? 0.32 : 0.05));
-    src.connect(hp).connect(g).connect(this.master!);
+    src.connect(hp).connect(g).connect(master);
     this.track(src, at, at + dur);
   }
 
   // Bass: Saw + Sub-Sine, LP-Envelope
   private vBass(at: number, f: number, d: number, vel: number): void {
-    const ctx = this.ctx!;
+    const graph = this.voiceGraph();
+    if (!graph) return;
+    const { ctx, master } = graph;
     const saw = ctx.createOscillator();
     saw.type = 'sawtooth'; saw.frequency.value = f;
     const sub = ctx.createOscillator();
@@ -460,14 +480,16 @@ class StartscreenJingle {
     g.gain.exponentialRampToValueAtTime(0.001, at + d + 0.04);
     const subG = ctx.createGain(); subG.gain.value = 0.6;
     saw.connect(lp); sub.connect(subG).connect(lp);
-    lp.connect(g).connect(this.master!);
+    lp.connect(g).connect(master);
     this.track(saw, at, at + d + 0.08);
     this.track(sub, at, at + d + 0.08);
   }
 
   // Pad-Stab: 2 detunte Saws + Quinte, LP 1.8 kHz, kurze Hüllkurve (Pump)
   private vStab(at: number, fs: number[], d: number, vel: number): void {
-    const ctx = this.ctx!;
+    const graph = this.voiceGraph();
+    if (!graph) return;
+    const { ctx, master, reverbWet } = graph;
     const g = ctx.createGain();
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
@@ -488,13 +510,15 @@ class StartscreenJingle {
     g.gain.setValueAtTime(0, at);
     g.gain.linearRampToValueAtTime(vel * 0.16, at + 0.012); // 8 Stimmen → insgesamt moderat
     g.gain.exponentialRampToValueAtTime(0.001, at + d);
-    lp.connect(hpf).connect(g).connect(this.master!);
-    g.connect(this.reverbWet!);
+    lp.connect(hpf).connect(g).connect(master);
+    g.connect(reverbWet);
   }
 
   // Lead: Pulse-Mix (Saw+Triangle) + Vibrato ab +120 ms
   private vLead(at: number, f: number, d: number, vel: number): void {
-    const ctx = this.ctx!;
+    const graph = this.voiceGraph();
+    if (!graph) return;
+    const { ctx, master } = graph;
     const g = ctx.createGain();
     const saw = ctx.createOscillator();
     saw.type = 'sawtooth'; saw.frequency.value = f;
@@ -517,7 +541,7 @@ class StartscreenJingle {
 
     saw.connect(g);
     tri.connect(triG).connect(g);
-    g.connect(this.master!);
+    g.connect(master);
     if (this.leadSend) g.connect(this.leadSend);
 
     const end = at + d + 0.12;
@@ -528,7 +552,9 @@ class StartscreenJingle {
 
   // Ping: reiner Sinus-Glitzer (nur Delay + Reverb)
   private vPing(at: number, f: number, vel: number): void {
-    const ctx = this.ctx!;
+    const graph = this.voiceGraph();
+    if (!graph) return;
+    const { ctx, reverbWet } = graph;
     const o = ctx.createOscillator();
     o.type = 'sine'; o.frequency.value = f;
     const g = ctx.createGain();
@@ -536,7 +562,7 @@ class StartscreenJingle {
     g.gain.linearRampToValueAtTime(vel * 0.2, at + 0.006);
     g.gain.exponentialRampToValueAtTime(0.001, at + 0.5);
     o.connect(g);
-    g.connect(this.reverbWet!);
+    g.connect(reverbWet);
     if (this.leadSend) g.connect(this.leadSend);
     this.track(o, at, at + 0.6);
   }
@@ -552,7 +578,9 @@ class StartscreenJingle {
 
   // Riser: Bandpass-Noise mit steigender Frequenz + Lautstärke
   private vRiser(at: number, d: number): void {
-    const ctx = this.ctx!;
+    const graph = this.voiceGraph();
+    if (!graph) return;
+    const { ctx, master, reverbWet } = graph;
     const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * d), ctx.sampleRate);
     const data = buf.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -566,8 +594,8 @@ class StartscreenJingle {
     g.gain.setValueAtTime(0.0001, at);
     g.gain.exponentialRampToValueAtTime(0.5, at + d * 0.92);
     g.gain.exponentialRampToValueAtTime(0.001, at + d);
-    src.connect(bp).connect(g).connect(this.master!);
-    g.connect(this.reverbWet!);
+    src.connect(bp).connect(g).connect(master);
+    g.connect(reverbWet);
     this.track(src, at, at + d + 0.05);
   }
 
@@ -638,7 +666,8 @@ let instance: StartscreenJingle | null = null;
 export function getStartscreenJingle(): StartscreenJingle {
   if (typeof window !== 'undefined') {
     const w = window as unknown as { [globalKey]?: StartscreenJingle };
-    if (w[globalKey]) return w[globalKey]!;
+    const existing = w[globalKey];
+    if (existing) return existing;
     instance = instance ?? new StartscreenJingle();
     w[globalKey] = instance;
     return instance;

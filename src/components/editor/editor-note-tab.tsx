@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
@@ -38,10 +38,14 @@ export function EditorNoteTab({ selectedNote, onUpdateSelectedNote, onCommitHist
 
   // Local draft for the lyric input — commits on blur/Enter, live-updates while typing
   const [lyricDraft, setLyricDraft] = useState(selectedNote.lyric);
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- sync draft when the selected note changes
-  useEffect(() => {
+  // Draft zurücksetzen, wenn sich die Note ODER deren Lyric extern ändert
+  // (Auswahlwechsel, Undo, Drag) — Render-Phase-Anpassung statt Effekt
+  // (offizielles React-Muster „adjust state when a prop changes").
+  const [draftSync, setDraftSync] = useState({ id: selectedNote.id, lyric: selectedNote.lyric });
+  if (draftSync.id !== selectedNote.id || draftSync.lyric !== selectedNote.lyric) {
+    setDraftSync({ id: selectedNote.id, lyric: selectedNote.lyric });
     setLyricDraft(selectedNote.lyric);
-  }, [selectedNote.id, selectedNote.lyric]);
+  }
 
   const commitLyric = useCallback(() => {
     if (lyricDraft !== selectedNote.lyric) {

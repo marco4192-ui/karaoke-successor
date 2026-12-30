@@ -71,7 +71,11 @@ export function JukeboxPlaylistBrowser({
 
   const playlists = useMemo(
     () => getPlaylists().filter(p => !p.isSystem),
-    [open, playlistTick], // refresh on every dialog open AND on live changes
+    // open + playlistTick sind bewusste Cache-Buster: Neu laden bei jedem
+    // Dialog-Öffnen UND bei Live-Änderungen (Event/Storage-Listener oben
+    // bump't playlistTick; localStorage ist nicht reaktiv).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [open, playlistTick],
   );
 
   const songById = useMemo(() => {

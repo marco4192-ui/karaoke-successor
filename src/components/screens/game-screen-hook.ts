@@ -769,7 +769,7 @@ export function useGameScreenLogic({ onEnd, onBack }: GameScreenProps): GameScre
         clearVocalRemoval(el);
       }
     };
-  }, [songLoudnessId, songLoudnessUrl, audioRef]);
+  }, [songLoudnessId, songLoudnessUrl, audioRef, effectiveSong, songLoudnessKind]);
 
   // Apply master volume (+ loudness normalization) to audio/video elements.
   // songLoudnessId is a dependency so a freshly created <audio> element (new
@@ -808,6 +808,10 @@ export function useGameScreenLogic({ onEnd, onBack }: GameScreenProps): GameScre
     }
     // nativeAudio.setVolume is a stable useCallback; using the object itself as
     // a dep would re-fire this effect on every render.
+    // nativeAudio ist ein Per-Render-Objekt: enabled + setVolume (stabiler
+    // useCallback) decken die tatsächlichen Reads ab — das Basis-Objekt als
+    // Dep würde den Effekt bei jedem Render neu feuern.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [masterVolume, loudnessGainDb, songLoudnessId, midiMusicActive, vocalFilterAmountRef, audioRef, videoRef, nativeAudio.enabled, nativeAudio.setVolume]);
 
   // Auto-fullscreen on game start (uses Tauri native API when available — Escape won't exit)

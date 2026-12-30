@@ -569,7 +569,7 @@ export function PartyGameScreens({ screen, setScreen }: PartyGameScreensProps) {
     setShowTournamentResults(false);
     party.setSelectedGameMode('tournament');
     setScreen('party-setup');
-  }, [party, setScreen]);
+  }, [party, setScreen, setShowTournamentResults]);
 
   // ── Companion "New Tournament" trigger (Item 11, optional mirror action) ──
   // The companion champion view sends `party_new_tournament`, which arrives

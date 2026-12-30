@@ -24,6 +24,7 @@
 import { useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 import type { PartyStore, PauseDialogAction } from '@/lib/game/party-store';
+import { usePartyStore } from '@/lib/game/party-store';
 
 export function usePauseDialogSync(params: {
   party: PartyStore;
@@ -71,10 +72,13 @@ export function usePauseDialogSync(params: {
   // latched flag) so the dialog can never be dropped while a party game is
   // still genuinely active.
   useEffect(() => {
-    if (!isPartyActiveDirect && party.pauseDialogAction === 'party-leave') {
-      party.setPauseDialogAction(null);
+    // Frischer Store-Snapshot pro Lauf (zustand getState) — das Basis-`party`
+    // als Dep würde den Effekt bei JEDER Store-Änderung re-triggern.
+    const partyNow = usePartyStore.getState();
+    if (!isPartyActiveDirect && partyNow.pauseDialogAction === 'party-leave') {
+      partyNow.setPauseDialogAction(null);
     }
-  }, [isPartyActiveDirect, party.pauseDialogAction, party.setPauseDialogAction]);
+  }, [isPartyActiveDirect]);
 
   return { activeDialog };
 }

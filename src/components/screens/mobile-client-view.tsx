@@ -590,6 +590,10 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
       const interval = setInterval(() => data.loadQueue(), 5000);
       return () => clearInterval(interval);
     }
+  // data ist ein Per-Render-Objekt — die stabilen Loader-Funktionen stehen
+  // als Member-Deps im Array (Basis-Dep würde das 5-s-Intervall bei jedem
+  // Render neu aufziehen).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isConnected, data.loadQueue, data.loadSongs]);
 
   // Auto-Sing: Wenn man aktiver Spieler im aktuellen Spiel ist, Mikrofon automatisch starten
@@ -1036,6 +1040,8 @@ export function MobileClientView({ profileId }: MobileClientViewProps) {
     if (displayScreen === 'highscores') data.loadHighscores();
     else if (displayScreen === 'dailyChallenge') data.loadDailyState();
     else if (displayScreen === 'jukebox') { data.loadJukeboxState(); data.loadJukeboxWishlist(); }
+  // s. oben: data-Member-Deps bewusst ohne Basis-Objekt.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [displayScreen, data.loadHighscores, data.loadDailyState, data.loadJukeboxState, data.loadJukeboxWishlist]);
 
   // ===================== RENDER =====================

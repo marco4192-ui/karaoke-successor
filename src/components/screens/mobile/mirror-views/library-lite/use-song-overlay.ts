@@ -9,7 +9,7 @@
 // einzige Deltas: `gameState.partyGameMode` → Parameter `partyGameMode`
 // (Body + Dep-Array von openOverlayWithPreviewStop).
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { haptic } from './helpers';
 import type { GameMode, MobileSong } from '../../mobile-types';
 
@@ -43,8 +43,13 @@ export function useSongOverlay({
   // ---- Overlay-State ----
   const [overlaySong, setOverlaySong] = useState<MobileSong | null>(null);
   const [ovDifficulty, setOvDifficulty] = useState<'easy' | 'medium' | 'hard'>(difficulty || 'medium');
-  // Sync ovDifficulty when the difficulty prop changes (e.g. from desktop global settings)
-  useEffect(() => { setOvDifficulty(difficulty || 'medium'); }, [difficulty]);
+  // Schwierigkeit synchron halten, wenn sich der difficulty-Prop ändert (z. B.
+  // globale Desktop-Einstellung) — Render-Phase-Anpassung statt Effekt.
+  const [ovDiffSync, setOvDiffSync] = useState(difficulty);
+  if (ovDiffSync !== difficulty) {
+    setOvDiffSync(difficulty);
+    setOvDifficulty(difficulty || 'medium');
+  }
   const [ovPartnerId, setOvPartnerId] = useState<string | null>(null);
   const [ovAdding, setOvAdding] = useState(false);
   const [ovChallengeSent, setOvChallengeSent] = useState(false);

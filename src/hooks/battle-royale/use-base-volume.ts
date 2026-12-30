@@ -68,11 +68,15 @@ export function useBattleRoyaleBaseVolume({ currentSong, mediaLoaded, audioRef, 
       .catch(() => {
         // Never throw — analysis failure means gain 0 (base = master volume).
       });
+    // Element-Capture: zurückgesetzt wird das Element, das DIESE Effect-Instanz
+    // konfiguriert hat (bei Song-Wechsel zeigt ref.current schon auf das neue
+    // Element — das alte würde sonst seinen Boost mitnehmen).
+    const configuredEl = audioRef.current;
     return () => {
       cancelled = true;
       // Song change: reset any boost left on the shared gain node so the
       // previous song's gain cannot leak into the next one.
-      if (audioRef.current) resetSharedGainNode(audioRef.current);
+      if (configuredEl) resetSharedGainNode(configuredEl);
     };
   }, [currentSong?.id, mediaLoaded, audioRef, resolvedAudioUrlRef]);
 
