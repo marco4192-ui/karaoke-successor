@@ -12,6 +12,7 @@ import {
 import { normalizeTxtContent } from '@/lib/utils';
 import { AUDIO_EXTENSIONS, VIDEO_EXTENSIONS, TXT_EXTENSIONS, COVER_EXTENSIONS } from '@/lib/media-extensions';
 import { normalizeFilePath, COVER_PATTERNS } from '@/lib/file-storage-utils';
+import { normalizeVideoUrlInput, detectVideoPlatform, isDirectVideoUrl } from '@/lib/url-utils';
 import type { TauriScannedSong, TauriScanResult } from '@/lib/file-storage-types';
 import { isTauri } from '@/lib/file-storage-utils';
 
@@ -155,7 +156,7 @@ async function processTxtFile(
     if (trimmed.startsWith('#TITLE:')) title = trimmed.substring(7).trim();
     else if (trimmed.startsWith('#ARTIST:')) artist = trimmed.substring(8).trim();
     else if (trimmed.startsWith('#BPM:')) bpm = parseFloat(trimmed.substring(5).replace(',', '.')) || 120;
-    else if (trimmed.startsWith('#GAP:')) gap = parseInt(trimmed.substring(5)) || 0;
+    else if (trimmed.startsWith('#GAP:')) gap = Math.round(parseFloat(trimmed.substring(5).replace(',', '.'))) || 0;
     else if (trimmed.startsWith('#GENRE:')) genre = trimmed.substring(7).trim();
     else if (trimmed.startsWith('#LANGUAGE:')) language = trimmed.substring(10).trim();
     else if (trimmed.startsWith('#YEAR:')) year = parseInt(trimmed.substring(6)) || undefined;
@@ -165,12 +166,19 @@ async function processTxtFile(
     // convention (real video files) and ALSO accepts video URLs, #SOURCE:
     // is the URL convention. Both land in txtVideoFile; http(s) values are
     // later mapped to the URL/videoBackground branch, file names to the
-    // local video file path.
-    else if (trimmed.startsWith('#VIDEO:')) txtVideoFile = trimmed.substring(7).trim();
-    else if (trimmed.startsWith('#SOURCE:')) txtVideoFile = trimmed.substring(8).trim();
+    // local video file path. normalizeVideoUrlInput expands the AllKaraoke
+    // `v=<id>` YouTube shorthand to a full watch URL.
+    else if (trimmed.startsWith('#VIDEO:')) txtVideoFile = normalizeVideoUrlInput(trimmed.substring(7));
+    else if (trimmed.startsWith('#SOURCE:')) txtVideoFile = normalizeVideoUrlInput(trimmed.substring(8));
     else if (trimmed.startsWith('#COVER:')) txtCoverFile = trimmed.substring(7).trim();
     else if (trimmed.startsWith('#BACKGROUND:')) txtBackgroundFile = trimmed.substring(12).trim();
-    else if (trimmed.startsWith('#START:')) start = parseInt(trimmed.substring(7)) || undefined;
+    else if (trimmed.startsWith('#START:')) {
+      // #START is in SECONDS per the official UltraStar format spec (v1,
+      // 3.3.7) — stored internally in milliseconds. It skips the beginning
+      // of the media AND shifts the note timeline (see effectiveGap below).
+      const startSec = parseFloat(trimmed.substring(7).replace(',', '.'));
+      start = isNaN(startSec) ? undefined : Math.round(startSec * 1000);
+    }
     else if (trimmed.startsWith('#END:')) { const v = parseInt(trimmed.substring(5)); end = v > 0 ? v : undefined; }
     else if (trimmed.startsWith('#VIDEOGAP:')) videoGap = parseFloat(trimmed.substring(10).replace(',', '.')) || undefined;
     else if (trimmed.startsWith('#VIDEOSTART:')) videoStart = parseFloat(trimmed.substring(12).replace(',', '.')) || undefined;
@@ -197,11 +205,23 @@ async function processTxtFile(
     return fallbackFile?.path ? normalizeFilePath(fallbackFile.path) : undefined;
   };
 
+  // ── Remote video source classification ──
+  // #VIDEO/#SOURCE may carry a STREAMING PLATFORM URL (YouTube, …, incl.
+  // the expanded AllKaraoke `v=<id>` shorthand) or a DIRECT video file URL.
+  // Both play WITHOUT any local media file — the streaming-only concept
+  // where a folder contains just the .txt.
+  const videoIsPlatformStream = !!txtVideoFile && detectVideoPlatform(txtVideoFile) !== null;
+  const videoIsDirectUrl = !!txtVideoFile && isDirectVideoUrl(txtVideoFile);
+
   let finalAudioPath: string | undefined;
   let finalVideoPath: string | undefined;
-  let hasEmbeddedAudio = false;
+  // IMPORTANT: stays UNDEFINED unless the video genuinely carries the audio
+  // (#MP3 pointing at a video file / direct video URL) — buildSongFromScanned
+  // derives the folder-video fallback via `??` and a hard `false` would
+  // silently mute local-video-only songs.
+  let hasEmbeddedAudio: boolean | undefined;
 
-  if (txtMp3File) {
+  if (txtMp3File && !videoIsPlatformStream) {
     const mp3Ext = '.' + txtMp3File.split('.').pop()?.toLowerCase();
     if (VIDEO_EXTENSIONS.includes(mp3Ext)) {
       finalVideoPath = resolveTxtReference(txtMp3File, videoFile);
@@ -210,14 +230,55 @@ async function processTxtFile(
       finalAudioPath = resolveTxtReference(txtMp3File, audioFile);
     }
   } else {
+    // STREAMING-ONLY songs (platform stream in #VIDEO): the #MP3 reference
+    // is VIRTUAL — the platform ships only the txt, the referenced mp3 does
+    // not exist on disk. Only a REAL audio file found in the folder is kept
+    // (it then wins over the stream); the bogus txt reference is dropped so
+    // it can never shadow the streaming playback.
     finalAudioPath = audioFile?.path;
   }
 
-  if (txtVideoFile && !hasEmbeddedAudio && !txtVideoFile.startsWith('http://') && !txtVideoFile.startsWith('https://')) {
-    finalVideoPath = resolveTxtReference(txtVideoFile, videoFile);
-  } else if (!finalVideoPath) {
+  if (txtVideoFile && hasEmbeddedAudio !== true) {
+    if (videoIsPlatformStream) {
+      // Platform stream (YouTube etc.) — NO local video path: the game's
+      // platform player renders the video and provides the audio
+      // (usePlatformAudio). videoFile keeps the URL for videoBackground.
+      finalVideoPath = undefined;
+    } else if (videoIsDirectUrl) {
+      // Direct video file URL — played (with audio) by the HTML5 <video>
+      // element via videoBackground; no local path.
+      finalVideoPath = undefined;
+      hasEmbeddedAudio = !finalAudioPath;
+    } else if (!txtVideoFile.startsWith('http://') && !txtVideoFile.startsWith('https://')) {
+      finalVideoPath = resolveTxtReference(txtVideoFile, videoFile);
+    }
+  }
+  if (!finalVideoPath && !videoIsPlatformStream && !videoIsDirectUrl) {
     finalVideoPath = videoFile?.path;
   }
+
+  // Playability gate:
+  // - Folder WITH local media → a resolvable audio/video path suffices
+  //   (lazy txt references keep working as before).
+  // - Folder WITHOUT local media (txt-only, the streaming concept) → the txt
+  //   must declare a REMOTE video source; a txt that merely references local
+  //   files that don't exist is skipped, exactly like the old folder gate.
+  const folderHasLocalMedia = !!audioFile || !!videoFile;
+  const hasPlayableMedia =
+    (folderHasLocalMedia && (!!finalAudioPath || !!finalVideoPath)) ||
+    videoIsPlatformStream || videoIsDirectUrl;
+  if (!hasPlayableMedia) {
+    return null;
+  }
+
+  // #START shifts the WHOLE note timeline: the song begins START seconds
+  // into the media, beat 0 sits GAP milliseconds after that point (official
+  // spec 3.3.6/3.3.7 — verified against AllKaraoke streaming txts where
+  // "#START:42 / #GAP:52134 / #END:295000" places the last note at ~293 s).
+  // The effective gap is stored on the song so every beat↔time computation
+  // (editor grid, medley beats, lazy lyric re-parse) matches the absolute
+  // note times. generateUltraStarTxt subtracts #START again on export.
+  const effectiveGap = gap + (start ?? 0);
 
   const finalCoverPath = resolveTxtReference(txtCoverFile, coverFile);
   const finalBackgroundPath = resolveTxtReference(txtBackgroundFile, null);
@@ -226,7 +287,7 @@ async function processTxtFile(
   // The old header-only check silently missed the MOST COMMON duet format
   // (body P1/P2 markers without header tags) — the "editor doesn't recognize
   // duet songs" bug.
-  const lyrics = parseLyricsFromTxt(txtContent, bpm, gap);
+  const lyrics = parseLyricsFromTxt(txtContent, bpm, effectiveGap);
   const isDuet = !!(p1Name || p2Name) || lyricsIndicateDuet(lyrics);
   const duetPlayerNames: [string, string] | undefined = isDuet
     ? [p1Name || 'Player 1', p2Name || 'Player 2']
@@ -242,7 +303,9 @@ async function processTxtFile(
     relativeVideoPath: finalVideoPath,
     relativeCoverPath: finalCoverPath,
     relativeBackgroundPath: finalBackgroundPath,
-    bpm, gap, genre, language, year, previewStart, previewDuration, lyrics,
+    // Effective gap = raw #GAP + #START offset (see above). Songs without
+    // #START are completely unaffected.
+    bpm, gap: effectiveGap, genre, language, year, previewStart, previewDuration, lyrics,
     creator, version, edition, tags,
     start, end, videoGap, videoStart,
     medleyStartBeat, medleyEndBeat,
@@ -281,8 +344,11 @@ async function processFolder(
     }
   }
 
-  // Must have at least one TXT and audio/video
-  if (txtFiles.length === 0 || (!audioFile && !videoFile)) {
+  // Must have at least one TXT. Local audio/video is NO longer required:
+  // STREAMING-ONLY txts (remote #VIDEO/#SOURCE URL — the AllKaraoke
+  // concept, folder contains just the .txt) are accepted too; processTxtFile
+  // drops txts that have neither local media nor a remote video source.
+  if (txtFiles.length === 0) {
     return [];
   }
 

@@ -15,6 +15,11 @@ export interface ScannedSong {
   videoUrl?: string;
   coverUrl?: string;
   backgroundUrl?: string;
+  /** Remote video URL from the txt's #VIDEO/#SOURCE header (streaming
+   *  platform link, direct video file URL or AllKaraoke `v=<id>` shorthand,
+   *  already expanded). Set for STREAMING-ONLY songs that play WITHOUT any
+   *  local media file. */
+  remoteVideoUrl?: string;
   folder: string;
   folderPath: string;
   baseFolder?: string; // CRITICAL: Root folder for media loading

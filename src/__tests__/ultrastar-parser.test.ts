@@ -6,7 +6,7 @@ vi.mock('@/components/game/youtube-player', () => ({
   isDirectVideoUrl: (url: string) => /\.(mp4|webm|ogg|ogv|avi|mkv|mov|wmv|flv|m4v|3gp|ts)(\?|$)/i.test(url),
 }));
 
-import { parseUltraStarTxt } from '@/lib/parsers/ultrastar-parser';
+import { parseUltraStarTxt, convertUltraStarToSong, generateUltraStarTxt } from '@/lib/parsers/ultrastar-parser';
 
 describe('UltraStar TXT parser', () => {
   describe('basic parsing', () => {
@@ -81,14 +81,26 @@ E`;
       const content = `#TITLE:Meta Test
 #ARTIST:Artist
 #BPM:120
-#START:5000
+#START:5
 #PREVIEWSTART:30
 #PREVIEWDURATION:15
 E`;
       const song = parseUltraStarTxt(content);
+      // #START is in SECONDS per the official format spec (v1, 3.3.7) —
+      // stored internally in milliseconds.
       expect(song.start).toBe(5000);
       expect(song.previewStart).toBe(30);
       expect(song.previewDuration).toBe(15);
+    });
+
+    it('parses START with decimal seconds and comma separator', () => {
+      const content = `#TITLE:Meta Test
+#ARTIST:Artist
+#BPM:120
+#START:42,5
+E`;
+      const song = parseUltraStarTxt(content);
+      expect(song.start).toBe(42500);
     });
 
     it('parses GENRE, YEAR, LANGUAGE', () => {
@@ -375,6 +387,123 @@ E`;
       expect(song.video).toBe('https://example.com/clip.mp4');
       expect(song.rutubeUrl).toBeUndefined();
       expect(song.bilibiliUrl).toBeUndefined();
+    });
+  });
+
+  describe('streaming-only concept (AllKaraoke-style txts)', () => {
+    const allKaraokeBase = `#ARTIST:Ariana Grande
+#TITLE:Hate That I Made You Love Me
+#CREATOR:DoubleDee
+#BPM:384
+#YEAR:2026
+#VIDEO:v=82-jTNka3uc
+#GAP:52134,375
+#START:42
+#END:295000
+`;
+
+    it('expands the #VIDEO:v=<id> YouTube shorthand to a full watch URL', () => {
+      const song = parseUltraStarTxt(allKaraokeBase + 'E');
+      expect(song.youtubeUrl).toBe('https://www.youtube.com/watch?v=82-jTNka3uc');
+      // The shorthand must NOT leak into the local-video field
+      expect(song.video).toBeUndefined();
+    });
+
+    it('parses GAP with a comma decimal separator (52134,375 → 52134 ms)', () => {
+      const song = parseUltraStarTxt(allKaraokeBase + 'E');
+      expect(song.gap).toBe(52134);
+    });
+
+    it('parses #START in seconds (42 → 42000 ms) and #END in ms', () => {
+      const song = parseUltraStarTxt(allKaraokeBase + 'E');
+      expect(song.start).toBe(42000);
+      expect(song.end).toBe(295000);
+    });
+
+    it('strips Yass split-marker tildes from lyrics', () => {
+      const content = `#TITLE:Tilde
+#ARTIST:Artist
+#BPM:384
+#GAP:52134
+: 458 3 -2 goo
+: 462 3 -4 ~d 
+: 466 13 -4 byes
+E`;
+      const song = parseUltraStarTxt(content);
+      expect(song.notes[0].lyric).toBe('goo');
+      // "~d " is the continuation of the split syllable "good" — the tilde
+      // is stripped, the trailing word boundary space stays.
+      expect(song.notes[1].lyric).toBe('d ');
+      expect(song.notes[2].lyric).toBe('byes');
+    });
+
+    it('converts a standalone "~ " melisma note to a bare word boundary', () => {
+      const content = `#TITLE:Tilde Solo
+#ARTIST:Artist
+#BPM:384
+#GAP:52134
+: 1624 3 3 made
+: 1628 2 5 ~ 
+: 1632 3 5 me
+E`;
+      const song = parseUltraStarTxt(content);
+      // The tilde is display noise; the trailing space (word boundary) stays.
+      expect(song.notes[1].lyric).toBe(' ');
+    });
+  });
+
+  describe('#START timeline shift (official spec 3.3.6/3.3.7)', () => {
+    it('shifts note times by #START — first note at START + GAP + beat time', () => {
+      const content = `#TITLE:Shift
+#ARTIST:Artist
+#BPM:384
+#GAP:52134
+#START:42
+: 26 16 1 I 
+E`;
+      const ultraStar = parseUltraStarTxt(content);
+      const song = convertUltraStarToSong(ultraStar, '');
+      // beatDuration = 15000/384 = 39.0625 ms; beat 26 → 1015.625 ms
+      // first note = START (42000) + GAP (52134) + 1015.625 = 95149.625 ≈ 95150
+      expect(song.gap).toBe(94134);
+      expect(song.lyrics[0].notes[0].startTime).toBe(95150);
+      expect(song.start).toBe(42000);
+    });
+
+    it('does NOT shift songs without #START (zero regression)', () => {
+      const content = `#TITLE:NoShift
+#ARTIST:Artist
+#BPM:384
+#GAP:52134
+: 26 16 1 I 
+E`;
+      const ultraStar = parseUltraStarTxt(content);
+      const song = convertUltraStarToSong(ultraStar, '');
+      expect(song.gap).toBe(52134);
+      expect(song.lyrics[0].notes[0].startTime).toBe(53150);
+    });
+
+    it('round-trips #GAP/#START through generateUltraStarTxt losslessly', () => {
+      const content = `#TITLE:Roundtrip
+#ARTIST:Artist
+#BPM:384
+#GAP:52134
+#START:42
+: 26 16 1 I 
+- 42
+E`;
+      const ultraStar = parseUltraStarTxt(content);
+      const song = convertUltraStarToSong(ultraStar, '');
+      const exported = generateUltraStarTxt(song);
+      // Raw GAP (without the START offset) and START in SECONDS are written
+      const gapLine = exported.split('\n').find(l => l.startsWith('#GAP:'));
+      const startLine = exported.split('\n').find(l => l.startsWith('#START:'));
+      expect(gapLine).toBe('#GAP:52134');
+      expect(startLine).toBe('#START:42');
+      // Re-parsing the export yields the same effective gap
+      const reparsed = parseUltraStarTxt(exported);
+      expect(reparsed.gap).toBe(52134);
+      expect(reparsed.start).toBe(42000);
     });
   });
 });

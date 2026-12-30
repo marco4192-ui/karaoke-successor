@@ -220,10 +220,16 @@ export function parseUltraStarTxt(content: string): UltraStarSong {
             song.bpm = parseFloat(value.replace(',', '.')) || 120;
             break;
           case 'GAP':
-            song.gap = parseInt(value) || 0;
+            // GAP is in MILLISECONDS, may use a comma as decimal separator
+            // (AllKaraoke files: "#GAP:52134,375")
+            song.gap = Math.round(parseFloat(value.replace(',', '.'))) || 0;
             break;
           case 'START':
-            song.start = parseInt(value) || 0;
+            // #START is in SECONDS per the official UltraStar format spec
+            // (v1, 3.3.7) — stored internally in milliseconds. It skips the
+            // beginning of the media AND shifts the note timeline (see
+            // convertUltraStarToSong).
+            song.start = Math.round(parseFloat(value.replace(',', '.')) * 1000) || 0;
             break;
           case 'END': {
             // parseInt returns 0 for "#END:0" — treat 0 as undefined since
@@ -382,12 +388,22 @@ export function convertUltraStarToSong(
   // Formula: beatDuration = 60 seconds / BPM / 4 * 1000 = 15000 / BPM
   // This matches the official UltraStar formula: time = beat / BPM / 4 * 60 + GAP
 
-  // Use the shared converter to build lyric lines (handles duet P1/P2 separation)
+  // Use the shared converter to build lyric lines (handles duet P1/P2 separation).
+  //
+  // #START shifts the WHOLE note timeline: the song begins START seconds
+  // into the media, and beat 0 sits GAP milliseconds after that point
+  // (official spec 3.3.6/3.3.7 — confirmed by AllKaraoke streaming txts
+  // where "#START:42 / #GAP:52134 / #END:295000" places the last note at
+  // ~293 s). The effective gap (GAP + START) is stored on the Song so
+  // every beat↔time computation (editor grid, medley beats, TXT export)
+  // stays consistent with the absolute note times. generateUltraStarTxt
+  // subtracts #START again for a lossless round-trip.
+  const effectiveGap = ultraStar.gap + (ultraStar.start ?? 0);
   const lyricLines = convertNotesToLyricLines(
     ultraStar.notes,
     new Set(ultraStar.lineBreaks),
     ultraStar.bpm,
-    ultraStar.gap,
+    effectiveGap,
   );
 
   // Calculate total duration:
@@ -492,7 +508,9 @@ export function convertUltraStarToSong(
     bpm: ultraStar.bpm,
     difficulty,
     rating,
-    gap: ultraStar.gap,
+    // Effective gap = raw #GAP + #START offset (see above). Songs without
+    // #START are completely unaffected.
+    gap: effectiveGap,
     start: ultraStar.start,
     end: ultraStar.end,
     coverImage: coverUrl || ultraStar.cover,
@@ -606,13 +624,16 @@ export function generateUltraStarTxt(song: Song): string {
     lines.push(`#VIDEOGAP:${song.videoGap}`);
   }
 
-  // BPM and GAP (required)
+  // BPM and GAP (required).
+  // #GAP is written RAW (without the #START offset) — the parser adds
+  // #START back to the effective gap, so the file round-trips losslessly.
   lines.push(`#BPM:${song.bpm.toFixed(2)}`);
-  lines.push(`#GAP:${song.gap}`);
+  lines.push(`#GAP:${Math.round(song.gap - (song.start || 0))}`);
 
-  // Start offset
+  // Start offset — #START is in SECONDS per the official format spec
+  // (stored internally in ms).
   if (song.start && song.start > 0) {
-    lines.push(`#START:${song.start}`);
+    lines.push(`#START:${song.start / 1000}`);
   }
 
   // End time

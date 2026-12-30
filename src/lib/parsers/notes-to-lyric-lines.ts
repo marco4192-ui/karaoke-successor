@@ -40,7 +40,11 @@ function hasBreakBetween(
  * - Trailing space in lyric = word boundary
  * - Line breaks are separate lines: "- <beat>" (passed via lineBreakBeats set)
  * - A hyphen "-" as lyric text on a note is just normal text, NOT a line break
- * - 8+ beat gap between notes = automatic line break (fallback)
+ * - 8+ beat gap between notes = automatic line break — but ONLY as a
+ *   FALLBACK for files without explicit break markers. Files WITH "- <beat>"
+ *   markers trust them exclusively: high-BPM grids (AllKaraoke: BPM 384 →
+ *   39 ms/beat) have legitimate mid-line breathing gaps of 8-16 beats
+ *   (≈ 0.3-0.6 s) that must NOT split the line.
  *
  * MULTI-VOICE (DUET/TRIO/QUARTET) HANDLING:
  * - When notes carry P1/P2/P4/P8 player markers, notes are split into
@@ -120,6 +124,11 @@ function buildLinesFromNotes(
   let currentLineNotes: Note[] = [];
   let currentLineText = '';
 
+  // Explicit "- <beat>" markers present? If so they are the ONLY line
+  // break source (the gap heuristic below is disabled) — sparse high-BPM
+  // grids carry normal mid-line gaps that would otherwise shred the lines.
+  const hasExplicitBreaks = lineBreakBeats.size > 0;
+
   // Voice key for ID namespacing: explicit target (multi-voice split), the
   // notes' own marker (single marked voice), or 'solo' (no markers at all).
   const firstPlayer = notes[0]?.player;
@@ -152,10 +161,11 @@ function buildLinesFromNotes(
     currentLineNotes.push(convertedNote);
     currentLineText += note.lyric;
 
-    // Check for line break: explicit "- <beat>" marker or 8+ beat gap fallback
+    // Check for line break: explicit "- <beat>" marker; the 8+ beat gap
+    // heuristic is a FALLBACK for marker-less files only (see header comment).
     const nextNoteStart = i < sortedNotes.length - 1 ? sortedNotes[i + 1].startBeat : -1;
     const isBreakMarker = hasBreakBetween(noteEndBeat, nextNoteStart, lineBreakBeats);
-    const isGapBreak = i < sortedNotes.length - 1 && nextNoteStart - noteEndBeat >= 8;
+    const isGapBreak = !hasExplicitBreaks && i < sortedNotes.length - 1 && nextNoteStart - noteEndBeat >= 8;
     const isLineBreak = isBreakMarker || isGapBreak;
 
     if ((isLineBreak || i === sortedNotes.length - 1) && currentLineNotes.length > 0) {

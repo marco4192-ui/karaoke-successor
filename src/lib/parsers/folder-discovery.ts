@@ -157,22 +157,26 @@ async function scanDirectoryHandle(
   // Convert folder map to songs array and parse metadata
   for (const [folderPath, songsInFolder] of songFolders) {
     for (const songData of songsInFolder) {
-      if (songData.audioFile || songData.videoFile) {
-        if (songData.txtFile) {
-          try {
-            const txtContent = await songData.txtFile.text();
-            const metadata = parseUltraStarMetadata(txtContent);
-            songData.title = metadata.title || songData.folder;
-            songData.artist = metadata.artist || 'Unknown';
-            songData.previewStart = metadata.previewStart;
-            songData.previewDuration = metadata.previewDuration;
-            songData.genre = metadata.genre;
-            songData.language = metadata.language;
-            songData.year = metadata.year;
-          } catch (e) {
-            result.errors.push(`Failed to parse ${folderPath}: ${(e as Error).message}`);
-          }
+      // Parse txt metadata FIRST — a STREAMING-ONLY txt (remote #VIDEO/
+      // #SOURCE URL, no local media file — the AllKaraoke concept) passes
+      // the media gate below via remoteVideoUrl.
+      if (songData.txtFile) {
+        try {
+          const txtContent = await songData.txtFile.text();
+          const metadata = parseUltraStarMetadata(txtContent);
+          songData.title = metadata.title || songData.folder;
+          songData.artist = metadata.artist || 'Unknown';
+          songData.previewStart = metadata.previewStart;
+          songData.previewDuration = metadata.previewDuration;
+          songData.genre = metadata.genre;
+          songData.language = metadata.language;
+          songData.year = metadata.year;
+          songData.remoteVideoUrl = metadata.remoteVideoUrl;
+        } catch (e) {
+          result.errors.push(`Failed to parse ${folderPath}: ${(e as Error).message}`);
         }
+      }
+      if (songData.audioFile || songData.videoFile || songData.remoteVideoUrl) {
         result.songs.push(songData);
       }
     }
@@ -285,22 +289,25 @@ export async function scanFilesFromFileList(files: FileList | File[]): Promise<S
   // Parse metadata and build folder structure
   for (const [folderPath, songsInFolder] of songFolders) {
     for (const songData of songsInFolder) {
-      if (songData.audioFile || songData.videoFile) {
-        if (songData.txtFile) {
-          try {
-            const txtContent = await songData.txtFile.text();
-            const metadata = parseUltraStarMetadata(txtContent);
-            songData.title = metadata.title || songData.folder;
-            songData.artist = metadata.artist || 'Unknown';
-            songData.previewStart = metadata.previewStart;
-            songData.previewDuration = metadata.previewDuration;
-            songData.genre = metadata.genre;
-            songData.language = metadata.language;
-            songData.year = metadata.year;
-          } catch (e) {
-            result.errors.push(`Failed to parse ${folderPath}: ${(e as Error).message}`);
-          }
+      // Parse txt metadata FIRST — streaming-only txts (remote video URL,
+      // no local media) pass the gate below (AllKaraoke concept).
+      if (songData.txtFile) {
+        try {
+          const txtContent = await songData.txtFile.text();
+          const metadata = parseUltraStarMetadata(txtContent);
+          songData.title = metadata.title || songData.folder;
+          songData.artist = metadata.artist || 'Unknown';
+          songData.previewStart = metadata.previewStart;
+          songData.previewDuration = metadata.previewDuration;
+          songData.genre = metadata.genre;
+          songData.language = metadata.language;
+          songData.year = metadata.year;
+          songData.remoteVideoUrl = metadata.remoteVideoUrl;
+        } catch (e) {
+          result.errors.push(`Failed to parse ${folderPath}: ${(e as Error).message}`);
         }
+      }
+      if (songData.audioFile || songData.videoFile || songData.remoteVideoUrl) {
         result.songs.push(songData);
       }
     }

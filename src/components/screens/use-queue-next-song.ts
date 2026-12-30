@@ -112,7 +112,14 @@ export function useQueueNextSong(onPlayAgain: () => void) {
     }
 
     // After URL resolution, check if the song has playable media.
-    const hasMedia = fullSong.audioUrl || fullSong.videoUrl || fullSong.relativeVideoPath || fullSong.relativeAudioPath;
+    // Remote video sources (streaming-platform URLs) count as playable —
+    // streaming-only songs (AllKaraoke concept) have no local media file.
+    const hasStreamSource = !!(
+      fullSong.videoBackground || fullSong.youtubeUrl || fullSong.dailymotionUrl ||
+      fullSong.vimeoUrl || fullSong.rutubeUrl || fullSong.vkVideoUrl ||
+      fullSong.bilibiliUrl || fullSong.nicovideoUrl
+    );
+    const hasMedia = fullSong.audioUrl || fullSong.videoUrl || fullSong.relativeVideoPath || fullSong.relativeAudioPath || hasStreamSource;
     if (!hasMedia) {
       // eslint-disable-next-line no-console
       console.warn('[ResultsScreen] No playable media for song:', fullSong.title, '- skipping');

@@ -62,15 +62,28 @@ export function extractEmbedSrcUrl(input: string): string | null {
 }
 
 /**
+ * Expand the AllKaraoke/YouTube shorthand `v=<video-id>` (as written by
+ * streaming-only UltraStar txt headers like `#VIDEO:v=82-jTNka3uc`) into a
+ * full YouTube watch URL. Any other value passes through unchanged.
+ */
+export function expandYouTubeShorthand(input: string): string {
+  if (!input) return input;
+  const m = /^v=([A-Za-z0-9_-]{10,12})$/.exec(input.trim());
+  return m ? `https://www.youtube.com/watch?v=${m[1]}` : input;
+}
+
+/**
  * Normalize ANY user-supplied video value (from a #VIDEO tag, an input field
  * or the jukebox link box) to a bare, entity-unescaped URL:
  *   `<iframe src="https://vk.com/video_ext.php?oid=…&amp;id=…&amp;hash=…" …></iframe>`
  *     → `https://vk.com/video_ext.php?oid=…&id=…&hash=…`
+ *   `v=82-jTNka3uc` (AllKaraoke streaming shorthand in #VIDEO)
+ *     → `https://www.youtube.com/watch?v=82-jTNka3uc`
  * Plain URLs pass through (only entity-unescaped + trimmed).
  */
 export function normalizeVideoUrlInput(input: string): string {
   if (!input) return '';
-  const trimmed = input.trim();
+  const trimmed = expandYouTubeShorthand(input.trim());
   const src = extractEmbedSrcUrl(trimmed) ?? trimmed;
   return unescapeUrlEntities(src).trim();
 }

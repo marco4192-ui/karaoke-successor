@@ -302,7 +302,15 @@ export function QueueScreen({ onPlayFromQueue, autoPlayNext }: QueueScreenProps)
       console.error('[QueueScreen] Failed to prepare song:', err);
     }
 
-    const hasMedia = song.audioUrl || song.videoUrl || song.relativeVideoPath || song.relativeAudioPath;
+    // Media check: local media paths OR a remote video source (streaming-
+    // platform URL in videoBackground / the dedicated platform fields —
+    // streaming-only songs have NO local media file at all).
+    const hasStreamSource = !!(
+      song.videoBackground || song.youtubeUrl || song.dailymotionUrl ||
+      song.vimeoUrl || song.rutubeUrl || song.vkVideoUrl ||
+      song.bilibiliUrl || song.nicovideoUrl
+    );
+    const hasMedia = song.audioUrl || song.videoUrl || song.relativeVideoPath || song.relativeAudioPath || hasStreamSource;
     if (!hasMedia) {
       // eslint-disable-next-line no-console
       console.warn('[QueueScreen] No playable media found for song:', song.title, '- skipping to prevent watchdog timeout');

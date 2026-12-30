@@ -123,14 +123,37 @@ export function useImportScreen(onImport: (_song: Song) => void, translateFn: (k
 
   const processUltrastarImport = async () => {
     if (!ultrastarFile) { setError(translateFn('importHook.pleaseProvideTxt')); return; }
-    if (!audioFile && !videoFile) { setError(translateFn('importHook.pleaseProvideMedia')); return; }
+
+    // Streaming-only concept (AllKaraoke): a txt whose #VIDEO/#SOURCE holds
+    // a remote URL (platform link, direct video URL or the `v=<id>` YouTube
+    // shorthand) plays WITHOUT any local media file. The media-file
+    // requirement is lifted for those txts only.
+    let parsedEarly: ReturnType<typeof parseUltraStarTxt> | null = null;
+    if (!audioFile && !videoFile) {
+      try {
+        const text = await ultrastarFile.text();
+        parsedEarly = parseUltraStarTxt(text);
+        const hasRemoteVideo = !!(
+          parsedEarly.youtubeUrl || parsedEarly.dailymotionUrl || parsedEarly.vimeoUrl ||
+          parsedEarly.rutubeUrl || parsedEarly.vkVideoUrl || parsedEarly.bilibiliUrl ||
+          parsedEarly.nicovideoUrl ||
+          (parsedEarly.video && /^https?:\/\//i.test(parsedEarly.video))
+        );
+        if (!hasRemoteVideo) {
+          setError(translateFn('importHook.pleaseProvideMedia'));
+          return;
+        }
+      } catch {
+        setError(translateFn('importHook.pleaseProvideMedia'));
+        return;
+      }
+    }
 
     setIsProcessing(true);
     setProgress({ stage: 'loading', progress: 0, message: translateFn('importHook.processingImport') });
 
     try {
-      const text = await ultrastarFile.text();
-      const ultraStar = parseUltraStarTxt(text);
+      const ultraStar = parsedEarly ?? parseUltraStarTxt(await ultrastarFile.text());
       const finalAudioUrl = audioUrl || (useVideoAudio ? videoUrl : '');
       const song = convertUltraStarToSong(ultraStar, finalAudioUrl, videoUrl || undefined);
 

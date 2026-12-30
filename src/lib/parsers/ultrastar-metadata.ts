@@ -18,6 +18,12 @@ export function parseUltraStarMetadata(content: string): {
   genre?: string;
   language?: string;
   year?: number;
+  /** #START offset in MILLISECONDS (parsed from seconds — spec 3.3.7). */
+  start?: number;
+  /** Remote video URL from #VIDEO/#SOURCE (platform link or direct video
+   *  file URL, incl. the AllKaraoke `v=<id>` shorthand). Present when the txt
+   *  can play WITHOUT any local media file (streaming-only concept). */
+  remoteVideoUrl?: string;
 } {
   // Normalize line endings and Unicode (matches parseUltraStarFull)
   const normalized = normalizeTxtContent(content);
@@ -31,6 +37,8 @@ export function parseUltraStarMetadata(content: string): {
   let genre: string | undefined;
   let language: string | undefined;
   let year: number | undefined;
+  let start: number | undefined;
+  let remoteVideoUrl: string | undefined;
 
   for (const line of lines) {
     const trimmed = line.trim();
@@ -41,7 +49,20 @@ export function parseUltraStarMetadata(content: string): {
     } else if (trimmed.startsWith('#BPM:')) {
       bpm = parseFloat(trimmed.substring(5).replace(',', '.')) || 120;
     } else if (trimmed.startsWith('#GAP:')) {
-      gap = parseInt(trimmed.substring(5)) || 0;
+      // Milliseconds, comma decimal separator tolerated ("52134,375")
+      gap = Math.round(parseFloat(trimmed.substring(5).replace(',', '.'))) || 0;
+    } else if (trimmed.startsWith('#START:')) {
+      // SECONDS per official spec → ms
+      const val = parseFloat(trimmed.substring(7).replace(',', '.'));
+      start = isNaN(val) ? undefined : Math.round(val * 1000);
+    } else if (trimmed.startsWith('#VIDEO:') || trimmed.startsWith('#SOURCE:')) {
+      // Remote video source (streaming platform URL, direct video file URL,
+      // or the AllKaraoke `v=<id>` YouTube shorthand — expanded by
+      // normalizeVideoUrlInput). Lets txt-only folders pass the scanner gate.
+      const videoValue = normalizeVideoUrlInput(trimmed.substring(trimmed.startsWith('#VIDEO:') ? 7 : 8));
+      if (videoValue.startsWith('http://') || videoValue.startsWith('https://')) {
+        remoteVideoUrl = videoValue;
+      }
     } else if (trimmed.startsWith('#PREVIEWSTART:')) {
       const parsedPreviewStart = parseFloat(trimmed.substring(13));
       previewStart = isNaN(parsedPreviewStart) ? undefined : parsedPreviewStart;
@@ -57,7 +78,7 @@ export function parseUltraStarMetadata(content: string): {
     }
   }
 
-  return { title, artist, bpm, gap, previewStart, previewDuration, genre, language, year };
+  return { title, artist, bpm, gap, previewStart, previewDuration, genre, language, year, start, remoteVideoUrl };
 }
 
 // Full parse of UltraStar txt file
@@ -80,6 +101,12 @@ export async function parseUltraStarFull(txtFile?: File): Promise<{
   bilibiliUrl?: string;
   nicovideoUrl?: string;
   videoGap?: number;
+  /** #START offset in ms (parsed from seconds). */
+  start?: number;
+  /** #END — absolute end of the song in ms. */
+  end?: number;
+  /** Direct video file URL from #VIDEO/#SOURCE (non-platform http URL). */
+  directVideoUrl?: string;
 }> {
   if (!txtFile) {
     return { lyrics: [], bpm: 120, gap: 0, isDuet: false };
@@ -107,7 +134,10 @@ export async function parseUltraStarFull(txtFile?: File): Promise<{
   let vkVideoUrl: string | undefined;
   let bilibiliUrl: string | undefined;
   let nicovideoUrl: string | undefined;
+  let directVideoUrl: string | undefined;
   let videoGap: number | undefined;
+  let start: number | undefined;
+  let end: number | undefined;
   const notes: Array<{ type: string; startBeat: number; duration: number; pitch: number; lyric: string; player?: 'P1' | 'P2' | 'P4' | 'P8' }> = [];
   const lineBreakBeats = new Set<number>();
 
@@ -122,7 +152,16 @@ export async function parseUltraStarFull(txtFile?: File): Promise<{
     if (trimmedLine.startsWith('#BPM:')) {
       bpm = parseFloat(trimmedLine.substring(5).replace(',', '.')) || 120;
     } else if (trimmedLine.startsWith('#GAP:')) {
-      gap = parseInt(trimmedLine.substring(5)) || 0;
+      // Milliseconds, comma decimal separator tolerated ("52134,375")
+      gap = Math.round(parseFloat(trimmedLine.substring(5).replace(',', '.'))) || 0;
+    } else if (trimmedLine.startsWith('#START:')) {
+      // SECONDS per official spec → ms
+      const val = parseFloat(trimmedLine.substring(7).replace(',', '.'));
+      if (!isNaN(val)) start = Math.round(val * 1000);
+    } else if (trimmedLine.startsWith('#END:')) {
+      // MILLISECONDS per official spec
+      const val = parseInt(trimmedLine.substring(5));
+      end = val > 0 ? val : undefined;
     } else if (trimmedLine.startsWith('#PREVIEWSTART:')) {
       const val = parseFloat(trimmedLine.substring(13));
       previewStart = isNaN(val) ? undefined : val;
@@ -139,8 +178,9 @@ export async function parseUltraStarFull(txtFile?: File): Promise<{
       // #VIDEO: and #SOURCE: are parsed EXACTLY the same — #SOURCE: is the
       // writer convention for video URLs, #VIDEO: for real video FILES, but
       // parsing accepts both keys for either value type (backward compat).
-      // The value may be a plain URL, a DIRECT video-file URL or even a full
-      // iframe embed code (VK „Einbetten“) — normalizeVideoUrlInput reduces
+      // The value may be a plain URL, a DIRECT video-file URL, the AllKaraoke
+      // `v=<id>` YouTube shorthand or even a full iframe embed code (VK
+      // „Einbetten“) — normalizeVideoUrlInput expands the shorthand, reduces
       // embed snippets to their src URL and unescapes &amp; entities first.
       const videoValue = normalizeVideoUrlInput(trimmedLine.substring(trimmedLine.startsWith('#VIDEO:') ? 7 : 8));
       if (videoValue.startsWith('http://') || videoValue.startsWith('https://')) {
@@ -152,7 +192,8 @@ export async function parseUltraStarFull(txtFile?: File): Promise<{
         else if (platform === 'vk') vkVideoUrl = videoValue;
         else if (platform === 'bilibili') bilibiliUrl = videoValue;
         else if (platform === 'nicovideo') nicovideoUrl = videoValue;
-        // Non-platform URLs are resolved via the scanned video FILE instead
+        else directVideoUrl = videoValue; // direct video file URL (MP4/WebM/…)
+        // Non-http values are resolved via the scanned video FILE instead
       }
     } else if (trimmedLine.startsWith('#VIDEOGAP:')) {
       const val = parseFloat(trimmedLine.substring(10).replace(',', '.'));
@@ -202,9 +243,13 @@ export async function parseUltraStarFull(txtFile?: File): Promise<{
   // trailing spaces) before lyric-line conversion.
   normalizeUltraStarWordBoundaries(notes, lineBreakBeats);
 
-  // Convert beats to milliseconds using CORRECT UltraStar formula
-  // Use the shared converter to build lyric lines (handles duet P1/P2 separation)
-  const lyricLines = convertNotesToLyricLines(notes, lineBreakBeats, bpm, gap);
+  // Convert beats to milliseconds using CORRECT UltraStar formula.
+  // #START shifts the whole timeline: beat 0 sits GAP ms AFTER the START
+  // point (same convention as the desktop scanner and ultrastar-parser.ts).
+  // The returned `gap` is the EFFECTIVE gap (raw #GAP + #START in ms) so the
+  // Song built from it matches the absolute note times.
+  const effectiveGap = gap + (start ?? 0);
+  const lyricLines = convertNotesToLyricLines(notes, lineBreakBeats, bpm, effectiveGap);
 
   // Multi-voice detection: header tags (#P1/#P2/#P4/#P8) OR body markers with
   // notes for at least TWO voices (a stray P1 marker alone is not a duet).
@@ -213,5 +258,5 @@ export async function parseUltraStarFull(txtFile?: File): Promise<{
     ? [0, 1, 2, 3].map(i => voiceNames[i] || `Player ${i + 1}`)
     : undefined;
 
-  return { lyrics: lyricLines, bpm, gap, previewStart, previewDuration, isDuet, duetPlayerNames, youtubeUrl, dailymotionUrl, vimeoUrl, rutubeUrl, vkVideoUrl, bilibiliUrl, nicovideoUrl, videoGap };
+  return { lyrics: lyricLines, bpm, gap: effectiveGap, previewStart, previewDuration, isDuet, duetPlayerNames, youtubeUrl, dailymotionUrl, vimeoUrl, rutubeUrl, vkVideoUrl, bilibiliUrl, nicovideoUrl, videoGap, start, end, directVideoUrl };
 }

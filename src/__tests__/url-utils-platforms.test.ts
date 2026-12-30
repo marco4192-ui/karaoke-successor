@@ -10,6 +10,8 @@ import {
   isRutubeUrl,
   extractRutubeId,
   platformAdLabel,
+  normalizeVideoUrlInput,
+  expandYouTubeShorthand,
 } from '@/lib/url-utils';
 
 describe('url-utils — streaming platform detection (Rutube / VK / Bilibili / Niconico)', () => {
@@ -33,6 +35,21 @@ describe('url-utils — streaming platform detection (Rutube / VK / Bilibili / N
       expect(detectVideoPlatform('https://vk.com/wall-123')).toBeNull(); // VK but not a video path
       expect(detectVideoPlatform(undefined)).toBeNull();
       expect(detectVideoPlatform('')).toBeNull();
+    });
+
+    it('expands the AllKaraoke v=<id> shorthand to a YouTube watch URL', () => {
+      expect(detectVideoPlatform('v=82-jTNka3uc')).toBe('youtube');
+      expect(normalizeVideoUrlInput('v=82-jTNka3uc')).toBe('https://www.youtube.com/watch?v=82-jTNka3uc');
+      expect(normalizeVideoUrlInput('  v=abcdefghijk  ')).toBe('https://www.youtube.com/watch?v=abcdefghijk');
+    });
+
+    it('leaves non-shorthand values untouched (no false positives)', () => {
+      // A local video file name, a v= with a too-short id, or anything else
+      // must pass through unchanged — the shorthand needs v= + 10-12 id chars.
+      expect(expandYouTubeShorthand('video.mp4')).toBe('video.mp4');
+      expect(expandYouTubeShorthand('v=abc')).toBe('v=abc');
+      expect(expandYouTubeShorthand('https://www.youtube.com/watch?v=abc')).toBe('https://www.youtube.com/watch?v=abc');
+      expect(normalizeVideoUrlInput('song [CO].jpg')).toBe('song [CO].jpg');
     });
   });
 

@@ -43,9 +43,9 @@ export interface TauriScannedSong {
   mp3File?: string;        // #MP3: raw value from TXT
   coverFile?: string;      // #COVER: raw value from TXT
   backgroundFile?: string; // #BACKGROUND: raw value from TXT
-  videoFile?: string;      // #VIDEO:/#SOURCE: raw value from TXT (file name OR video URL)
+  videoFile?: string;      // #VIDEO:/#SOURCE: value from TXT (file name OR video URL — the AllKaraoke `v=<id>` shorthand is expanded to a full YouTube URL)
   // Media flags
-  hasEmbeddedAudio?: boolean; // True if #MP3: points to a video file
+  hasEmbeddedAudio?: boolean; // True when the video itself carries the audio (#MP3 → video file or direct video URL). UNDEFINED for streaming-platform songs — the platform player provides audio.
 }
 
 export interface TauriScanResult {

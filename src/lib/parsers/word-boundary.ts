@@ -125,6 +125,23 @@ function hasBreakBetween(
 }
 
 /**
+ * Strip Yass split-marker tildes from note lyrics (in place).
+ *
+ * A LEADING `~` marks the continuation of a split syllable (Yass editor
+ * convention, also used by streaming-only txts): "goo" + "~d " renders as
+ * "good ", a standalone "~ " is a melisma rest that only carries the word
+ * boundary in its trailing space. The tilde itself is NEVER display text —
+ * it is removed AFTER word-boundary normalization so the trailing space
+ * semantics stay intact.
+ */
+function stripSplitMarkerTildes<T extends WordBoundaryNote>(notes: T[]): T[] {
+  for (const n of notes) {
+    if (n.lyric.startsWith('~')) n.lyric = n.lyric.slice(1);
+  }
+  return notes;
+}
+
+/**
  * Normalize word boundaries in freshly parsed UltraStar notes (in place).
  *
  * - Variant-2 files (leading-space convention dominant) are converted to
@@ -136,6 +153,8 @@ function hasBreakBetween(
  * - Variant-1 / mixed / boundary-less files: leading whitespace is
  *   stripped as a separator artifact (identical to the previous behavior
  *   of the old `\s*(.*)` capture).
+ * - Yass split markers (leading `~`, e.g. "~d" or a standalone "~ ") are
+ *   stripped in a final pass on BOTH paths.
  *
  * Trailing spaces (variant 1) are never touched.
  */
@@ -161,7 +180,7 @@ export function normalizeUltraStarWordBoundaries<T extends WordBoundaryNote>(
     for (const n of notes) {
       n.lyric = n.lyric.replace(/^[ \t]+/, '');
     }
-    return notes;
+    return stripSplitMarkerTildes(notes);
   }
 
   // ── Pass 2 (variant 2): move boundaries onto the previous same-voice note ──
@@ -188,5 +207,5 @@ export function normalizeUltraStarWordBoundaries<T extends WordBoundaryNote>(
     }
     lastByVoice.set(voice, n);
   }
-  return notes;
+  return stripSplitMarkerTildes(notes);
 }

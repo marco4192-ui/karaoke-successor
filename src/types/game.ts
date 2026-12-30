@@ -118,9 +118,9 @@ export interface Song {
   videoGap?: number; // #VIDEOGAP: Offset for video sync (ms)
   videoStart?: number; // #VIDEOSTART: Fixed start point for video (ms)
   audioUrl?: string;
-  gap: number; // #GAP: gap before lyrics start (ms)
-  start?: number; // #START: milliseconds to skip at beginning of audio
-  end?: number; // #END: song end time in ms
+  gap: number; // #GAP (ms) — stored as the EFFECTIVE gap (raw #GAP + #START offset): beat 0 sits this many ms into the media. generateUltraStarTxt subtracts #START again on export.
+  start?: number; // #START: milliseconds to skip at beginning of media (parsed from seconds — official spec 3.3.7)
+  end?: number; // #END: song end time in ms (absolute)
   hasEmbeddedAudio?: boolean; // video file has audio, no separate audio needed
   lastPlayed?: number;
   dateAdded?: number;
