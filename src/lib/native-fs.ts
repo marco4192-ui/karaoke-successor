@@ -22,6 +22,9 @@ interface NativeDirEntry {
   is_directory: boolean;
   is_file: boolean;
   path: string;
+  /** True when the entry itself is a symlink/junction/reparse point (does
+   *  NOT follow the link). Optional for older Rust binaries without it. */
+  is_symlink?: boolean;
 }
 
 // ---- File Read ----
@@ -52,6 +55,25 @@ export async function nativeFileExists(filePath: string): Promise<boolean> {
 export async function nativeReadDir(dirPath: string): Promise<NativeDirEntry[]> {
   validatePath(dirPath);
   return invoke<NativeDirEntry[]>('native_read_dir', { dirPath });
+}
+
+/** Exported for the folder scanner (symlink-cycle detection). */
+export type { NativeDirEntry };
+
+/**
+ * Resolve a path to its canonical form (absolute, symlinks fully resolved,
+ * Windows `\\?\` prefix stripped). Returns null when the path does not exist
+ * or the command is unavailable (older Rust binary).
+ */
+export async function nativeRealpath(filePath: string): Promise<string | null> {
+  validatePath(filePath);
+  try {
+    return await invoke<string | null>('native_realpath', { filePath });
+  } catch {
+    // Command not registered (old binary) or access denied — caller falls
+    // back to treating the path as its own canonical form.
+    return null;
+  }
 }
 
 // ---- File Write ----

@@ -23,7 +23,7 @@ export type {
 } from '@/lib/file-storage-types';
 
 // Song scanning
-export { scanSongsFolderTauri } from '@/lib/file-storage-scanner';
+export { scanSongsFolderTauri, scanSingleTxtFileTauri, isTxtFileSource } from '@/lib/file-storage-scanner';
 
 // Media loading
 export {

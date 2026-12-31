@@ -256,6 +256,12 @@ struct NativeDirEntry {
     is_directory: bool,
     is_file: bool,
     path: String,
+    /// True when the entry itself is a symbolic link / junction / reparse
+    /// point (does NOT follow the link — unlike is_directory/is_file, which
+    /// describe the link TARGET). The frontend folder scanner uses this to
+    /// detect symlink cycles: recursing into a junction that points back at
+    /// an ancestor loops forever without it.
+    is_symlink: bool,
 }
 
 #[tauri::command]
@@ -284,15 +290,41 @@ fn read_dir_entries(dir: &std::path::Path, display_path: &str) -> Result<Vec<Nat
         let entry_path = entry.path();
         let name = entry.file_name().to_string_lossy().to_string();
         let full_path = entry_path.to_string_lossy().to_string();
+        // file_type() does NOT follow the link (readdir metadata on Unix,
+        // reparse-tag on Windows) — is_symlink is true for symlinks AND
+        // junctions/mount points. No extra syscall needed.
+        let is_symlink = entry.file_type().map(|ft| ft.is_symlink()).unwrap_or(false);
         result.push(NativeDirEntry {
             name,
             is_directory: entry_path.is_dir(),
             is_file: entry_path.is_file(),
             path: full_path,
+            is_symlink,
         });
     }
 
     Ok(result)
+}
+
+/// Resolve a path to its canonical form (absolute, symlinks fully resolved).
+/// Returns the canonical path with the Windows extended-length (`\\?\`)
+/// prefix stripped — the same format the frontend works with — or None when
+/// the path does not exist or is not accessible. Used by the folder scanner
+/// for symlink-cycle detection (a junction pointing back at an ancestor
+/// canonicalizes to that ancestor → already-visited → recursion stops).
+#[tauri::command]
+fn native_realpath(file_path: String) -> Option<String> {
+    let validated = validate_safe_path(&file_path).ok()?;
+    for candidate in resolve_path_candidates(&file_path, &validated) {
+        if let Ok(canonical) = candidate.canonicalize() {
+            let mut s = canonical.to_string_lossy().to_string();
+            if let Some(stripped) = s.strip_prefix(r"\\?\") {
+                s = stripped.to_string();
+            }
+            return Some(s);
+        }
+    }
+    None
 }
 
 /// Open a native folder picker dialog.
@@ -732,6 +764,7 @@ pub fn run() {
             native_read_file_text,
             native_file_exists,
             native_read_dir,
+            native_realpath,
             native_mkdir,
             native_write_file_bytes,
             native_write_file_text,

@@ -8,6 +8,7 @@ import { matchUltraStarNoteLine, normalizeUltraStarWordBoundaries } from '@/lib/
 import {
   nativeReadFileText,
   nativeReadDir,
+  nativeRealpath,
 } from '@/lib/native-fs';
 import { normalizeTxtContent } from '@/lib/utils';
 import { AUDIO_EXTENSIONS, VIDEO_EXTENSIONS, TXT_EXTENSIONS, COVER_EXTENSIONS } from '@/lib/media-extensions';
@@ -23,47 +24,105 @@ interface CollectedFile {
   name: string;
 }
 
+/** Shared mutable state of one folder walk (cycle protection + caps). */
+interface WalkState {
+  /** Canonical identity of every directory already walked — symlink/junction
+   *  cycles (a link pointing back at an ancestor) hit this set and stop.
+   *  Normal dirs are keyed by their canonical path (Rust canonicalizes every
+   *  native_read_dir argument, so entry paths are canonical-rooted); symlinked
+   *  dirs are keyed by their RESOLVED target via native_realpath. */
+  visitedDirs: Set<string>;
+  dirCount: number;
+  fileCount: number;
+  /** Non-fatal notices (cap reached, cycle cut) for the scan result. */
+  notices: string[];
+  /** Optional live progress sink (called every ~25 directories). */
+  onProgress?: (stats: { dirs: number; files: number }) => void;
+}
+
+/** Hard safety rails against runaway scans (e.g. a source accidentally
+ *  pointing at a drive root). Generous enough for large song collections:
+ *  a classic one-folder-per-song library with 20 000 songs stays under the
+ *  directory cap; song folders deeper than 32 levels do not exist. */
+const MAX_WALK_DEPTH = 32;
+const MAX_WALK_DIRS = 50_000;
+const MAX_WALK_FILES = 200_000;
+
+/** Normalize a path to the canonical key form used by visitedDirs
+ *  (forward slashes, no trailing slash, NFC). */
+function walkKey(p: string): string {
+  return p.replace(/\\/g, '/').replace(/\/+$/, '').normalize('NFC');
+}
+
 async function collectAllFiles(
   basePath: string,
-  currentPath: string
+  currentPath: string,
+  state: WalkState,
+  depth: number,
+  relPrefix: string
 ): Promise<CollectedFile[]> {
   const files: CollectedFile[] = [];
-  
+
+  if (depth > MAX_WALK_DEPTH) {
+    state.notices.push(`Max directory depth (${MAX_WALK_DEPTH}) exceeded at '${relPrefix || '.'}' — subfolders skipped.`);
+    return files;
+  }
+
   try {
     // Use native command to bypass ACL
     const entries = await nativeReadDir(currentPath);
-    
+    state.dirCount++;
+    if (state.dirCount % 25 === 0) {
+      state.onProgress?.({ dirs: state.dirCount, files: state.fileCount });
+    }
+
     for (const entry of entries) {
       // Windows: Tauri/Rust may return paths with the \\?\ Extended-Length prefix.
       // Strip it so paths match the basePath format (C:/Users/...).
       const fullPath = entry.path.replace(/^\\\\\?\\/, '');
-      
-      // CRITICAL FIX: Normalize path separators for cross-platform support.
-      // Rust fs::read_dir returns OS-native separators (\ on Windows, / on Unix).
-      // We normalize to forward slashes so all downstream code works consistently.
-      // Also strip trailing slashes to ensure correct prefix matching.
-      // CRITICAL FIX 2: Normalize to NFC so that the startsWith comparison works
-      // on macOS where the OS may return NFD paths while basePath (from
-      // normalizeFilePath) is NFC. Without this, paths with accented chars fail.
-      const normalizedBase = basePath.replace(/\\/g, '/').replace(/\/+$/, '').normalize('NFC');
-      const normalizedFull = fullPath.replace(/\\/g, '/').replace(/\/+$/, '').normalize('NFC');
-      
-      let relativePath: string;
-      if (normalizedFull.startsWith(normalizedBase + '/')) {
-        relativePath = normalizedFull.slice(normalizedBase.length + 1);
-      } else if (normalizedFull === normalizedBase) {
-        // Current directory is the base itself (no trailing slash)
-        continue;
-      } else {
-        // eslint-disable-next-line no-console
-        console.warn('[TauriScanner] Path prefix mismatch:', { basePath, fullPath });
-        relativePath = normalizedFull;
-      }
-      
+
       if (entry.is_directory) {
-        const subFiles = await collectAllFiles(basePath, fullPath);
-        files.push(...subFiles);
+        // ── Cycle protection (the R147 infinite-loop fix) ──
+        // A symlink/junction directory is identified by its RESOLVED target
+        // (native_realpath); normal directories are their own canonical key.
+        // A link that resolves to an already-visited directory (a cycle back
+        // to an ancestor, or a second link to the same target) is skipped.
+        let key: string;
+        if (entry.is_symlink) {
+          const resolved = await nativeRealpath(fullPath);
+          key = resolved !== null ? walkKey(resolved) : walkKey(fullPath);
+        } else {
+          key = walkKey(fullPath);
+        }
+        if (state.visitedDirs.has(key)) {
+          state.notices.push(`Symlink cycle detected at '${relPrefix ? `${relPrefix}/` : ''}${entry.name}' — not followed.`);
+          continue;
+        }
+        if (state.dirCount >= MAX_WALK_DIRS) {
+          state.notices.push(`Directory limit (${MAX_WALK_DIRS}) reached — remaining subfolders skipped.`);
+          continue;
+        }
+        state.visitedDirs.add(key);
+        // Recurse. The children are addressed through their VIRTUAL position
+        // (the link path inside the source), not their physical target — the
+        // song's baseFolder + relativePath must stay resolvable via the link.
+        const subFiles = await collectAllFiles(
+          basePath,
+          fullPath,
+          state,
+          depth + 1,
+          relPrefix ? `${relPrefix}/${entry.name}` : entry.name
+        );
+        for (const f of subFiles) files.push(f);
       } else if (entry.is_file) {
+        if (state.fileCount >= MAX_WALK_FILES) {
+          state.notices.push(`File limit (${MAX_WALK_FILES}) reached — remaining files skipped.`);
+          continue;
+        }
+        state.fileCount++;
+        // Relative path = position inside the source (relPrefix threading —
+        // no absolute-path prefix matching, which broke for symlinked roots).
+        const relativePath = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
         // CRITICAL: Normalize HTML entities that may have been introduced
         // during Tauri IPC serialization (e.g. &amp; → &)
         files.push({
@@ -77,7 +136,7 @@ async function collectAllFiles(
     // eslint-disable-next-line no-console
     console.warn('[TauriScanner] Could not read directory:', currentPath, error);
   }
-  
+
   return files;
 }
 
@@ -317,14 +376,14 @@ async function processTxtFile(
   };
 }
 
-// Process a folder: collect ALL txt files, audio/video/cover (shared),
-// and produce one TauriScannedSong per .txt file.
-async function processFolder(
-  folderPath: string,
-  files: Map<string, { path: string; name: string }>,
-  baseFolder: string
-): Promise<TauriScannedSong[]> {
-  // Collect shared media files (audio, video, cover — same for all .txt in folder)
+/** Classify the files of ONE folder into txt/audio/video/cover buckets
+ *  (shared media files apply to all .txt files in that folder). */
+function classifyFolderFiles(files: Map<string, { path: string; name: string }>): {
+  txtFiles: { path: string; name: string }[];
+  audioFile: { path: string; name: string } | null;
+  videoFile: { path: string; name: string } | null;
+  coverFile: { path: string; name: string } | null;
+} {
   let audioFile: { path: string; name: string } | null = null;
   let videoFile: { path: string; name: string } | null = null;
   let coverFile: { path: string; name: string } | null = null;
@@ -343,6 +402,17 @@ async function processFolder(
       if (!coverFile || isPriorityCover) coverFile = file;
     }
   }
+  return { txtFiles, audioFile, videoFile, coverFile };
+}
+
+// Process a folder: collect ALL txt files, audio/video/cover (shared),
+// and produce one TauriScannedSong per .txt file.
+async function processFolder(
+  folderPath: string,
+  files: Map<string, { path: string; name: string }>,
+  baseFolder: string
+): Promise<TauriScannedSong[]> {
+  const { txtFiles, audioFile, videoFile, coverFile } = classifyFolderFiles(files);
 
   // Must have at least one TXT. Local audio/video is NO longer required:
   // STREAMING-ONLY txts (remote #VIDEO/#SOURCE URL — the AllKaraoke
@@ -420,7 +490,10 @@ function parseLyricsFromTxt(content: string, bpm: number, gap: number): LyricLin
 
 // Scan a songs folder recursively using Tauri's fs plugin
 // This is the PRIMARY method for loading songs in Tauri
-export async function scanSongsFolderTauri(baseSongsFolder: string): Promise<TauriScanResult> {
+export async function scanSongsFolderTauri(
+  baseSongsFolder: string,
+  onProgress?: (stats: { dirs: number; files: number }) => void,
+): Promise<TauriScanResult> {
   const result: TauriScanResult = {
     songs: [],
     errors: [],
@@ -432,36 +505,50 @@ export async function scanSongsFolderTauri(baseSongsFolder: string): Promise<Tau
     return result;
   }
 
-
-
   try {
-    // Collect ALL files first, then group by folder
-    const allFiles = await collectAllFiles(baseSongsFolder, baseSongsFolder);
-    result.scannedFiles = allFiles.length;
-    
+    // ── Cycle protection: seed the visited set with the canonical identity
+    // of the ROOT. nativeRealpath resolves symlinks/junctions, so a junction
+    // INSIDE the tree pointing back at this root canonicalizes to the same
+    // key and is not followed. Without a resolution (command unavailable /
+    // broken link) the root key falls back to the normalized path — the
+    // depth cap then bounds any cycle.
+    const canonicalRoot = await nativeRealpath(baseSongsFolder);
+    const rootKey = canonicalRoot !== null ? walkKey(canonicalRoot) : walkKey(baseSongsFolder);
+    const state: WalkState = {
+      visitedDirs: new Set([rootKey]),
+      dirCount: 0,
+      fileCount: 0,
+      notices: [],
+      onProgress,
+    };
 
-    
+    // Collect ALL files first, then group by folder
+    const allFiles = await collectAllFiles(baseSongsFolder, baseSongsFolder, state, 0, '');
+    result.scannedFiles = allFiles.length;
+    if (state.notices.length > 0) {
+      // Non-fatal, but surfaced so a silently truncated scan is diagnosable
+      result.errors.push(...state.notices);
+    }
+
     // Group files by their parent folder
     const folderMap = new Map<string, Map<string, { path: string; name: string }>>();
-    
+
     for (const file of allFiles) {
       // Get parent folder path relative to base folder
       const relativePath = file.relativePath;
       const pathParts = relativePath.split('/');
-      
+
       // The song folder is the immediate parent of the file
       // For path like "Artist/Album/song.txt", the folder is "Artist/Album"
       const parentFolder = pathParts.length > 1 ? pathParts.slice(0, -1).join('/') : '';
-      
+
       if (!folderMap.has(parentFolder)) {
         folderMap.set(parentFolder, new Map());
       }
-      
+
       const folderFiles = folderMap.get(parentFolder);
       if (folderFiles) folderFiles.set(file.name, { path: relativePath, name: file.name });
     }
-    
-    
 
     // Process each folder
     // CRITICAL: Pass the absolute baseSongsFolder, NOT the relative songFolder from the map!
@@ -470,11 +557,90 @@ export async function scanSongsFolderTauri(baseSongsFolder: string): Promise<Tau
       const songs = await processFolder(songFolder, files, baseSongsFolder);
       result.songs.push(...songs);
     }
-    
-
   } catch (error) {
     // eslint-disable-next-line no-console
     console.error('[TauriScanner] Scan failed:', error);
+    result.errors.push(`Scan failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
+  }
+
+  return result;
+}
+
+/** True when a library source path denotes a single UltraStar .txt FILE
+ *  (the AllPartyKaraoke streaming concept — one txt, no folder, no local
+ *  media) rather than a folder to scan recursively. */
+export function isTxtFileSource(sourcePath: string): boolean {
+  return /\.txt$/i.test(sourcePath);
+}
+
+// Scan a SINGLE .txt file as its own library source (R147 — AllPartyKaraoke
+// concept: standalone streaming txts without any folder structure).
+// Sibling files in the same directory serve as optional media fallbacks
+// (a classic txt next to its mp3/cover works too), but NO recursion happens.
+export async function scanSingleTxtFileTauri(filePath: string): Promise<TauriScanResult> {
+  const result: TauriScanResult = {
+    songs: [],
+    errors: [],
+    scannedFiles: 1,
+  };
+
+  if (!isTauri()) {
+    result.errors.push('Not running in Tauri - cannot use file system scan');
+    return result;
+  }
+
+  const normalized = normalizeFilePath(filePath);
+  const lastSlash = normalized.lastIndexOf('/');
+  if (lastSlash <= 0 || lastSlash === normalized.length - 1) {
+    result.errors.push(`Not a valid file path: ${filePath}`);
+    return result;
+  }
+  const baseFolder = normalized.slice(0, lastSlash);
+  const fileName = normalized.slice(lastSlash + 1);
+  if (!isTxtFileSource(fileName)) {
+    result.errors.push(`Not an UltraStar txt file: ${fileName}`);
+    return result;
+  }
+
+  try {
+    // Optional media fallbacks: direct siblings (non-recursive) in the same
+    // directory. AllPartyKaraoke txts need none of them — their media is the
+    // #VIDEO stream — but a classic txt lying next to its audio/cover files
+    // keeps working as a single-file source too.
+    let audioFile: { path: string; name: string } | null = null;
+    let videoFile: { path: string; name: string } | null = null;
+    let coverFile: { path: string; name: string } | null = null;
+    try {
+      const siblings = await nativeReadDir(baseFolder);
+      const siblingMap = new Map<string, { path: string; name: string }>();
+      for (const entry of siblings) {
+        if (entry.is_file) {
+          siblingMap.set(entry.name, { path: entry.name, name: entry.name });
+        }
+      }
+      ({ audioFile, videoFile, coverFile } = classifyFolderFiles(siblingMap));
+    } catch {
+      // Directory not readable (or gone) — a streaming txt still works
+      // without sibling fallbacks.
+    }
+
+    // folderPath '' = the file lies directly in its base folder
+    const song = await processTxtFile(
+      { path: fileName, name: fileName },
+      '',
+      audioFile,
+      videoFile,
+      coverFile,
+      baseFolder,
+    );
+    if (song) {
+      result.songs.push(song);
+    } else {
+      result.errors.push(`No playable media found for '${fileName}' (no local audio/video next to it and no #VIDEO stream).`);
+    }
+  } catch (error) {
+    // eslint-disable-next-line no-console
+    console.error('[TauriScanner] Single-file scan failed:', error);
     result.errors.push(`Scan failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
   }
 

@@ -41,6 +41,7 @@ library: {
     foundSongs: '{n} Songs gefunden, importiere...',
     importing: 'Importiere {current}/{total}...',
     scanningAdditional: 'Zusätzliche Quelle wird gescannt: {source}...',
+    scanningProgress: '{dirs} Ordner · {files} Dateien',
     importSuccessAdditional: ' (+{n} aus zusätzlichen Quellen)',
     additionalScanComplete: '{n} Songs aus zusätzlichen Quellen importiert!',
     additionalScanNoNew: 'Keine neuen Songs gefunden — zusätzliche Quellen enthielten nur bereits vorhandene Songs.',

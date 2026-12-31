@@ -38,6 +38,8 @@ vi.mock('@/lib/native-fs', () => ({
     },
   ]),
   nativeReadFileText: vi.fn(async () => currentTxtContent),
+  // R147 cycle protection: the scan resolves the root identity first
+  nativeRealpath: vi.fn(async (p: string) => p),
 }));
 
 import { scanSongsFolderTauri } from '@/lib/file-storage-scanner';

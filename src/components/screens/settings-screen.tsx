@@ -367,10 +367,10 @@ function SettingsScreen() {
           resetComplete={folderScanner.resetComplete}
           folderSaveComplete={folderScanner.folderSaveComplete}
           tx={tx}
-          additionalFolders={folderScanner.additionalFolders}
+          additionalSources={folderScanner.additionalSources}
           additionalSongCounts={folderScanner.additionalSongCounts}
-          addAdditionalFolder={folderScanner.addAdditionalFolder}
-          removeAdditionalFolder={folderScanner.removeAdditionalFolder}
+          addAdditionalSource={folderScanner.addAdditionalSource}
+          removeAdditionalSource={folderScanner.removeAdditionalSource}
           handleScanAdditionalSources={folderScanner.handleScanAdditionalSources}
         />
       )}

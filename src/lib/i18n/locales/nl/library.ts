@@ -40,6 +40,7 @@ export const libraryTranslations = {
       foundSongs: '{n} nummers gevonden, importeren...',
       importing: 'Importeren {current}/{total}...',
       scanningAdditional: 'Extra bron scannen: {source}...',
+      scanningProgress: '{dirs} mappen · {files} bestanden',
       importSuccessAdditional: ' (+{n} uit extra bronnen)',
       additionalScanComplete: '{n} nummers geïmporteerd uit extra bronnen!',
       additionalScanNoNew: 'Geen nieuwe nummers gevonden: extra bronnen bevatten alleen nummers die al in de bibliotheek staan.',

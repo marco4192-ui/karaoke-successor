@@ -40,6 +40,7 @@ export const libraryTranslations = {
       foundSongs: '{n}곡을 찾았어요, 가져오는 중...',
       importing: '{current}/{total} 가져오는 중...',
       scanningAdditional: '추가 소스를 스캔하는 중: {source}...',
+      scanningProgress: '{dirs}개 폴더 · {files}개 파일',
       importSuccessAdditional: ' (추가 소스에서 +{n}곡)',
       additionalScanComplete: '추가 소스에서 {n}곡을 가져왔습니다!',
       additionalScanNoNew: '새 곡을 찾지 못했습니다 — 추가 소스에는 이미 있는 곡만 있었습니다.',

@@ -7,7 +7,7 @@ import { remapSongIdsInPlaylists, remapPlayCountIds, getAllReferencedSongIds } f
 import { clearCustomSongsFromDB } from '@/lib/db/custom-songs-db';
 import { Song } from '@/types/game';
 import { TauriScannedSong } from '@/lib/file-storage-types';
-import { isTauri, normalizeFilePath } from '@/lib/tauri-file-storage';
+import { isTauri, normalizeFilePath, isTxtFileSource } from '@/lib/tauri-file-storage';
 import { safeAlert, safeConfirm, safePrompt } from '@/lib/safe-dialog';
 import { useTranslation } from '@/lib/i18n/translations';
 import { nativePickFolder } from '@/lib/native-fs';
@@ -18,8 +18,9 @@ interface ScanProgress {
   count: number;
 }
 
-/** Result of adding a folder as an additional library source. */
-export type AddFolderStatus = 'added' | 'duplicate' | 'nested';
+/** Result of adding a source (folder or single .txt file) to the additional
+ *  library sources. */
+export type AddSourceStatus = 'added' | 'duplicate' | 'nested';
 
 interface UseFolderScannerReturn {
   songsFolder: string;
@@ -39,31 +40,45 @@ interface UseFolderScannerReturn {
   executeClearAllData: () => Promise<void>;
   initializeFromStorage: () => void;
   // ── Additional library sources (additive, removable) ──
-  additionalFolders: string[];
-  /** Songs currently in the library per additional source folder. */
+  /** Sources may be FOLDERS (scanned recursively) or single .txt FILES
+   *  (the AllPartyKaraoke streaming concept — one txt, no folder). */
+  additionalSources: string[];
+  /** Songs currently in the library per additional source. */
   additionalSongCounts: Record<string, number>;
-  /** Adds a folder as additional source (validates, persists) — no scan. */
-  addAdditionalFolder: (_path: string) => Promise<AddFolderStatus>;
+  /** Adds a source (validated, persisted) — no scan. */
+  addAdditionalSource: (_path: string) => Promise<AddSourceStatus>;
   /** Removes a source AND its songs from the library. */
-  removeAdditionalFolder: (_folder: string) => Promise<void>;
+  removeAdditionalSource: (_source: string) => Promise<void>;
   /** Scans ONLY the additional sources (additive, no reset). */
   handleScanAdditionalSources: () => Promise<void>;
 }
 
 // ── Module-level helpers ─────────────────────────────────────────────────────
 
-/** Read the configured additional library sources from localStorage. */
-function getAdditionalFolders(): string[] {
+/** Read the configured additional library sources from localStorage.
+ *  Entries are FOLDER paths (scanned recursively) or single .txt FILE paths
+ *  (AllPartyKaraoke streaming txts — see isTxtFileSource). */
+function getAdditionalSources(): string[] {
   return getJsonOptional<string[]>(StorageKeys.ADDITIONAL_SONG_FOLDERS) ?? [];
 }
 
-/** Songs currently in the library, grouped per additional source folder. */
-function countAdditionalSongsByFolder(songs: Song[], folders: string[]): Record<string, number> {
+/** Songs currently in the library, grouped per additional source.
+ *  Folder sources match by song.baseFolder; file sources match by the song's
+ *  full txt path (`${baseFolder}/${relativeTxtPath}`) — exactly the identity
+ *  scanSingleTxtFileTauri produces. */
+function countAdditionalSongsBySource(songs: Song[], sources: string[]): Record<string, number> {
   const counts: Record<string, number> = {};
-  const folderSet = new Set(folders);
+  const folderSources = new Set(sources.filter(s => !isTxtFileSource(s)));
+  const fileSources = new Set(sources.filter(s => isTxtFileSource(s)));
   for (const song of songs) {
-    if (song.baseFolder && folderSet.has(song.baseFolder)) {
+    if (!song.baseFolder) continue;
+    if (folderSources.has(song.baseFolder)) {
       counts[song.baseFolder] = (counts[song.baseFolder] ?? 0) + 1;
+    } else if (song.relativeTxtPath) {
+      const pathKey = `${song.baseFolder}/${song.relativeTxtPath}`;
+      if (fileSources.has(pathKey)) {
+        counts[pathKey] = (counts[pathKey] ?? 0) + 1;
+      }
     }
   }
   return counts;
@@ -272,12 +287,12 @@ export function useFolderScanner(): UseFolderScannerReturn {
   const [resetComplete, setResetComplete] = useState(false);
 
   // ── Additional library sources (additive, removable) ──
-  const [additionalFolders, setAdditionalFolders] = useState<string[]>([]);
+  const [additionalSources, setAdditionalSources] = useState<string[]>([]);
   const [additionalSongCounts, setAdditionalSongCounts] = useState<Record<string, number>>({});
 
   /** Refresh the per-source song counts from the current library. */
   const refreshAdditionalCounts = useCallback(() => {
-    setAdditionalSongCounts(countAdditionalSongsByFolder(getAllSongs(), getAdditionalFolders()));
+    setAdditionalSongCounts(countAdditionalSongsBySource(getAllSongs(), getAdditionalSources()));
   }, []);
 
   const { t } = useTranslation();
@@ -318,10 +333,10 @@ export function useFolderScanner(): UseFolderScannerReturn {
       // CRITICAL: only update state when the CONTENT actually changed — this
       // runs from an effect keyed on the (per-render) hook return object, so
       // an unconditional fresh-array/-object setState would loop infinitely.
-      const folders = getAdditionalFolders();
-      setAdditionalFolders(prev =>
-        JSON.stringify(prev) === JSON.stringify(folders) ? prev : folders);
-      const counts = countAdditionalSongsByFolder(getAllSongs(), folders);
+      const sources = getAdditionalSources();
+      setAdditionalSources(prev =>
+        JSON.stringify(prev) === JSON.stringify(sources) ? prev : sources);
+      const counts = countAdditionalSongsBySource(getAllSongs(), sources);
       setAdditionalSongCounts(prev =>
         JSON.stringify(prev) === JSON.stringify(counts) ? prev : counts);
     } catch {
@@ -331,20 +346,22 @@ export function useFolderScanner(): UseFolderScannerReturn {
 
   /**
    * Scan ALL additional library sources and add their songs to the CURRENT
-   * library (additive — never resets the library). Songs already present
-   * (same file path, same stable ID, or same title/artist/duration) are
-   * skipped, so repeated scans — or a source that overlaps the base folder —
-   * never produce duplicate entries. Returns the number of newly imported songs.
+   * library (additive — never resets the library). Sources may be folders
+   * (recursive scan) or single .txt files (AllPartyKaraoke streaming txts).
+   * Songs already present (same file path, same stable ID, or same
+   * title/artist/duration) are skipped, so repeated scans — or a source that
+   * overlaps the base folder — never produce duplicate entries.
+   * Returns the number of newly imported songs plus non-fatal scan errors.
    */
   const scanAdditionalSources = useCallback(async (opts: {
     progressBase: number;
     idResolver: ReturnType<typeof makeStableIdResolver>;
     carryVerifiedAt: ReturnType<typeof makeCarryVerifiedAt>;
-  }): Promise<number> => {
-    const additionalFolders = getAdditionalFolders();
-    if (additionalFolders.length === 0) return 0;
+  }): Promise<{ imported: number; errors: string[] }> => {
+    const sources = getAdditionalSources();
+    if (sources.length === 0) return { imported: 0, errors: [] };
 
-    const { scanSongsFolderTauri, getSongMediaUrl } = await import('@/lib/tauri-file-storage');
+    const { scanSongsFolderTauri, scanSingleTxtFileTauri, getSongMediaUrl } = await import('@/lib/tauri-file-storage');
 
     // Dedupe basis: everything already in the library (grows per imported batch)
     const existing = getAllSongs();
@@ -354,28 +371,54 @@ export function useFolderScanner(): UseFolderScannerReturn {
     );
     const existingMetaKeys = new Set(existing.map(s => `${s.title}|${s.artist}|${Math.round(s.duration || 0)}`));
 
+    const scanErrors: string[] = [];
     let imported = 0;
-    for (const extraFolder of additionalFolders) {
+
+    for (const source of sources) {
       try {
-        const sourceName = extraFolder.split(/[/\\]/).pop() || extraFolder;
+        const sourceName = source.split(/[/\\]/).pop() || source;
+        const isFileSource = isTxtFileSource(source);
+        const baseMessage = t('library.scanProgress.scanningAdditional').replace('{source}', sourceName);
         setScanProgress({
           stage: 'scanning',
-          message: t('library.scanProgress.scanningAdditional').replace('{source}', sourceName),
+          message: baseMessage,
           count: opts.progressBase + imported,
         });
-        const extraResult = await scanSongsFolderTauri(normalizeFilePath(extraFolder));
-        if (extraResult.songs.length === 0) continue;
+        // Folder sources get live progress (dir/file counters) so a large or
+        // slow source never looks like a frozen scan.
+        const onProgress = (stats: { dirs: number; files: number }) => {
+          setScanProgress({
+            stage: 'scanning',
+            message: `${baseMessage} — ${t('library.scanProgress.scanningProgress')
+              .replace('{dirs}', String(stats.dirs))
+              .replace('{files}', String(stats.files))}`,
+            count: opts.progressBase + imported,
+          });
+        };
+        const result = isFileSource
+          ? await scanSingleTxtFileTauri(source)
+          : await scanSongsFolderTauri(normalizeFilePath(source), onProgress);
+        if (result.errors.length > 0) {
+          scanErrors.push(...result.errors.map(e => `${sourceName}: ${e}`));
+        }
+        if (result.songs.length === 0) continue;
         const extraSongs: Song[] = [];
-        for (const scanned of extraResult.songs) {
+        for (const scanned of result.songs) {
           try {
             const calculatedDuration = calculateScannedDuration(scanned);
+            // baseFolder of the SONG: the scanned folder for folder sources,
+            // the file's parent directory for single-file sources — media
+            // resolution (baseFolder + relativePath) works for both.
+            const songBaseFolder = scanned.baseFolder;
             // REUSE the previous scan's ID when the identity matches
             // (keeps playlist / play-count references alive).
-            const songId = opts.idResolver.resolve(extraFolder, scanned.relativeTxtPath, scanned.title, scanned.artist, calculatedDuration);
+            const songId = opts.idResolver.resolve(songBaseFolder, scanned.relativeTxtPath, scanned.title, scanned.artist, calculatedDuration);
 
             // Skip songs that are already in the library — a repeated scan
-            // must never duplicate entries.
-            const pathKey = scanned.relativeTxtPath ? `${extraFolder}/${scanned.relativeTxtPath}` : undefined;
+            // must never duplicate entries. File sources produce pathKeys
+            // identical to the folder-scan ones, so a song added via a single
+            // file is recognized again when its folder becomes a source.
+            const pathKey = scanned.relativeTxtPath ? `${songBaseFolder}/${scanned.relativeTxtPath}` : undefined;
             const metaKey = `${scanned.title}|${scanned.artist}|${Math.round(calculatedDuration || 0)}`;
             if (pathKey && existingPathKeys.has(pathKey)) continue;
             if (existingIds.has(songId)) continue;
@@ -384,13 +427,13 @@ export function useFolderScanner(): UseFolderScannerReturn {
             let coverImage: string | undefined = undefined;
             try {
               if (scanned.relativeCoverPath) {
-                coverImage = await getSongMediaUrl(scanned.relativeCoverPath, extraFolder) || undefined;
+                coverImage = await getSongMediaUrl(scanned.relativeCoverPath, songBaseFolder) || undefined;
               }
             } catch {
               // Cover loading failed for this song — continue without cover
             }
 
-            extraSongs.push(buildSongFromScanned(scanned, extraFolder, songId, {
+            extraSongs.push(buildSongFromScanned(scanned, songBaseFolder, songId, {
               coverImage,
               metadataVerifiedAt: opts.carryVerifiedAt(songId, scanned),
             }));
@@ -399,7 +442,7 @@ export function useFolderScanner(): UseFolderScannerReturn {
             existingMetaKeys.add(metaKey);
             imported++;
           } catch {
-            // Skip individual song errors in additional folders
+            // Skip individual song errors in additional sources
           }
         }
         if (extraSongs.length > 0) {
@@ -407,10 +450,11 @@ export function useFolderScanner(): UseFolderScannerReturn {
         }
       } catch (e) {
         // eslint-disable-next-line no-console
-        console.warn(`[Settings] Failed to scan additional folder: ${extraFolder}`, e);
+        console.warn(`[Settings] Failed to scan additional source: ${source}`, e);
+        scanErrors.push(`${source}: ${e instanceof Error ? e.message : 'Scan failed'}`);
       }
     }
-    return imported;
+    return { imported, errors: scanErrors };
   }, [t]);
 
   // Perform folder scan and import songs
@@ -445,10 +489,20 @@ export function useFolderScanner(): UseFolderScannerReturn {
         return;
       }
 
-      // Run the scan with the normalized path
+      // Run the scan with the normalized path (live dir/file counters keep
+      // the progress card moving on large libraries)
       // eslint-disable-next-line no-console
       console.log('[FolderScanner] Starting scan:', normalizedFolder);
-      const result = await scanSongsFolderTauri(normalizedFolder);
+      const onScanProgress = (stats: { dirs: number; files: number }) => {
+        setScanProgress({
+          stage: 'scanning',
+          message: `${t('library.scanProgress.scanning')} — ${t('library.scanProgress.scanningProgress')
+            .replace('{dirs}', String(stats.dirs))
+            .replace('{files}', String(stats.files))}`,
+          count: 0,
+        });
+      };
+      const result = await scanSongsFolderTauri(normalizedFolder, onScanProgress);
       // eslint-disable-next-line no-console
       console.log('[FolderScanner] Scan result:', result.songs.length, 'songs,', result.scannedFiles, 'files scanned,', result.errors.length, 'errors');
       if (result.errors.length > 0) {
@@ -549,13 +603,20 @@ export function useFolderScanner(): UseFolderScannerReturn {
       // ── Scan additional library sources (additive, no reset) ──
       // ALWAYS runs — also when the base folder yielded nothing, so a library
       // can be extended by (or consist of) additional sources alone.
-      const additionalImported = await scanAdditionalSources({
+      const {
+        imported: additionalImported,
+        errors: additionalErrors,
+      } = await scanAdditionalSources({
         progressBase: imported,
         // Reuse the resolver built from the PRE-scan snapshot — additional
         // songs keep their previous IDs the same way base-folder songs do.
         idResolver,
         carryVerifiedAt,
       });
+      if (additionalErrors.length > 0) {
+        // eslint-disable-next-line no-console
+        console.warn('[FolderScanner] Additional source scan notices:', additionalErrors);
+      }
 
       // CRITICAL: Only invalidate songCache, NOT customSongsCache.
       // replaceCustomSongs already set customSongsCache correctly.
@@ -640,7 +701,16 @@ export function useFolderScanner(): UseFolderScannerReturn {
           message: t('library.scanProgress.additionalScanComplete').replace('{n}', String(additionalImported)),
           count: additionalImported
         });
-      } else if (getAdditionalFolders().length > 0) {
+      } else if (additionalErrors.length > 0) {
+        // Nothing new AND the sources reported problems (unreadable path,
+        // no playable media, …) — surface the first one instead of a bare
+        // "no new songs", which reads like success.
+        setScanProgress({
+          stage: 'error',
+          message: t('library.scanProgress.scanFailed').replace('{error}', additionalErrors[0]),
+          count: 0
+        });
+      } else if (getAdditionalSources().length > 0) {
         // Base folder empty AND additional sources yielded nothing new
         setScanProgress({
           stage: 'complete',
@@ -683,44 +753,68 @@ export function useFolderScanner(): UseFolderScannerReturn {
   }, [t, scanAdditionalSources, refreshAdditionalCounts]);
 
   /**
-   * Add a folder as an additional library source. Validates against the base
-   * folder and existing sources (exact duplicate or path overlap) and persists
-   * the list — does NOT scan (the caller triggers the scan, mirroring the
-   * base-folder flow where adding a folder immediately loads it).
+   * Add a source to the additional library sources. A source is a FOLDER
+   * (scanned recursively) or — the AllPartyKaraoke streaming concept — a
+   * single .txt FILE. Validates against the base folder and existing sources
+   * (exact duplicate or path overlap) and persists the list — does NOT scan
+   * (the caller triggers the scan, mirroring the base-folder flow where
+   * adding a folder immediately loads it).
    */
-  const addAdditionalFolder = useCallback(async (path: string): Promise<AddFolderStatus> => {
+  const addAdditionalSource = useCallback(async (path: string): Promise<AddSourceStatus> => {
     const normalized = normalizeFilePath(path.trim());
+    if (!normalized) return 'duplicate';
     const base = normalizeFilePath(songsFolder);
-    const current = getAdditionalFolders();
-    if (normalized === base || current.includes(normalized)) {
+    const current = getAdditionalSources();
+    if (current.includes(normalized)) {
       return 'duplicate';
     }
-    // A source that overlaps the base folder (parent or child of it) would
-    // only yield songs the base scan already imports — reject explicitly
-    // instead of silently adding 0 songs.
-    if (base && (normalized.startsWith(`${base}/`) || base.startsWith(`${normalized}/`))) {
-      return 'nested';
+    if (isTxtFileSource(normalized)) {
+      // Single-file source: reject when it lies inside the base folder or an
+      // existing folder source — those scans already import it.
+      const containers = [base, ...current.filter(s => !isTxtFileSource(s))];
+      for (const container of containers) {
+        if (container && normalized.startsWith(`${container}/`)) {
+          return 'nested';
+        }
+      }
+    } else {
+      // Folder source: reject exact base match and parent/child overlap.
+      if (normalized === base) {
+        return 'duplicate';
+      }
+      if (base && (normalized.startsWith(`${base}/`) || base.startsWith(`${normalized}/`))) {
+        return 'nested';
+      }
+      // A folder source that CONTAINS an existing single-file source would
+      // swallow it — reject explicitly.
+      if (current.some(s => isTxtFileSource(s) && s.startsWith(`${normalized}/`))) {
+        return 'nested';
+      }
     }
     const updated = [...current, normalized];
     setJson(StorageKeys.ADDITIONAL_SONG_FOLDERS, updated);
-    setAdditionalFolders(updated);
+    setAdditionalSources(updated);
     return 'added';
   }, [songsFolder]);
 
   /**
    * Remove an additional source AND its songs from the library. Sources are
    * temporary by design (party songs, special selections) — removing the
-   * folder therefore also removes what it contributed. Playlist references
+   * source therefore also removes what it contributed. Playlist references
    * stay intact and render as greyed-out "missing" entries (same behavior
    * as songs vanishing from the base folder).
    */
-  const removeAdditionalFolder = useCallback(async (folder: string) => {
-    const remaining = getAdditionalFolders().filter(f => f !== folder);
+  const removeAdditionalSource = useCallback(async (source: string) => {
+    const remaining = getAdditionalSources().filter(s => s !== source);
     setJson(StorageKeys.ADDITIONAL_SONG_FOLDERS, remaining);
-    setAdditionalFolders(remaining);
+    setAdditionalSources(remaining);
 
     const all = getAllSongs();
-    const kept = all.filter(s => s.baseFolder !== folder);
+    // Folder sources own their songs via baseFolder; single-file sources via
+    // the song's full txt path (`${baseFolder}/${relativeTxtPath}`).
+    const kept = isTxtFileSource(source)
+      ? all.filter(s => !(s.baseFolder && s.relativeTxtPath && `${s.baseFolder}/${s.relativeTxtPath}` === source))
+      : all.filter(s => s.baseFolder !== source);
     if (kept.length !== all.length) {
       replaceCustomSongs(kept);
       invalidateSongCache();
@@ -735,7 +829,7 @@ export function useFolderScanner(): UseFolderScannerReturn {
    * "Scannen" button in the Additional Library Sources card.
    */
   const handleScanAdditionalSources = useCallback(async () => {
-    if (getAdditionalFolders().length === 0) {
+    if (getAdditionalSources().length === 0) {
       setScanProgress({ stage: 'complete', message: t('settingsLibrary.noAdditionalSources'), count: 0 });
       return;
     }
@@ -754,7 +848,7 @@ export function useFolderScanner(): UseFolderScannerReturn {
       const idResolver = makeStableIdResolver(currentSongs);
       const carryVerifiedAt = makeCarryVerifiedAt(currentSongs);
 
-      const imported = await scanAdditionalSources({ progressBase: 0, idResolver, carryVerifiedAt });
+      const { imported, errors } = await scanAdditionalSources({ progressBase: 0, idResolver, carryVerifiedAt });
 
       invalidateSongCache();
       const finalSongs = getAllSongs();
@@ -763,13 +857,30 @@ export function useFolderScanner(): UseFolderScannerReturn {
       setSongCount(finalSongs.length);
       refreshAdditionalCounts();
       setFolderSaveComplete(true);
-      setScanProgress({
-        stage: 'complete',
-        message: imported > 0
-          ? t('library.scanProgress.additionalScanComplete').replace('{n}', String(imported))
-          : t('library.scanProgress.additionalScanNoNew'),
-        count: imported,
-      });
+      if (imported > 0) {
+        setScanProgress({
+          stage: 'complete',
+          message: t('library.scanProgress.additionalScanComplete').replace('{n}', String(imported)),
+          count: imported,
+        });
+      } else if (errors.length > 0) {
+        // Nothing new AND problems reported (unreadable path, no playable
+        // media, …) — surface the first one instead of a bare "no new songs",
+        // which reads like success.
+        // eslint-disable-next-line no-console
+        console.warn('[FolderScanner] Additional source scan notices:', errors);
+        setScanProgress({
+          stage: 'error',
+          message: t('library.scanProgress.scanFailed').replace('{error}', errors[0]),
+          count: 0,
+        });
+      } else {
+        setScanProgress({
+          stage: 'complete',
+          message: t('library.scanProgress.additionalScanNoNew'),
+          count: 0,
+        });
+      }
     } catch (error) {
       // eslint-disable-next-line no-console
       console.error('Additional sources scan failed:', error);
@@ -937,11 +1048,11 @@ export function useFolderScanner(): UseFolderScannerReturn {
     executeResetLibrary,
     executeClearAllData,
     initializeFromStorage,
-    // ── Additional library sources ──
-    additionalFolders,
+    // ── Additional library sources (folders + single .txt files) ──
+    additionalSources,
     additionalSongCounts,
-    addAdditionalFolder,
-    removeAdditionalFolder,
+    addAdditionalSource,
+    removeAdditionalSource,
     handleScanAdditionalSources,
   };
 }

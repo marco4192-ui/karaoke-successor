@@ -40,6 +40,7 @@ export const libraryTranslations = {
       foundSongs: 'Se encontraron {n} canciones, importando...',
       importing: 'Importando {current}/{total}...',
       scanningAdditional: 'Escaneando fuente adicional: {source}...',
+      scanningProgress: '{dirs} carpetas · {files} archivos',
       importSuccessAdditional: ' (+{n} de fuentes adicionales)',
       additionalScanComplete: '¡{n} canciones importadas de fuentes adicionales!',
       additionalScanNoNew: 'No se encontraron canciones nuevas: las fuentes adicionales solo contenían canciones ya presentes en la biblioteca.',

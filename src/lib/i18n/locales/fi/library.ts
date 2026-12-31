@@ -40,6 +40,7 @@ export const libraryTranslations = {
       foundSongs: 'Löydettiin {n} kappaletta, tuodaan…',
       importing: 'Tuodaan {current}/{total}…',
       scanningAdditional: 'Skannataan lisälähdettä: {source}…',
+      scanningProgress: '{dirs} kansiota · {files} tiedostoa',
       importSuccessAdditional: ' (+{n} lisälähteistä)',
       additionalScanComplete: '{n} kappaletta tuotu lisälähteistä!',
       additionalScanNoNew: 'Uusia kappaleita ei löytynyt: lisälähteissä oli vain kirjastossa jo olevia kappaleita.',

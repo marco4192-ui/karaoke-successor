@@ -40,6 +40,7 @@ export const libraryTranslations = {
       foundSongs: 'Hittade {n} låtar, importerar…',
       importing: 'Importerar {current}/{total}…',
       scanningAdditional: 'Skannar ytterligare källa: {source}…',
+      scanningProgress: '{dirs} mappar · {files} filer',
       importSuccessAdditional: ' (+{n} från ytterligare källor)',
       additionalScanComplete: '{n} låtar importerade från ytterligare källor!',
       additionalScanNoNew: 'Inga nya låtar hittades: ytterligare källor innehöll bara låtar som redan finns i biblioteket.',

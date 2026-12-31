@@ -19,15 +19,17 @@ import type { TauriScannedSong, TauriScanResult } from '@/lib/file-storage-types
 // ── Mocks ────────────────────────────────────────────────────────────────────
 
 // Desktop (Tauri) environment with a controllable folder scanner. Everything
-// else (normalizeFilePath, getSongMediaUrl, clearBlobUrlCache, …) stays real —
-// the barrel is jsdom-safe (pure re-exports, lazy Tauri access).
+// else (normalizeFilePath, isTxtFileSource, getSongMediaUrl, clearBlobUrlCache, …)
+// stays real — the barrel is jsdom-safe (pure re-exports, lazy Tauri access).
 const scanMock = vi.fn(async (_folder: string): Promise<TauriScanResult> => ({ songs: [], errors: [], scannedFiles: 0 }));
+const scanSingleMock = vi.fn(async (_file: string): Promise<TauriScanResult> => ({ songs: [], errors: [], scannedFiles: 1 }));
 vi.mock('@/lib/tauri-file-storage', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/tauri-file-storage')>();
   return {
     ...actual,
     isTauri: () => true,
-    scanSongsFolderTauri: (folder: string) => scanMock(folder),
+    scanSongsFolderTauri: (folder: string, _onProgress?: unknown) => scanMock(folder),
+    scanSingleTxtFileTauri: (file: string) => scanSingleMock(file),
   };
 });
 
@@ -102,6 +104,8 @@ describe('additional library sources (use-folder-scanner)', () => {
     clearSongCache();
     scanMock.mockReset();
     scanMock.mockResolvedValue(scanResult([]));
+    scanSingleMock.mockReset();
+    scanSingleMock.mockResolvedValue(scanResult([]));
   });
 
   afterEach(() => {
@@ -120,7 +124,7 @@ describe('additional library sources (use-folder-scanner)', () => {
     await act(async () => { cur().initializeFromStorage(); });
     await flush();
 
-    expect(cur().additionalFolders).toEqual([PARTY]);
+    expect(cur().additionalSources).toEqual([PARTY]);
     await act(async () => { await cur().handleScanAdditionalSources(); });
 
     expect(cur().songCount).toBe(3); // 1 base + 2 party
@@ -164,10 +168,10 @@ describe('additional library sources (use-folder-scanner)', () => {
     await act(async () => { await cur().handleScanAdditionalSources(); });
     expect(cur().songCount).toBe(2);
 
-    await act(async () => { await cur().removeAdditionalFolder(PARTY); });
+    await act(async () => { await cur().removeAdditionalSource(PARTY); });
 
     expect(cur().songCount).toBe(1); // only the base song remains
-    expect(cur().additionalFolders).toEqual([]);
+    expect(cur().additionalSources).toEqual([]);
     expect(cur().additionalSongCounts[PARTY]).toBeUndefined();
 
     const { getAllSongs } = await import('@/lib/game/song-library');
@@ -176,7 +180,7 @@ describe('additional library sources (use-folder-scanner)', () => {
     expect(remaining[0].baseFolder).toBe(BASE);
   });
 
-  it('addAdditionalFolder validates duplicates and base-folder overlaps', async () => {
+  it('addAdditionalSource validates duplicates and base-folder overlaps (folders)', async () => {
     setItem(StorageKeys.SONGS_FOLDER, BASE);
     setJson(StorageKeys.ADDITIONAL_SONG_FOLDERS, []);
 
@@ -186,18 +190,85 @@ describe('additional library sources (use-folder-scanner)', () => {
     let statuses: string[] = [];
     await act(async () => {
       statuses = [
-        await cur().addAdditionalFolder(BASE),        // equals base
-        await cur().addAdditionalFolder('/tmp/other'), // fine
-        await cur().addAdditionalFolder('/tmp/other'), // already a source
-        await cur().addAdditionalFolder(`${BASE}/sub`), // inside base
-        await cur().addAdditionalFolder('/tmp'),       // contains base
+        await cur().addAdditionalSource(BASE),        // equals base
+        await cur().addAdditionalSource('/tmp/other'), // fine
+        await cur().addAdditionalSource('/tmp/other'), // already a source
+        await cur().addAdditionalSource(`${BASE}/sub`), // inside base
+        await cur().addAdditionalSource('/tmp'),       // contains base
       ];
     });
 
     expect(statuses).toEqual(['duplicate', 'added', 'duplicate', 'nested', 'nested']);
-    expect(cur().additionalFolders).toEqual(['/tmp/other']);
+    expect(cur().additionalSources).toEqual(['/tmp/other']);
     // Persisted for the next app start
     expect(JSON.parse(localStorage.getItem(StorageKeys.ADDITIONAL_SONG_FOLDERS) || '[]')).toEqual(['/tmp/other']);
+  });
+
+  it('single .txt file sources: add → scan → count → remove (AllPartyKaraoke concept)', async () => {
+    const FILE = '/downloads/apk-song.txt';
+    setItem(StorageKeys.SONGS_FOLDER, BASE);
+    setJson(StorageKeys.ADDITIONAL_SONG_FOLDERS, []);
+    seedLibrary([]);
+
+    await renderHook();
+    await act(async () => { cur().initializeFromStorage(); });
+
+    // File inside the base folder is rejected (nested); a loose file is added
+    let status = '';
+    await act(async () => { status = await cur().addAdditionalSource(`${BASE}/song.txt`); });
+    expect(status).toBe('nested');
+    await act(async () => { status = await cur().addAdditionalSource(FILE); });
+    expect(status).toBe('added');
+    expect(cur().additionalSources).toEqual([FILE]);
+
+    // Scan: the single-file scanner runs (NOT the folder scanner)
+    scanSingleMock.mockImplementation(async (file: string) =>
+      file === FILE
+        ? scanResult([{
+            ...scannedSong('APK Stream', '/downloads'),
+            relativeTxtPath: 'apk-song.txt',
+          }])
+        : scanResult([]));
+    await act(async () => { await cur().handleScanAdditionalSources(); });
+    expect(scanSingleMock).toHaveBeenCalledWith(FILE);
+
+    expect(cur().songCount).toBe(1);
+    // Counted per FILE source via the path identity
+    expect(cur().additionalSongCounts[FILE]).toBe(1);
+    expect(cur().scanProgress?.stage).toBe('complete');
+    expect(cur().scanProgress?.count).toBe(1);
+
+    // Removing the file source removes its song
+    await act(async () => { await cur().removeAdditionalSource(FILE); });
+    expect(cur().songCount).toBe(0);
+    expect(cur().additionalSources).toEqual([]);
+  });
+
+  it('a file source and its parent folder source deduplicate against each other', async () => {
+    const FILE = '/downloads/apk-song.txt';
+    setJson(StorageKeys.ADDITIONAL_SONG_FOLDERS, [FILE]);
+    seedLibrary([]);
+
+    // The FILE source imports the song (pathKey /downloads/apk-song.txt)
+    scanSingleMock.mockImplementation(async (file: string) =>
+      file === FILE
+        ? scanResult([{ ...scannedSong('APK Stream', '/downloads'), relativeTxtPath: 'apk-song.txt' }])
+        : scanResult([]));
+    await renderHook();
+    await act(async () => { cur().initializeFromStorage(); });
+    await act(async () => { await cur().handleScanAdditionalSources(); });
+    expect(cur().songCount).toBe(1);
+
+    // A FOLDER scan that finds the SAME txt must not duplicate it — the
+    // folder scan produces the identical pathKey (/downloads/apk-song.txt).
+    scanMock.mockImplementation(async (folder: string) =>
+      folder === '/downloads'
+        ? scanResult([{ ...scannedSong('APK Stream', '/downloads'), relativeTxtPath: 'apk-song.txt' }])
+        : scanResult([]));
+    await act(async () => { await cur().addAdditionalSource('/downloads'); });
+    // Re-scan BOTH sources (file + folder) — the song must exist only once.
+    await act(async () => { await cur().handleScanAdditionalSources(); });
+    expect(cur().songCount).toBe(1); // still 1 — deduped across source types
   });
 
   it('base-folder scan with 0 base songs still loads additional sources (regression)', async () => {

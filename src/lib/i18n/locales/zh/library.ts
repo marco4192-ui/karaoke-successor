@@ -40,6 +40,7 @@ export const libraryTranslations = {
       foundSongs: '找到 {n} 首歌曲，正在导入...',
       importing: '正在导入 {current}/{total}...',
       scanningAdditional: '正在扫描额外来源：{source}...',
+      scanningProgress: '{dirs} 个文件夹 · {files} 个文件',
       importSuccessAdditional: '（+{n} 首来自额外来源）',
       additionalScanComplete: '已从额外来源导入 {n} 首歌曲！',
       additionalScanNoNew: '未找到新歌曲——额外来源中只包含曲库已有的歌曲。',

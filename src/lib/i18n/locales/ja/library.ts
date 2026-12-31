@@ -40,6 +40,7 @@ export const libraryTranslations = {
       foundSongs: '{n}曲が見つかりました。インポート中...',
       importing: 'インポート中 {current}/{total}...',
       scanningAdditional: '追加ソースをスキャン中: {source}...',
+      scanningProgress: '{dirs} フォルダー · {files} ファイル',
       importSuccessAdditional: '（追加ソースから+n曲）',
       additionalScanComplete: '追加ソースから{n}曲をインポートしました！',
       additionalScanNoNew: '新しい曲は見つかりませんでした — 追加ソースには既存の曲しかありませんでした。',
